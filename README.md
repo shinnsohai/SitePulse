@@ -98,7 +98,7 @@ Before going live, set each package's real location in **Packages**. The sample 
 
 **Photos.** Stored privately as `{worker_id}/{date}_{in|out}_{time}.jpg`, with the enrolled face as `reference_{id}.jpg`. Admins see them through links that expire after an hour.
 
-The words used in the code are defined in `GLOSSARY.md`, the reasons behind two key choices are in `docs/adr`, and the original brief is `docs/spec.md`.
+The look follows `DESIGN.md`, the words used in the code are defined in `GLOSSARY.md`, the reasons behind two key choices are in `docs/adr`, and the original brief is `docs/spec.md`.
 
 ## Limits to know about
 

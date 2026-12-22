@@ -8,8 +8,10 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-body);
-  --font-heading: var(--font-signage);
+  --font-heading: var(--font-body);
+  --font-mono: var(--font-code);
   --color-go: var(--go);
+  --color-go-soft: var(--go-soft);
   --color-go-foreground: var(--go-foreground);
   --color-stop: var(--stop);
   --color-stop-foreground: var(--stop-foreground);
@@ -30,41 +32,43 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  --radius-sm: 6px;
+  --radius-md: var(--radius);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-3xl: 24px;
+  --radius-4xl: 9999px;
 }
 
+/* Tokens from DESIGN.md. Its last section lists where this app differs, and why. */
 :root {
-  --background: #f4f6f8;
-  --foreground: #13233a;
-  --card: oklch(1 0 0);
-  --card-foreground: #13233a;
-  --popover: oklch(1 0 0);
-  --popover-foreground: #13233a;
-  --primary: #13233a;
+  --background: #ffffff;
+  --foreground: #0a0a0a;
+  --card: #ffffff;
+  --card-foreground: #0a0a0a;
+  --popover: #ffffff;
+  --popover-foreground: #0a0a0a;
+  --primary: #0a0a0a;
   --primary-foreground: #ffffff;
-  --secondary: #e6ebf0;
-  --secondary-foreground: #13233a;
-  --muted: #eaeef2;
-  --muted-foreground: #4a5a6e;
-  --accent: #e6ebf0;
-  --accent-foreground: #13233a;
-  --destructive: #b3261e;
-  --border: #d3dae2;
-  --input: #9aa7b5;
-  --ring: #257de0;
+  --secondary: #ededed;
+  --secondary-foreground: #0a0a0a;
+  --muted: #f7f7f7;
+  --muted-foreground: #5a5a5c;
+  --accent: #f7f7f7;
+  --accent-foreground: #0a0a0a;
+  --destructive: #b93a3a;
+  --border: #e5e5e5;
+  --input: #888888;
+  --ring: #1ba673;
   /* Worker actions: checked for AA text contrast in daylight use. */
-  --go: #0b7a3b;
-  --go-foreground: #ffffff;
-  --stop: #b3261e;
+  --go: #00d4a4;
+  --go-soft: #7cebcb;
+  --go-foreground: #0a0a0a;
+  --stop: #b93a3a;
   --stop-foreground: #ffffff;
-  --caution: #ffc21a;
-  --radius: 0.625rem;
+  --caution: #c37d0d;
+  --radius: 0.5rem;
 }
 
 
@@ -78,11 +82,14 @@
   html {
     @apply font-sans;
   }
+  h1 {
+    letter-spacing: -0.02em;
+  }
 }
 /* Worker portal controls: sized for gloves, high contrast for daylight. */
 @layer components {
   .btn-big {
-    @apply inline-flex min-h-16 items-center justify-center gap-3 rounded-2xl px-6 font-heading text-xl font-bold outline-offset-4 outline-ring transition-transform select-none focus-visible:outline-4 active:scale-[0.98] disabled:opacity-45 motion-reduce:transition-none [&_svg]:size-7 [&_svg]:shrink-0;
+    @apply inline-flex min-h-16 items-center justify-center gap-3 rounded-full px-6 font-heading text-xl font-semibold outline-offset-4 outline-ring transition-transform select-none focus-visible:outline-4 active:scale-[0.98] disabled:opacity-45 motion-reduce:transition-none [&_svg]:size-7 [&_svg]:shrink-0;
     touch-action: manipulation;
   }
   .field-label {
@@ -90,9 +97,9 @@
   }
   .input-big,
   .select-big {
-    @apply h-16 w-full rounded-2xl border-[3px] border-foreground/40 bg-card px-4 text-xl font-semibold outline-none focus:border-ring disabled:opacity-50;
+    @apply h-16 w-full rounded-lg border-2 border-input bg-card px-4 text-xl font-medium outline-none focus:border-[3px] focus:border-ring disabled:opacity-50;
   }
   .notice-bad {
-    @apply rounded-2xl border-2 border-destructive bg-card p-4 text-lg font-semibold;
+    @apply rounded-xl border-2 border-destructive bg-card p-4 text-lg font-semibold;
   }
 }

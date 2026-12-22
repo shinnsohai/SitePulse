@@ -15,15 +15,15 @@ const LINKS = [
 export function AdminNav() {
   const pathname = usePathname();
   return (
-    <nav aria-label="Admin" className="-mx-1 flex gap-1 overflow-x-auto">
+    <nav aria-label="Admin" className="-mx-1 flex gap-1 overflow-x-auto [scrollbar-width:none]">
       {LINKS.map(({ href, label, icon: Icon }) => (
         <Link
           key={href}
           href={href}
           aria-current={pathname === href ? "page" : undefined}
           className={cn(
-            "flex h-11 shrink-0 items-center gap-2 rounded-lg px-3 font-medium",
-            pathname === href ? "bg-white text-primary" : "hover:bg-white/15",
+            "flex h-11 shrink-0 items-center gap-2 rounded-full px-3.5 text-sm font-medium",
+            pathname === href ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
           )}
         >
           <Icon aria-hidden className="size-4" /> {label}

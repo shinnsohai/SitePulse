@@ -10,7 +10,7 @@ export default async function EnrollPage() {
   if (worker.face_descriptor) redirect("/worker");
   return (
     <>
-      <h1 className="font-heading text-3xl font-bold">Scan your face</h1>
+      <h1 className="font-heading text-3xl font-semibold">Scan your face</h1>
       <p className="mt-2 mb-5 text-lg">
         You do this once. Take off your helmet, mask and dark glasses. Your photo is kept only to check your attendance.
       </p>

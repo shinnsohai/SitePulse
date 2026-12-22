@@ -52,7 +52,7 @@ export function PackagesManager({ packages, subPackages }: { packages: Package[]
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-3xl font-bold">Packages</h1>
+        <h1 className="font-heading text-3xl font-semibold">Packages</h1>
         <Button onClick={() => setOpen({ name: "package", pkg: null })}>
           <Plus aria-hidden /> Add package
         </Button>
@@ -96,7 +96,7 @@ export function PackagesManager({ packages, subPackages }: { packages: Package[]
                     <li key={sub.id} className="flex items-center justify-between gap-3 py-2">
                       <div className={sub.is_active ? "min-w-0" : "min-w-0 text-muted-foreground"}>
                         <p className="font-medium">{sub.name}</p>
-                        <p className="text-muted-foreground">{sub.code}</p>
+                        <p className="font-mono text-muted-foreground">{sub.code}</p>
                       </div>
                       {controls("sub_packages", sub, () => setOpen({ name: "sub", pkg, sub }))}
                     </li>

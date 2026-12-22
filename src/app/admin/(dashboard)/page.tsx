@@ -53,7 +53,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-3xl font-bold">
+        <h1 className="font-heading text-3xl font-semibold">
           {isToday ? "Today" : "Attendance"}, {formatDay(day)}
         </h1>
         <Link href={`/admin/attendance?${query}`} className={cn(buttonVariants({ variant: "outline" }))}>
@@ -99,7 +99,7 @@ function Kpi({ label, value, note, alert }: { label: string; value: number; note
     <Card className={alert ? "h-full ring-2 ring-destructive" : "h-full"}>
       <CardContent>
         <p className="font-medium">{label}</p>
-        <p className="mt-1 font-heading text-4xl font-bold">{value}</p>
+        <p className="mt-1 font-heading text-4xl font-semibold">{value}</p>
         <p className="mt-1 text-muted-foreground">{note}</p>
       </CardContent>
     </Card>

@@ -133,7 +133,7 @@ export function FaceCamera({ mode, onCapture }: Props) {
 
   if (status === "error") {
     return (
-      <div className="space-y-4 rounded-2xl border-2 border-destructive bg-card p-5 text-center">
+      <div className="space-y-4 rounded-xl border-2 border-destructive bg-card p-5 text-center">
         <p role="alert" className="text-lg font-semibold">{error}</p>
         <button
           type="button"

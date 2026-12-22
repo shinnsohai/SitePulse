@@ -19,19 +19,20 @@ import { formatDay } from "@/lib/dates";
 import type { DaySummary } from "@/lib/attendance-report";
 
 const COLORS = {
-  Day: "#f47230",
-  Night: "#257de0",
-  "Clocked In": "#8492a3",
-  Completed: "#0aac23",
-  Flagged: "#dc3c3d",
+  Day: "#c37d0d",
+  Night: "#3a3a3c",
+  "Clocked In": "#3772cf",
+  Completed: "#1ba673",
+  Flagged: "#b93a3a",
 };
-const INK = "#4a5a6e";
-const GRID = "#e3e8ed";
+const TREND = "#0a0a0a";
+const INK = "#5a5a5c";
+const GRID = "#ededed";
 const tick = { fill: INK, fontSize: 12 };
 const tooltip = {
-  contentStyle: { borderRadius: 8, border: "1px solid #d3dae2", fontSize: 13 },
-  itemStyle: { color: "#13233a" },
-  labelStyle: { color: "#13233a", fontWeight: 600 },
+  contentStyle: { borderRadius: 8, border: "1px solid #e5e5e5", fontSize: 13 },
+  itemStyle: { color: "#0a0a0a" },
+  labelStyle: { color: "#0a0a0a", fontWeight: 600 },
 };
 
 function Legend({ items }: { items: { name: keyof typeof COLORS; value?: number }[] }) {
@@ -63,7 +64,7 @@ export function PackageChart({ data }: { data: DaySummary["byPackage"] }) {
             <CartesianGrid vertical={false} stroke={GRID} />
             <XAxis dataKey="name" tick={tick} tickLine={false} axisLine={{ stroke: GRID }} />
             <YAxis allowDecimals={false} tick={tick} tickLine={false} axisLine={false} />
-            <Tooltip cursor={{ fill: "#eaeef2" }} {...tooltip} />
+            <Tooltip cursor={{ fill: "#f7f7f7" }} {...tooltip} />
             <Bar isAnimationActive={false} dataKey="Day" stackId="shift" fill={COLORS.Day} maxBarSize={24} stroke="#fff" strokeWidth={2} />
             <Bar
               isAnimationActive={false}
@@ -123,7 +124,7 @@ export function StatusChart({ data }: { data: DaySummary["byStatus"] }) {
           </PieChart>
         </ResponsiveContainer>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-          <span className="font-heading text-4xl font-bold">{total}</span>
+          <span className="font-heading text-4xl font-semibold">{total}</span>
           <span className="text-sm text-muted-foreground">{total === 1 ? "record" : "records"}</span>
         </div>
       </div>
@@ -140,22 +141,22 @@ export function TrendChart({ data }: { data: { date: string; count: number }[] }
           <CartesianGrid vertical={false} stroke={GRID} />
           <XAxis dataKey="label" tick={tick} tickLine={false} axisLine={{ stroke: GRID }} minTickGap={12} />
           <YAxis allowDecimals={false} tick={tick} tickLine={false} axisLine={false} />
-          <Tooltip cursor={{ stroke: "#9aa7b5" }} {...tooltip} />
+          <Tooltip cursor={{ stroke: "#888888" }} {...tooltip} />
           <Line
             isAnimationActive={false}
             type="linear"
             dataKey="count"
             name="Attendance"
-            stroke={COLORS.Night}
+            stroke={TREND}
             strokeWidth={2}
-            dot={{ r: 4, fill: COLORS.Night, stroke: "#fff", strokeWidth: 2 }}
+            dot={{ r: 4, fill: TREND, stroke: "#fff", strokeWidth: 2 }}
             activeDot={{ r: 6, stroke: "#fff", strokeWidth: 2 }}
           >
             <LabelList
               dataKey="count"
               content={({ x, y, value, index }) =>
                 index === points.length - 1 ? (
-                  <text x={Number(x)} y={Number(y) - 12} textAnchor="middle" fill="#13233a" fontSize={13} fontWeight={600}>
+                  <text x={Number(x)} y={Number(y) - 12} textAnchor="middle" fill="#0a0a0a" fontSize={13} fontWeight={600}>
                     {value}
                   </text>
                 ) : null

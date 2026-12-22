@@ -57,7 +57,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-3xl font-bold">Attendance records</h1>
+        <h1 className="font-heading text-3xl font-semibold">Attendance records</h1>
         <a href={`/admin/attendance/export?${query}`} className={cn(buttonVariants())}>
           <Download aria-hidden /> Export CSV
         </a>

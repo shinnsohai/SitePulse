@@ -110,11 +110,11 @@ export function ClockPanel({ packages, subPackages, openRecord }: Props) {
   if (step.name === "scan") {
     return (
       <div className="space-y-4">
-        <h1 className="font-heading text-3xl font-bold">Clock {type}: scan your face</h1>
+        <h1 className="font-heading text-3xl font-semibold">Clock {type}: scan your face</h1>
         <FaceCamera mode="verify" onCapture={(capture) => void send(capture, false)} />
         <button
           type="button"
-          className="btn-big w-full border-2 border-foreground/70 bg-card"
+          className="btn-big w-full border border-input bg-card"
           onClick={() => setStep({ name: "form" })}
         >
           Cancel
@@ -135,8 +135,8 @@ export function ClockPanel({ packages, subPackages, openRecord }: Props) {
   if (step.name === "unknown") {
     return (
       <div className="space-y-4">
-        <div role="alert" className="space-y-3 rounded-2xl border-4 border-caution bg-card p-5">
-          <h1 className="font-heading text-2xl font-bold">Signal lost</h1>
+        <div role="alert" className="space-y-3 rounded-xl border-2 border-caution bg-card p-5">
+          <h1 className="font-heading text-2xl font-semibold">Signal lost</h1>
           <p className="text-lg">We do not know yet if you are clocked {type}. Move to a place with signal, then check.</p>
         </div>
         <button
@@ -154,8 +154,8 @@ export function ClockPanel({ packages, subPackages, openRecord }: Props) {
     const { reasons, distance } = step.result;
     return (
       <div className="space-y-4">
-        <div role="alert" className="space-y-4 rounded-2xl border-4 border-caution bg-card p-5">
-          <h1 className="flex items-center gap-3 font-heading text-2xl font-bold">
+        <div role="alert" className="space-y-4 rounded-xl border-2 border-caution bg-card p-5">
+          <h1 className="flex items-center gap-3 font-heading text-2xl font-semibold">
             <TriangleAlert aria-hidden className="size-9 shrink-0" /> Not clocked {type} yet
           </h1>
           <ul className="space-y-2 text-lg">
@@ -173,7 +173,7 @@ export function ClockPanel({ packages, subPackages, openRecord }: Props) {
         </button>
         <button
           type="button"
-          className="btn-big w-full border-2 border-foreground/70 bg-card"
+          className="btn-big w-full border border-input bg-card"
           onClick={() => {
             position.current = Promise.resolve(step.position);
             void send(step.capture, true);
@@ -201,11 +201,11 @@ export function ClockPanel({ packages, subPackages, openRecord }: Props) {
 
   return (
     <div className="space-y-6">
-      <h1 className="font-heading text-3xl font-bold">{openRecord ? "You are at work" : "Start your shift"}</h1>
+      <h1 className="font-heading text-3xl font-semibold">{openRecord ? "You are at work" : "Start your shift"}</h1>
       {step.error && <p role="alert" className="notice-bad">{step.error}</p>}
 
       {openRecord ? (
-        <dl className="space-y-3 rounded-2xl border-2 border-go bg-card p-5 text-lg">
+        <dl className="space-y-3 rounded-xl border-2 border-go bg-card p-5 text-lg">
           <Row label="Clocked in">{formatDateTime(openRecord.clockInAt)}</Row>
           <Row label="Shift">{openRecord.shift}</Row>
           <Row label="Package">{openRecord.packageName}</Row>
@@ -225,12 +225,10 @@ export function ClockPanel({ packages, subPackages, openRecord }: Props) {
                     aria-pressed={shift === option}
                     onClick={() => setShift(option)}
                     className={cn(
-                      "flex h-24 flex-col items-center justify-center gap-1 rounded-2xl border-[3px] font-heading text-2xl font-bold",
+                      "flex h-20 items-center justify-center gap-3 rounded-full border-2 font-heading text-2xl font-semibold outline-offset-4 outline-ring focus-visible:outline-4",
                       shift === option
-                        ? option === "Day"
-                          ? "border-foreground bg-caution text-foreground"
-                          : "border-foreground bg-primary text-primary-foreground"
-                        : "border-foreground/25 bg-card",
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-input bg-card",
                     )}
                   >
                     <Icon aria-hidden className="size-8" /> {option}
@@ -306,12 +304,12 @@ function ReceiptCard({ receipt: r, onDone }: { receipt: Receipt; onDone: () => v
   const flagged = r.status === "Flagged";
   return (
     <div className="space-y-5">
-      <div className={cn("overflow-hidden rounded-2xl border-4 bg-card", flagged ? "border-caution" : "border-go")}>
+      <div className={cn("overflow-hidden rounded-xl border-2 bg-card", flagged ? "border-caution" : "border-go")}>
         <div
           role="status"
           className={cn(
-            "flex items-center gap-3 p-5 font-heading text-3xl font-bold",
-            flagged ? "bg-caution text-foreground" : "bg-go text-go-foreground",
+            "flex items-center gap-3 p-5 font-heading text-3xl font-semibold",
+            flagged ? "bg-caution text-foreground" : "bg-go-soft text-go-foreground",
           )}
         >
           {flagged ? <TriangleAlert aria-hidden className="size-10" /> : <CircleCheck aria-hidden className="size-10" />}

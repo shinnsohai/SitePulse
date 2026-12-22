@@ -11,7 +11,7 @@ export default async function WorkerLoginPage() {
   return (
     <main className="mx-auto w-full max-w-md space-y-8 px-5 py-8">
       <Brand />
-      <h1 className="font-heading text-4xl font-bold">Sign in to clock in</h1>
+      <h1 className="font-heading text-4xl font-semibold">Sign in to clock in</h1>
       <WorkerLoginForm />
     </main>
   );

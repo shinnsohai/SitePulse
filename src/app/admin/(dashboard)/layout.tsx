@@ -8,15 +8,15 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const { name } = await requireAdmin();
   return (
     <>
-      <header className="bg-primary text-primary-foreground">
+      <header className="border-b bg-card">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5 sm:px-6">
           <Brand className="text-xl" />
           <div className="order-last w-full min-w-0 lg:order-none lg:w-auto lg:flex-1">
             <AdminNav />
           </div>
           <form action={logoutAdmin} className="ml-auto flex min-w-0 items-center gap-3">
-            <span className="hidden max-w-48 truncate text-sm sm:block">{name}</span>
-            <button type="submit" className="flex h-11 items-center gap-2 rounded-lg px-3 font-medium hover:bg-white/15">
+            <span className="hidden max-w-48 truncate text-sm text-muted-foreground sm:block">{name}</span>
+            <button type="submit" className="flex h-11 items-center gap-2 rounded-full px-4 text-sm font-medium hover:bg-muted">
               <LogOut aria-hidden className="size-4" /> Sign out
             </button>
           </form>

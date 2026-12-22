@@ -11,7 +11,7 @@ export default async function AdminLoginPage() {
   return (
     <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-6 px-5 py-10">
       <Brand />
-      <h1 className="font-heading text-3xl font-bold">Admin sign in</h1>
+      <h1 className="font-heading text-3xl font-semibold">Admin sign in</h1>
       <AdminLoginForm />
     </main>
   );

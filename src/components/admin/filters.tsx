@@ -60,7 +60,7 @@ export function Filters({ packages, subPackages, mode }: Props) {
         <label className={field}>
           <span>Date</span>
           <Input
-            type="date"
+            type="date" className="px-2 text-sm"
             value={filters.from}
             onChange={(e) => e.target.value && set({ date: e.target.value, from: "", to: "" })}
           />
@@ -70,7 +70,7 @@ export function Filters({ packages, subPackages, mode }: Props) {
           <label className={field}>
             <span>From</span>
             <Input
-              type="date"
+              type="date" className="px-2 text-sm"
               value={filters.from}
               onChange={(e) => {
                 const from = e.target.value;
@@ -81,7 +81,7 @@ export function Filters({ packages, subPackages, mode }: Props) {
           <label className={field}>
             <span>To</span>
             <Input
-              type="date"
+              type="date" className="px-2 text-sm"
               value={filters.to}
               onChange={(e) => {
                 const to = e.target.value;
@@ -116,7 +116,7 @@ export function Filters({ packages, subPackages, mode }: Props) {
           disabled={!filters.packageId}
           onChange={(e) => set({ sub: e.target.value })}
         >
-          <option value="">{filters.packageId ? "All sub-packages" : "Choose a package"}</option>
+          <option value="">{filters.packageId ? "All sub-packages" : "Package first"}</option>
           {areas.map((s) => (
             <option key={s.id} value={s.id}>{s.name}</option>
           ))}
@@ -136,7 +136,7 @@ export function Filters({ packages, subPackages, mode }: Props) {
           <span>Search</span>
           <Input
             type="search"
-            placeholder="Name or Worker ID"
+            placeholder="Name or ID"
             defaultValue={filters.search}
             onChange={(e) => {
               const q = e.target.value;

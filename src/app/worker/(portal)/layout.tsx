@@ -6,19 +6,19 @@ export default async function WorkerLayout({ children }: { children: React.React
   const worker = await requireWorker();
   return (
     <>
-      <header className="bg-primary text-primary-foreground">
+      <header className="border-b bg-card">
         <div className="mx-auto flex w-full max-w-md items-center justify-between gap-3 px-5 py-3">
           <div className="min-w-0">
             <p className="truncate font-heading text-xl font-semibold">{worker.full_name}</p>
-            <p className="text-base opacity-85">
-              {worker.worker_code}
+            <p className="text-base text-muted-foreground">
+              <span className="font-mono">{worker.worker_code}</span>
               {worker.trade && `, ${worker.trade}`}
             </p>
           </div>
           <form action={logoutWorker}>
             <button
               type="submit"
-              className="flex h-14 items-center gap-2 rounded-xl border-2 border-current px-4 text-lg font-semibold"
+              className="flex h-14 items-center gap-2 rounded-full border border-input px-5 text-lg font-semibold"
             >
               <LogOut aria-hidden className="size-5" /> Exit
             </button>

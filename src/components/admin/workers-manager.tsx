@@ -53,7 +53,7 @@ export function WorkersManager({ workers }: { workers: WorkerRow[] }) {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-3xl font-bold">Workers</h1>
+        <h1 className="font-heading text-3xl font-semibold">Workers</h1>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => setOpen({ name: "import" })}>
             <Upload aria-hidden /> Import CSV
@@ -108,7 +108,7 @@ export function WorkersManager({ workers }: { workers: WorkerRow[] }) {
             )}
             {found.slice(0, limit).map((w) => (
               <TableRow key={w.id} className={w.is_active ? undefined : "text-muted-foreground"}>
-                <TableCell className="font-semibold">{w.worker_code}</TableCell>
+                <TableCell className="font-mono font-medium">{w.worker_code}</TableCell>
                 <TableCell>{w.full_name}</TableCell>
                 <TableCell>{w.trade ?? "–"}</TableCell>
                 <TableCell>

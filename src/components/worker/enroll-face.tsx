@@ -65,7 +65,7 @@ export function EnrollFace() {
       <button
         type="button"
         disabled={saving}
-        className="btn-big w-full border-2 border-foreground/70 bg-card"
+        className="btn-big w-full border border-input bg-card"
         onClick={() => setShot(null)}
       >
         Take it again
