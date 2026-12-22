@@ -1,0 +1,113 @@
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { compare } from "bcryptjs";
+import { beforeAll, describe, expect, it } from "vitest";
+
+const read = (file: string) => readFile(path.join(import.meta.dirname, file), "utf8");
+const ADMIN = "00000000-0000-4000-8000-000000000001";
+const OUTSIDER = "00000000-0000-4000-8000-000000000002";
+
+let db: PGlite;
+let ids: { worker: string; csa: string; csaArea: string; liftArea: string };
+
+async function as<T>(role: string, uid: string, sql: string): Promise<T[]> {
+  return db.transaction(async (tx) => {
+    await tx.exec(`set local role ${role}; set local request.jwt.claim.sub = '${uid}'`);
+    return (await tx.query<T>(sql)).rows;
+  });
+}
+const clockIn = (at: string, sub = ids.csaArea) =>
+  db.query<{ id: string }>(
+    `insert into attendance_logs (worker_id, attendance_date, shift, package_id, sub_package_id,
+       clock_in_at, clock_in_lat, clock_in_lng, status)
+     values ($1, '2026-01-05', 'Day', $2, $3, ${at}, 1.3, 103.8, 'Clocked In') returning id`,
+    [ids.worker, ids.csa, sub],
+  );
+
+beforeAll(async () => {
+  db = new PGlite();
+  await db.exec(await read("supabase-stub.sql"));
+  const migrations = path.join(import.meta.dirname, "../supabase/migrations");
+  for (const file of (await readdir(migrations)).sort()) await db.exec(await readFile(path.join(migrations, file), "utf8"));
+  const seed = await read("../supabase/seed.sql");
+  await db.exec(seed);
+  await db.exec(seed); // must be repeatable
+  await db.exec(`insert into auth.users (id) values ('${ADMIN}'), ('${OUTSIDER}');
+    insert into profiles (id, role) values ('${ADMIN}', 'site_admin');`);
+  const { rows } = await db.query<typeof ids>(`select
+    (select id from workers where worker_code = 'W001') as worker,
+    (select id from packages where code = 'CSA') as csa,
+    (select s.id from sub_packages s join packages p on p.id = package_id where p.code = 'CSA' and s.code = 'L2') as "csaArea",
+    (select s.id from sub_packages s join packages p on p.id = package_id where p.code = 'LIFT' and s.code = 'L2') as "liftArea"`);
+  ids = rows[0];
+}, 30_000);
+
+describe("seed", () => {
+  it("loads each row once, with PINs that verify", async () => {
+    const { rows } = await db.query<{ worker_code: string; pass_hash: string }>("select * from workers order by worker_code");
+    expect(rows).toHaveLength(5);
+    expect(await compare("1234", rows[0].pass_hash)).toBe(true);
+    expect(await compare("5678", rows[1].pass_hash)).toBe(true);
+    expect((await db.query("select 1 from sub_packages")).rows).toHaveLength(12);
+  });
+});
+
+describe("row level security", () => {
+  it("lets a profile holder read and write, and nobody else", async () => {
+    expect(await as("authenticated", ADMIN, "select id, worker_code from workers")).toHaveLength(5);
+    expect(await as("authenticated", OUTSIDER, "select id, worker_code from workers")).toHaveLength(0);
+    expect(await as("authenticated", OUTSIDER, "select * from attendance_report")).toHaveLength(0);
+    await expect(
+      as("authenticated", OUTSIDER, "insert into packages (code, name) values ('X', 'X')"),
+    ).rejects.toThrow(/row-level security/);
+    await expect(as("anon", "", "select * from packages")).rejects.toThrow(/permission denied/);
+  });
+  it("never exposes PIN hashes, face descriptors or the login function", async () => {
+    await expect(as("authenticated", ADMIN, "select pass_hash from workers")).rejects.toThrow(/permission denied/);
+    await expect(as("authenticated", ADMIN, "select face_descriptor from workers")).rejects.toThrow(/permission denied/);
+    await expect(as("authenticated", ADMIN, "select * from claim_login_attempt('W001')")).rejects.toThrow(/permission denied/);
+  });
+  it("stops anyone from granting themselves admin", async () => {
+    await expect(
+      as("authenticated", OUTSIDER, `insert into profiles (id, role) values ('${OUTSIDER}', 'admin')`),
+    ).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe("sign-in attempts", () => {
+  it("locks after five and hides the hash while locked", async () => {
+    const claim = () =>
+      as<{ is_locked: boolean; pass_hash: string | null }>("service_role", "", "select * from claim_login_attempt('W005')");
+    for (let i = 0; i < 5; i++) expect((await claim())[0].is_locked).toBe(false);
+    expect((await claim())[0]).toMatchObject({ is_locked: true, pass_hash: null });
+  });
+});
+
+describe("attendance records", () => {
+  it("allows one open shift, totals hours, and flags a missed clock-out without waiting for that worker", async () => {
+    const first = await clockIn("now() - interval '9 hours 30 minutes'");
+    await expect(clockIn("now()")).rejects.toThrow(/one_open_shift/);
+    const done = await db.query<{ total_hours: string }>(
+      "update attendance_logs set clock_out_at = clock_in_at + interval '9 hours 30 minutes', status = 'Completed' where id = $1 returning total_hours",
+      [first.rows[0].id],
+    );
+    expect(Number(done.rows[0].total_hours)).toBe(9.5);
+
+    const stale = await clockIn("now() - interval '20 hours'");
+    await as("service_role", "", "select flag_missed_clock_outs(16)");
+    const { rows } = await db.query("select status, flag_reason, missed_clock_out from attendance_logs where id = $1", [stale.rows[0].id]);
+    expect(rows[0]).toEqual({ status: "Flagged", flag_reason: "Missed Clock Out", missed_clock_out: true });
+
+    const next = await clockIn("now()");
+    await as("service_role", "", "select flag_missed_clock_outs(16)");
+    const fresh = await db.query("select status from attendance_logs where id = $1", [next.rows[0].id]);
+    expect(fresh.rows[0]).toEqual({ status: "Clocked In" });
+  });
+  it("rejects a sub-package from another package and protects used packages", async () => {
+    await db.exec("update attendance_logs set clock_out_at = now() where clock_out_at is null");
+    await expect(clockIn("now()", ids.liftArea)).rejects.toThrow(/foreign key/);
+    await expect(as("authenticated", ADMIN, "delete from packages where code = 'CSA'")).rejects.toThrow(/foreign key/);
+    await as("authenticated", ADMIN, "delete from packages where code = 'LIFT'");
+  });
+});

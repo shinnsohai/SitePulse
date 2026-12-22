@@ -1,0 +1,162 @@
+import { createClient } from "@supabase/supabase-js";
+import { describe, expect, it } from "vitest";
+import { attendanceCsv } from "@/lib/attendance-csv";
+import { fetchReport, parseFilters, summarise } from "@/lib/attendance-report";
+import type { AttendanceReportRow, Database } from "@/lib/database.types";
+import { attendanceDate, sgDate, sgTimestamp } from "@/lib/dates";
+import { faceDistance } from "@/lib/face-match";
+import { checkGeofence, distanceMeters } from "@/lib/geo";
+import { packageSchema } from "@/lib/validation";
+import { parseWorkerCsv, WORKER_CSV_TEMPLATE } from "@/lib/worker-csv";
+
+const row = (over: Partial<AttendanceReportRow> = {}) =>
+  ({
+    worker_id: "w1",
+    worker_code: "W001",
+    worker_name: "Tan Wei Ming",
+    trade: null,
+    attendance_date: "2026-01-05",
+    shift: "Day",
+    package_code: "CSA",
+    package_name: "CSA",
+    sub_package_name: "L2",
+    clock_in_at: "2026-01-04T23:58:00Z",
+    clock_in_lat: 1.3,
+    clock_in_lng: 103.8,
+    clock_in_distance_m: 12.5,
+    clock_in_within_fence: true,
+    clock_in_face_match_score: 0.31,
+    clock_out_at: null,
+    clock_out_lat: null,
+    clock_out_lng: null,
+    clock_out_distance_m: null,
+    clock_out_within_fence: null,
+    clock_out_face_match_score: null,
+    total_hours: null,
+    status: "Clocked In",
+    flag_reason: null,
+    ...over,
+  }) as AttendanceReportRow;
+
+describe("geofence", () => {
+  const site = { site_lat: 1.3, site_lng: 103.8, geofence_radius_m: 500 };
+  it("measures distance", () => {
+    // One degree of latitude is about 111.2 km.
+    expect(distanceMeters({ lat: 1, lng: 103 }, { lat: 2, lng: 103 })).toBeCloseTo(111_195, -1);
+  });
+  it("splits inside from outside and skips packages without a location", () => {
+    expect(checkGeofence({ lat: 1.304, lng: 103.8 }, site).within).toBe(true);
+    expect(checkGeofence({ lat: 1.305, lng: 103.8 }, site).within).toBe(false);
+    expect(checkGeofence({ lat: 50, lng: 0 }, { ...site, site_lat: null, site_lng: null })).toEqual({ distance: null, within: true });
+  });
+});
+
+describe("dates in Singapore", () => {
+  it("uses the local day", () => expect(sgDate(new Date("2026-01-04T16:30:00Z"))).toBe("2026-01-05"));
+  it("files an after-midnight night shift under the previous day", () => {
+    const halfPastMidnight = new Date("2026-01-04T16:30:00Z");
+    expect(attendanceDate(halfPastMidnight, "Night")).toBe("2026-01-04");
+    expect(attendanceDate(halfPastMidnight, "Day")).toBe("2026-01-05");
+    expect(attendanceDate(new Date("2026-01-05T12:00:00Z"), "Night")).toBe("2026-01-05");
+  });
+  it("formats timestamps", () => expect(sgTimestamp("2026-01-04T23:58:00Z")).toBe("2026-01-05 07:58:00"));
+});
+
+it("computes Euclidean face distance", () => expect(faceDistance([0, 0], [0.3, 0.4])).toBeCloseTo(0.5));
+
+describe("report filters", () => {
+  it("drops invalid values and orders the range", () => {
+    expect(parseFilters({ from: "2026-02-01", to: "2026-01-01", package: "x", status: "Bad", sort: "toString" })).toMatchObject({
+      from: "2026-01-01",
+      to: "2026-02-01",
+      packageId: undefined,
+      status: undefined,
+      sort: "in",
+    });
+  });
+  it("strips filter syntax from the search", () =>
+    expect(parseFilters({ q: "tan,status.eq.Flagged)*" }).search).toBe("tan status.eq.Flagged"));
+});
+
+/** A tiny PostgREST: real client requests, answered from an array. */
+function fakeDatabase(rows: AttendanceReportRow[], afterFirstPage: () => void) {
+  let calls = 0;
+  const answer: typeof fetch = async (input) => {
+    const params = new URL(String(input instanceof Request ? input.url : input)).searchParams;
+    let found = [...rows];
+    const after = params.get("id")?.replace("gt.", "");
+    if (after) found = found.filter((r) => r.id > after);
+    const order = params.get("order") ?? "";
+    found.sort((a, b) => (order.startsWith("clock_in_at.desc") ? b.clock_in_at.localeCompare(a.clock_in_at) : a.id.localeCompare(b.id)));
+    const offset = Number(params.get("offset") ?? 0);
+    const body = JSON.stringify(found.slice(offset, offset + Math.min(1000, Number(params.get("limit") ?? 1000))));
+    if (++calls === 1) afterFirstPage();
+    return new Response(body, { headers: { "content-type": "application/json" } });
+  };
+  return createClient<Database>("http://db.test", "key", { global: { fetch: answer } });
+}
+
+it("exports each record once, newest first, even when someone clocks in midway", async () => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 0, 5, 0, minute)).toISOString();
+  const rows = Array.from({ length: 1500 }, (_, i) => row({ id: String((i * 7) % 1500).padStart(4, "0"), clock_in_at: at(i) }));
+  const db = fakeDatabase(rows, () => rows.push(row({ id: "0000a", clock_in_at: at(5000) })));
+
+  const exported = await fetchReport(db, parseFilters({ from: "2026-01-05" }));
+
+  const ids = exported.map((r) => r.id);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(ids).toHaveLength(1500);
+  expect(exported[0].clock_in_at).toBe(at(1499));
+});
+
+it("puts records without a clock-out last in either direction", async () => {
+  const rows = [row({ id: "1" }), row({ id: "2", clock_out_at: "2026-01-05T09:00:00Z" }), row({ id: "3", clock_out_at: "2026-01-05T08:00:00Z" })];
+  const order = async (dir: string) =>
+    (await fetchReport(fakeDatabase(rows, () => {}), parseFilters({ sort: "out", dir }))).map((r) => r.id);
+  expect(await order("asc")).toEqual(["3", "2", "1"]);
+  expect(await order("desc")).toEqual(["2", "3", "1"]);
+});
+
+it("counts a flagged clock-out as flagged, not completed", () => {
+  const out = { clock_out_at: "2026-01-05T09:00:00Z" };
+  const s = summarise([row({ ...out, status: "Completed" }), row({ ...out, status: "Flagged" })]);
+  expect(s).toMatchObject({ completed: 1, flagged: 1 });
+});
+
+it("counts missed clock-outs among the flags", () => {
+  expect(summarise([row({ status: "Flagged", flag_reason: "Missed Clock Out", missed_clock_out: true })]).missedClockOuts).toBe(1);
+});
+
+it("counts distinct workers per package and shift", () => {
+  const s = summarise([
+    row(),
+    row({ clock_out_at: "2026-01-05T09:00:00Z", status: "Completed" }),
+    row({ worker_id: "w2", shift: "Night", status: "Flagged", flag_reason: "Clock In: Outside Geofence, Low Face Match" }),
+  ]);
+  expect(s).toMatchObject({ headcount: 2, completed: 1, flagged: 1, geofenceFlags: 1, faceFlags: 1 });
+  expect(s.byPackage).toEqual([{ name: "CSA", Day: 1, Night: 1 }]);
+});
+
+describe("csv", () => {
+  it("exports Singapore time and defuses formulas", () => {
+    const csv = attendanceCsv([row({ worker_name: "=HYPERLINK(1)" })]);
+    expect(csv).toContain("2026-01-05 07:58:00");
+    expect(csv).toContain("'=HYPERLINK(1)");
+  });
+  it("imports the template and keeps leading zeros", () => {
+    expect(parseWorkerCsv(WORKER_CSV_TEMPLATE)).toMatchObject({ rows: [{ worker_code: "W101", pin: "4826" }], errors: [] });
+    expect(parseWorkerCsv("\uFEFFWorker ID,Full Name,PIN\nw7,Lim,0042").rows[0].pin).toBe("0042");
+  });
+  it("reports bad rows by line number", () => {
+    const { rows, errors } = parseWorkerCsv("Worker ID,Full Name,Trade,PIN\nW1,A,,1234\nw1,B,,1234\nW2,C,,12");
+    expect(rows).toHaveLength(1);
+    expect(errors).toEqual(["Row 3: W1 is repeated.", "Row 4: The PIN must be 4 to 8 digits."]);
+  });
+});
+
+it("needs both package coordinates or neither", () => {
+  const base = { code: "a", name: "A", geofence_radius_m: "500" };
+  expect(packageSchema.parse({ ...base, site_lat: "", site_lng: "" })).toMatchObject({ code: "A", site_lat: null });
+  expect(packageSchema.safeParse({ ...base, site_lat: "1.3", site_lng: "" }).success).toBe(false);
+  expect(packageSchema.safeParse({ ...base, site_lat: "abc", site_lng: "103" }).success).toBe(false);
+});

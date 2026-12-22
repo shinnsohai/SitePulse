@@ -1,0 +1,55 @@
+import type { AttendanceLog, AttendanceStatus, Package, Shift } from "@/lib/database.types";
+import { attendanceDate } from "@/lib/dates";
+import { faceDistance, isFaceMatch } from "@/lib/face-match";
+import { checkGeofence, type LatLng } from "@/lib/geo";
+
+/** Why a clock-in or clock-out needs an admin's judgement. */
+export type FlagReason = "Outside Geofence" | "Low Face Match" | "No Face Detected";
+
+type Clocking = {
+  now: Date;
+  shift: Shift;
+  /** The worker's open record when clocking out, or null when clocking in. */
+  openRecord: Pick<AttendanceLog, "attendance_date" | "flag_reason"> | null;
+  position: LatLng;
+  site: Pick<Package, "site_lat" | "site_lng" | "geofence_radius_m">;
+  enrolledFace: number[];
+  liveFace: number[] | null;
+};
+
+export type ClockDecision = {
+  /** Problems with this clocking only, not with an earlier one. */
+  reasons: FlagReason[];
+  status: AttendanceStatus;
+  flagReason: string | null;
+  attendanceDate: string;
+  distance: number | null;
+  withinFence: boolean;
+  faceDistance: number | null;
+  faceMatched: boolean;
+};
+
+/** All the rules for accepting or flagging a clocking. No reads or writes. */
+export function decideClock(c: Clocking): ClockDecision {
+  const fence = checkGeofence(c.position, c.site);
+  const face = c.liveFace && Math.round(faceDistance(c.enrolledFace, c.liveFace) * 1000) / 1000;
+  const faceMatched = isFaceMatch(face);
+
+  const reasons: FlagReason[] = [];
+  if (!fence.within) reasons.push("Outside Geofence");
+  if (face === null) reasons.push("No Face Detected");
+  else if (!faceMatched) reasons.push("Low Face Match");
+
+  const newFlag = reasons.length > 0 && `Clock ${c.openRecord ? "Out" : "In"}: ${reasons.join(", ")}`;
+  const flagReason = [c.openRecord?.flag_reason, newFlag].filter(Boolean).join("; ") || null;
+  return {
+    reasons,
+    status: flagReason ? "Flagged" : c.openRecord ? "Completed" : "Clocked In",
+    flagReason,
+    attendanceDate: c.openRecord?.attendance_date ?? attendanceDate(c.now, c.shift),
+    distance: fence.distance,
+    withinFence: fence.within,
+    faceDistance: face,
+    faceMatched,
+  };
+}

@@ -1,0 +1,353 @@
+"use client";
+
+import {
+  CircleCheck,
+  LoaderCircle,
+  LogIn,
+  LogOut,
+  MapPin,
+  Moon,
+  ScanFace,
+  Sun,
+  TriangleAlert,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
+import { startTransition, useRef, useState } from "react";
+import { type ClockResult, type Receipt, submitClock } from "@/app/worker/actions";
+import { FaceCamera } from "@/components/worker/face-camera";
+import type { FlagReason } from "@/lib/clock-decision";
+import type { Package, Shift, SubPackage } from "@/lib/database.types";
+import { formatDateTime } from "@/lib/dates";
+import type { Capture } from "@/lib/face-client";
+import { formatDistance, type LatLng, mapsUrl } from "@/lib/geo";
+import { getPosition } from "@/lib/geo-client";
+import { cn } from "@/lib/utils";
+
+export type OpenRecord = {
+  shift: Shift;
+  packageName: string;
+  subPackageName: string;
+  clockInAt: string;
+};
+
+type Props = {
+  packages: Pick<Package, "id" | "name">[];
+  subPackages: Pick<SubPackage, "id" | "name" | "package_id">[];
+  openRecord: OpenRecord | null;
+};
+
+const WARNING: Record<FlagReason, string> = {
+  "Outside Geofence": "You are not at the site.",
+  "No Face Detected": "We could not see your face.",
+  "Low Face Match": "Your face does not match the photo we have.",
+};
+
+type Step =
+  | { name: "form"; error?: string }
+  | { name: "scan" }
+  | { name: "sending" }
+  /** The signal dropped, so the server may or may not have saved it. */
+  | { name: "unknown" }
+  | { name: "warning"; result: Extract<ClockResult, { state: "warning" }>; capture: Capture; position: LatLng }
+  | { name: "done"; receipt: Receipt };
+
+export function ClockPanel({ packages, subPackages, openRecord }: Props) {
+  const router = useRouter();
+  const [step, setStep] = useState<Step>({ name: "form" });
+  const [shift, setShift] = useState<Shift | null>(null);
+  const [packageId, setPackageId] = useState("");
+  const [subPackageId, setSubPackageId] = useState("");
+  const position = useRef<Promise<LatLng> | null>(null);
+
+  const type = openRecord ? "out" : "in";
+  const areas = subPackages.filter((s) => s.package_id === packageId);
+  const ready = openRecord !== null || (shift !== null && packageId !== "" && subPackageId !== "");
+
+  function startScan() {
+    // Ask for GPS now so it settles while the camera is scanning.
+    position.current = getPosition();
+    position.current.catch(() => {}); // reported in send()
+    setStep({ name: "scan" });
+  }
+
+  async function send(capture: Capture, acceptFlag: boolean) {
+    setStep({ name: "sending" });
+    let where: LatLng;
+    try {
+      where = await (position.current ?? getPosition());
+    } catch (e) {
+      setStep({ name: "form", error: e instanceof Error ? e.message : "Could not find your location." });
+      return;
+    }
+    const form = new FormData();
+    form.set("type", type);
+    form.set("shift", shift ?? "");
+    form.set("packageId", packageId);
+    form.set("subPackageId", subPackageId);
+    form.set("lat", String(where.lat));
+    form.set("lng", String(where.lng));
+    form.set("photo", capture.photo, "photo.jpg");
+    if (capture.descriptor) form.set("descriptor", JSON.stringify(capture.descriptor));
+    if (acceptFlag) form.set("acceptFlag", "yes");
+    try {
+      const result = await submitClock(form);
+      if (result.state === "saved") setStep({ name: "done", receipt: result.receipt });
+      else if (result.state === "warning") setStep({ name: "warning", result, capture, position: where });
+      else backToForm(result.error);
+    } catch {
+      setStep({ name: "unknown" });
+    }
+  }
+
+  /** Shows the form together with the worker's real status from the server. */
+  function backToForm(error?: string) {
+    startTransition(() => {
+      setStep({ name: "form", error });
+      router.refresh();
+    });
+  }
+
+  if (step.name === "scan") {
+    return (
+      <div className="space-y-4">
+        <h1 className="font-heading text-3xl font-bold">Clock {type}: scan your face</h1>
+        <FaceCamera mode="verify" onCapture={(capture) => void send(capture, false)} />
+        <button
+          type="button"
+          className="btn-big w-full border-2 border-foreground/70 bg-card"
+          onClick={() => setStep({ name: "form" })}
+        >
+          Cancel
+        </button>
+      </div>
+    );
+  }
+
+  if (step.name === "sending") {
+    return (
+      <div role="status" className="flex flex-col items-center gap-4 py-20">
+        <LoaderCircle aria-hidden className="size-16 animate-spin" />
+        <p className="font-heading text-2xl font-semibold">Checking location and face…</p>
+      </div>
+    );
+  }
+
+  if (step.name === "unknown") {
+    return (
+      <div className="space-y-4">
+        <div role="alert" className="space-y-3 rounded-2xl border-4 border-caution bg-card p-5">
+          <h1 className="font-heading text-2xl font-bold">Signal lost</h1>
+          <p className="text-lg">We do not know yet if you are clocked {type}. Move to a place with signal, then check.</p>
+        </div>
+        <button
+          type="button"
+          className="btn-big w-full bg-primary text-primary-foreground"
+          onClick={() => backToForm()}
+        >
+          Check now
+        </button>
+      </div>
+    );
+  }
+
+  if (step.name === "warning") {
+    const { reasons, distance } = step.result;
+    return (
+      <div className="space-y-4">
+        <div role="alert" className="space-y-4 rounded-2xl border-4 border-caution bg-card p-5">
+          <h1 className="flex items-center gap-3 font-heading text-2xl font-bold">
+            <TriangleAlert aria-hidden className="size-9 shrink-0" /> Not clocked {type} yet
+          </h1>
+          <ul className="space-y-2 text-lg">
+            {reasons.map((reason) => (
+              <li key={reason}>
+                {WARNING[reason]}
+                {reason === "Outside Geofence" && distance !== null && ` You are ${formatDistance(distance)} away.`}
+              </li>
+            ))}
+          </ul>
+          <p className="text-base">Try again, or send it for your supervisor to check.</p>
+        </div>
+        <button type="button" className="btn-big w-full bg-primary text-primary-foreground" onClick={startScan}>
+          <ScanFace aria-hidden /> Try again
+        </button>
+        <button
+          type="button"
+          className="btn-big w-full border-2 border-foreground/70 bg-card"
+          onClick={() => {
+            position.current = Promise.resolve(step.position);
+            void send(step.capture, true);
+          }}
+        >
+          Send for checking
+        </button>
+      </div>
+    );
+  }
+
+  if (step.name === "done") {
+    return (
+      <ReceiptCard
+        receipt={step.receipt}
+        onDone={() => {
+          setShift(null);
+          setPackageId("");
+          setSubPackageId("");
+          backToForm();
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <h1 className="font-heading text-3xl font-bold">{openRecord ? "You are at work" : "Start your shift"}</h1>
+      {step.error && <p role="alert" className="notice-bad">{step.error}</p>}
+
+      {openRecord ? (
+        <dl className="space-y-3 rounded-2xl border-2 border-go bg-card p-5 text-lg">
+          <Row label="Clocked in">{formatDateTime(openRecord.clockInAt)}</Row>
+          <Row label="Shift">{openRecord.shift}</Row>
+          <Row label="Package">{openRecord.packageName}</Row>
+          <Row label="Area">{openRecord.subPackageName}</Row>
+        </dl>
+      ) : (
+        <>
+          <fieldset>
+            <legend className="field-label">Shift</legend>
+            <div className="grid grid-cols-2 gap-3">
+              {(["Day", "Night"] as const).map((option) => {
+                const Icon = option === "Day" ? Sun : Moon;
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={shift === option}
+                    onClick={() => setShift(option)}
+                    className={cn(
+                      "flex h-24 flex-col items-center justify-center gap-1 rounded-2xl border-[3px] font-heading text-2xl font-bold",
+                      shift === option
+                        ? option === "Day"
+                          ? "border-foreground bg-caution text-foreground"
+                          : "border-foreground bg-primary text-primary-foreground"
+                        : "border-foreground/25 bg-card",
+                    )}
+                  >
+                    <Icon aria-hidden className="size-8" /> {option}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+          <label className="block">
+            <span className="field-label">Package</span>
+            <select
+              className="select-big"
+              value={packageId}
+              onChange={(e) => {
+                setPackageId(e.target.value);
+                setSubPackageId("");
+              }}
+            >
+              <option value="">Choose package</option>
+              {packages.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="field-label">Area (sub-package)</span>
+            <select
+              className="select-big"
+              value={subPackageId}
+              disabled={!packageId || areas.length === 0}
+              onChange={(e) => setSubPackageId(e.target.value)}
+            >
+              <option value="">
+                {!packageId ? "Choose package first" : areas.length ? "Choose area" : "No areas set up yet"}
+              </option>
+              {areas.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          </label>
+        </>
+      )}
+
+      <button
+        type="button"
+        disabled={!ready}
+        onClick={startScan}
+        className={cn(
+          "btn-big h-24 w-full text-3xl",
+          openRecord ? "bg-stop text-stop-foreground" : "bg-go text-go-foreground",
+        )}
+      >
+        {openRecord ? <LogOut aria-hidden className="size-9!" /> : <LogIn aria-hidden className="size-9!" />}
+        Clock {openRecord ? "Out" : "In"}
+      </button>
+      {!ready && (
+        <p className="text-center text-base text-muted-foreground">Choose shift, package and area first.</p>
+      )}
+    </div>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4">
+      <dt className="shrink-0 text-base text-muted-foreground">{label}</dt>
+      <dd className="text-right font-semibold">{children}</dd>
+    </div>
+  );
+}
+
+function ReceiptCard({ receipt: r, onDone }: { receipt: Receipt; onDone: () => void }) {
+  const flagged = r.status === "Flagged";
+  return (
+    <div className="space-y-5">
+      <div className={cn("overflow-hidden rounded-2xl border-4 bg-card", flagged ? "border-caution" : "border-go")}>
+        <div
+          role="status"
+          className={cn(
+            "flex items-center gap-3 p-5 font-heading text-3xl font-bold",
+            flagged ? "bg-caution text-foreground" : "bg-go text-go-foreground",
+          )}
+        >
+          {flagged ? <TriangleAlert aria-hidden className="size-10" /> : <CircleCheck aria-hidden className="size-10" />}
+          Clocked {r.type}
+        </div>
+        <dl className="space-y-3 p-5 text-lg">
+          <Row label="Time">{formatDateTime(r.at)}</Row>
+          {r.totalHours !== null && <Row label="Total hours">{r.totalHours.toFixed(2)}</Row>}
+          <Row label="Shift">{r.shift}</Row>
+          <Row label="Package">{r.packageName}</Row>
+          <Row label="Area">{r.subPackageName}</Row>
+          <Row label="Location">
+            <a
+              href={mapsUrl(r.lat, r.lng)}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 underline underline-offset-4"
+            >
+              <MapPin aria-hidden className="size-5" />
+              {r.lat.toFixed(5)}, {r.lng.toFixed(5)}
+            </a>
+          </Row>
+          <Row label="Site check">
+            {r.distance === null
+              ? "No site limit"
+              : `${r.withinFence ? "On site" : "Outside site"} (${formatDistance(r.distance)})`}
+          </Row>
+          <Row label="Face check">{r.faceMatched ? "Matched" : "Not matched"}</Row>
+        </dl>
+        {flagged && (
+          <p className="border-t-2 border-caution p-5 text-lg font-semibold">Your supervisor will check this record.</p>
+        )}
+      </div>
+      <button type="button" className="btn-big w-full bg-primary text-primary-foreground" onClick={onDone}>
+        Done
+      </button>
+    </div>
+  );
+}

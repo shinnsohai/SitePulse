@@ -1,0 +1,73 @@
+# SitePulse SG
+
+Records who worked on a Singapore construction site, when, where and on which scope, with enough evidence to settle payroll and client billing.
+
+## Language
+
+### People
+
+**Worker**:
+A person whose attendance is recorded. A worker is always registered by an admin and never signs themselves up.
+_Avoid_: User, employee, staff
+
+**Admin**:
+A person who registers workers, sets up packages and reviews attendance.
+_Avoid_: Supervisor (that is who a worker asks for help on site, not a role here), manager
+
+**Worker ID**:
+The preset identifier a worker signs in with, such as a company pass ID or the end of a FIN or passport number.
+_Avoid_: Username, pass ID, worker code
+
+**PIN**:
+The preset digits that prove a worker ID belongs to the person signing in.
+_Avoid_: Password, passcode, pass
+
+### Work scope
+
+**Package**:
+A main scope of work on the site, such as Lifting or Scaffolding. It may have a geofence.
+_Avoid_: Project, job, site
+
+**Sub-package**:
+A zone or level within one package, such as FAB B1 or Water Tank. Workers see it labelled "Area".
+_Avoid_: Location, section
+
+**Geofence**:
+The circle around a package's site position inside which a worker is expected to clock in and out.
+_Avoid_: Boundary, zone
+
+### Attendance
+
+**Shift**:
+Which half of the day the work belongs to: Day or Night. It is a label, not a period worked.
+_Avoid_: Using "shift" for a single period worked; say attendance record
+
+**Attendance record**:
+One period worked by one worker: a clock-in and, once it happens, its clock-out.
+_Avoid_: Log, entry, timesheet
+
+**Open record**:
+An attendance record still waiting for its clock-out. A worker has at most one.
+_Avoid_: Open shift, active session
+
+**Attendance date**:
+The day a record counts towards. For a Night shift this is the day the night began, even when the clock-in is after midnight.
+_Avoid_: Clock-in date
+
+**Missed clock-out**:
+A record left open too long to be a single shift. It is flagged and has no hours.
+_Avoid_: Expired shift, auto clock-out
+
+### Verification
+
+**Enrolment**:
+The one-time capture of a worker's face that later scans are compared with.
+_Avoid_: Registration (that is an admin adding the worker)
+
+**Face distance**:
+How far a live face is from the enrolled face. Lower is closer, and below the threshold is a match.
+_Avoid_: Match score, similarity, confidence (all suggest that higher is better)
+
+**Flagged**:
+Said of a record that was accepted but needs an admin's judgement, because of a geofence breach, a face mismatch or a missed clock-out.
+_Avoid_: Rejected, invalid, error

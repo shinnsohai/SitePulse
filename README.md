@@ -1,0 +1,107 @@
+# SitePulse SG
+
+Attendance for construction crews. Workers clock in and out on a phone with a preset ID, a face scan and GPS. Admins see headcount, exceptions and payroll-ready records.
+
+Next.js 16 (App Router), TypeScript, Tailwind CSS, shadcn/ui, Recharts, Supabase and face-api.js.
+
+## Set up
+
+You need Node.js 20.9 or later and a Supabase project.
+
+### 1. Install
+
+```powershell
+npm install
+```
+
+The face models are already in `public/models`. To download them again:
+
+```powershell
+npm run models:download
+```
+
+### 2. Add your keys
+
+```powershell
+Copy-Item .env.local.example .env.local
+```
+
+Fill in `.env.local` from Supabase, **Project Settings > API**. The service role key must stay on the server.
+
+### 3. Create the database
+
+**With the Supabase CLI:**
+
+```powershell
+npx supabase login
+```
+
+```powershell
+npx supabase init
+```
+
+```powershell
+npx supabase link --project-ref your-project-ref
+```
+
+```powershell
+npx supabase db push --include-seed
+```
+
+Leave out `--include-seed` for production: the sample workers have public PINs.
+
+**Or in the browser:** open the Supabase SQL Editor and run each file in `supabase/migrations` in number order, then `supabase/seed.sql`.
+
+Both ways also create the private `face-captures` storage bucket.
+
+### 4. Create your admin account
+
+```powershell
+npm run create-admin -- you@company.com "Your Name"
+```
+
+It asks for a password. Only accounts created this way can open `/admin`, even if sign-ups are open on your Supabase project. The roles `admin` and `site_admin` currently have the same access.
+
+### 5. Run
+
+```powershell
+npm run dev
+```
+
+- Worker portal: http://localhost:3000/worker (sample login `W001` / `1234`)
+- Admin dashboard: http://localhost:3000/admin
+
+Browsers allow the camera and GPS only on `localhost` or HTTPS. To try it on a phone on the same Wi-Fi, run `npm run dev:https` and open `https://<your-computer-ip>:3000`. The phone will warn about the certificate.
+
+Before going live, set each package's real location in **Packages**. The sample coordinates are examples.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `npm run build` | Production build |
+| `npm run typecheck` | TypeScript check |
+| `npm run lint` | ESLint |
+| `npm test` | Clock-in rules, reports, key screens, and the migrations and access rules on an in-process Postgres |
+
+## How it works
+
+**Sign-in.** PINs are 4 to 8 digits and stored as bcrypt hashes, so nobody can read them back. Five wrong PINs lock a worker for 15 minutes. Setting a new PIN unlocks them.
+
+**Face match.** The browser reads a 128-number descriptor from the photo. The server compares it with the enrolled one, so the enrolled face is never sent to a phone and the score cannot simply be typed in. A distance below 0.55 is a match (`src/lib/face-match.ts`).
+
+**Exceptions.** If the worker is outside the geofence or the face does not match, nothing is saved at first. They can scan again or send the record as `Flagged`. A record with no GPS position cannot be sent.
+
+**Dates.** All dates are Singapore time. A night shift clocked in before 06:00 counts for the previous day.
+
+**Missed clock-out.** A record left open for 16 hours is marked `Flagged` with no hours the next time an admin opens or exports attendance, or when that worker clocks in again. Check these before payroll.
+
+**Photos.** Stored privately as `{worker_id}/{date}_{in|out}_{time}.jpg`, with the enrolled face as `reference_{id}.jpg`. Admins see them through links that expire after an hour.
+
+The words used in the code are defined in `GLOSSARY.md`, the reasons behind two key choices are in `docs/adr`, and the original brief is `docs/spec.md`.
+
+## Limits to know about
+
+- **Not proof against deliberate fraud.** There is no liveness check, so a printed photo may pass, and GPS can be faked on a modified phone. Admins should review the photos.
+- **Personal data.** Face data and photos are personal data under Singapore's PDPA. Get consent and decide how long to keep them. The app does not delete old photos by itself.
+- **No editing of attendance.** Admins can review and export records, but not correct them in the app.
