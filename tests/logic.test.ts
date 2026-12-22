@@ -74,6 +74,20 @@ describe("report filters", () => {
       sort: "in",
     });
   });
+  it("filters by trade, and finds one from the search box", async () => {
+    let asked = new URLSearchParams();
+    const db = createClient<Database>("http://db.test", "key", {
+      global: {
+        fetch: async (input) => {
+          asked = new URL(String(input instanceof Request ? input.url : input)).searchParams;
+          return new Response("[]", { headers: { "content-type": "application/json" } });
+        },
+      },
+    });
+    await fetchReport(db, parseFilters({ trade: "Welder (6G)", q: "rig" }));
+    expect(asked.get("trade")).toBe("eq.Welder (6G)");
+    expect(asked.get("or")).toContain("trade.ilike.*rig*");
+  });
   it("strips filter syntax from the search", () =>
     expect(parseFilters({ q: "tan,status.eq.Flagged)*" }).search).toBe("tan status.eq.Flagged"));
 });
@@ -137,6 +151,21 @@ it("counts distinct workers per package and shift", () => {
   expect(s.byPackage).toEqual([{ name: "CSA", Day: 1, Night: 1 }]);
 });
 
+it("counts distinct workers per trade, largest first", () => {
+  const s = summarise([
+    row({ trade: "Rigger" }),
+    row({ worker_id: "w2", trade: "Welder" }),
+    row({ worker_id: "w3", trade: "Welder", shift: "Night" }),
+    row({ worker_id: "w3", trade: "Welder", shift: "Night" }),
+    row({ worker_id: "w4", trade: null }),
+  ]);
+  expect(s.byTrade).toEqual([
+    { name: "Welder", Day: 1, Night: 1 },
+    { name: "No trade", Day: 1, Night: 0 },
+    { name: "Rigger", Day: 1, Night: 0 },
+  ]);
+});
+
 describe("csv", () => {
   it("exports Singapore time and defuses formulas", () => {
     const csv = attendanceCsv([row({ worker_name: "=HYPERLINK(1)" })]);
@@ -144,13 +173,18 @@ describe("csv", () => {
     expect(csv).toContain("'=HYPERLINK(1)");
   });
   it("imports the template and keeps leading zeros", () => {
-    expect(parseWorkerCsv(WORKER_CSV_TEMPLATE)).toMatchObject({ rows: [{ worker_code: "W101", pin: "4826" }], errors: [] });
-    expect(parseWorkerCsv("\uFEFFWorker ID,Full Name,PIN\nw7,Lim,0042").rows[0].pin).toBe("0042");
+    expect(parseWorkerCsv(WORKER_CSV_TEMPLATE, ["Rigger"])).toMatchObject({ rows: [{ worker_code: "W101", pin: "4826" }], errors: [] });
+    expect(parseWorkerCsv("\uFEFFWorker ID,Full Name,Trade,PIN\nw7,Lim,Rigger,0042", ["Rigger"]).rows[0].pin).toBe("0042");
   });
   it("reports bad rows by line number", () => {
-    const { rows, errors } = parseWorkerCsv("Worker ID,Full Name,Trade,PIN\nW1,A,,1234\nw1,B,,1234\nW2,C,,12");
-    expect(rows).toHaveLength(1);
-    expect(errors).toEqual(["Row 3: W1 is repeated.", "Row 4: The PIN must be 4 to 8 digits."]);
+    const { rows, errors } = parseWorkerCsv("Worker ID,Full Name,Trade,PIN\nW1,A,rigger,1234\nw1,B,Rigger,1234\nW2,C,Rigger,12\nW3,D,Pilot,1234\nW4,E,,1234", ["Rigger"]);
+    expect(rows).toMatchObject([{ worker_code: "W1", trade: "Rigger" }]);
+    expect(errors).toEqual([
+      "Row 3: W1 is repeated.",
+      "Row 4: The PIN must be 4 to 8 digits.",
+      "Row 5: Pilot is not in your trade list.",
+      "Row 6: Choose a trade.",
+    ]);
   });
 });
 

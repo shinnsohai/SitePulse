@@ -25,6 +25,7 @@ export type ReportFilters = {
   packageId?: string;
   subPackageId?: string;
   status?: AttendanceStatus;
+  trade?: string;
   search?: string;
   sort: SortKey;
   ascending: boolean;
@@ -56,6 +57,7 @@ export function parseFilters(params: SearchParams, today = sgDate(new Date())): 
     packageId: uuid("package"),
     subPackageId: uuid("sub"),
     status: STATUSES.find((s) => s === get("status")),
+    trade: get("trade")?.slice(0, 80) || undefined,
     // These characters are syntax or wildcards in a PostgREST filter.
     search: get("q")?.replace(/[,()"\\%*_:]/g, " ").trim().slice(0, 60) || undefined,
     sort: sort && Object.hasOwn(SORT_COLUMNS, sort) ? (sort as SortKey) : "in",
@@ -77,7 +79,10 @@ export function reportQuery(
   if (f.packageId) query = query.eq("package_id", f.packageId);
   if (f.subPackageId) query = query.eq("sub_package_id", f.subPackageId);
   if (f.status) query = query.eq("status", f.status);
-  if (f.search) query = query.or(`worker_name.ilike.*${f.search}*,worker_code.ilike.*${f.search}*`);
+  if (f.trade) query = query.eq("trade", f.trade);
+  if (f.search) {
+    query = query.or(["worker_name", "worker_code", "trade"].map((c) => `${c}.ilike.*${f.search}*`).join(","));
+  }
   return query;
 }
 
@@ -99,6 +104,9 @@ export async function fetchReport(supabase: SupabaseClient<Database>, f: ReportF
   });
 }
 
+/** Distinct workers per shift under one heading, such as a package or a trade. */
+export type Headcount = { name: string; Day: number; Night: number };
+
 export type DaySummary = {
   headcount: number;
   completed: number;
@@ -106,27 +114,36 @@ export type DaySummary = {
   geofenceFlags: number;
   faceFlags: number;
   missedClockOuts: number;
-  byPackage: { name: string; Day: number; Night: number }[];
+  byPackage: Headcount[];
+  /** Largest first. */
+  byTrade: Headcount[];
   byStatus: { name: AttendanceStatus; value: number }[];
 };
+
+type SummaryRow = Pick<
+  AttendanceReportRow,
+  "worker_id" | "trade" | "shift" | "package_code" | "status" | "flag_reason" | "missed_clock_out"
+>;
+
+function headcounts(rows: SummaryRow[], nameOf: (row: SummaryRow) => string): Headcount[] {
+  const groups = new Map<string, Record<Shift, Set<string>>>();
+  for (const row of rows) {
+    const name = nameOf(row);
+    let group = groups.get(name);
+    if (!group) groups.set(name, (group = { Day: new Set(), Night: new Set() }));
+    group[row.shift].add(row.worker_id);
+  }
+  return [...groups]
+    .map(([name, s]) => ({ name, Day: s.Day.size, Night: s.Night.size }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
 
 /**
  * Completed means clocked out with nothing to check; a flagged record counts
  * only as flagged. Headcounts are distinct workers, so a worker with two shifts counts once.
  */
-export function summarise(
-  rows: Pick<
-    AttendanceReportRow,
-    "worker_id" | "shift" | "package_code" | "status" | "flag_reason" | "missed_clock_out"
-  >[],
-): DaySummary {
-  const packages = new Map<string, Record<Shift, Set<string>>>();
-  for (const row of rows) {
-    let entry = packages.get(row.package_code);
-    if (!entry) packages.set(row.package_code, (entry = { Day: new Set(), Night: new Set() }));
-    entry[row.shift].add(row.worker_id);
-  }
-  const count = (test: (row: (typeof rows)[number]) => boolean | undefined) => rows.filter(test).length;
+export function summarise(rows: SummaryRow[]): DaySummary {
+  const count = (test: (row: SummaryRow) => boolean | undefined) => rows.filter(test).length;
   return {
     headcount: new Set(rows.map((r) => r.worker_id)).size,
     completed: count((r) => r.status === "Completed"),
@@ -134,9 +151,8 @@ export function summarise(
     geofenceFlags: count((r) => r.flag_reason?.includes("Outside Geofence")),
     faceFlags: count((r) => /Low Face Match|No Face Detected/.test(r.flag_reason ?? "")),
     missedClockOuts: count((r) => r.missed_clock_out),
-    byPackage: [...packages]
-      .map(([name, s]) => ({ name, Day: s.Day.size, Night: s.Night.size }))
-      .sort((a, b) => a.name.localeCompare(b.name)),
+    byPackage: headcounts(rows, (r) => r.package_code),
+    byTrade: headcounts(rows, (r) => r.trade ?? "No trade").sort((a, b) => b.Day + b.Night - (a.Day + a.Night)),
     byStatus: STATUSES.map((name) => ({ name, value: count((r) => r.status === name) })),
   };
 }

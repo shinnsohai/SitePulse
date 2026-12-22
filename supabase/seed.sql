@@ -2,6 +2,10 @@
 -- PINs are stored as bcrypt hashes; the plain PIN is noted beside each worker.
 -- Do not load these workers into production: their PINs are public.
 
+insert into public.trades (name) values
+  ('Carpenter'), ('Rigger'), ('Scaffolder'), ('Signalman'), ('Welder')
+on conflict do nothing;
+
 insert into public.workers (worker_code, full_name, pass_hash, trade) values
   ('W001', 'Tan Wei Ming', '$2b$10$m72tsWu66j.VPD8kakEfFe3jOQaLeOJwi7K.6Wj9.idHO4hvSfVOW', 'Scaffolder'), -- PIN 1234
   ('W002', 'Murugan Selvam', '$2b$10$0k7IQyzHK6G5K9dC1gPL0Ont5BnlrRl/gmuw5KyB7jJu4Qry0BvB6', 'Rigger'), -- PIN 5678

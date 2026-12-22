@@ -18,6 +18,13 @@ type Worker = {
   created_at: string;
 };
 
+export type Trade = {
+  id: string;
+  name: string;
+  is_active: boolean;
+  created_at: string;
+};
+
 export type Package = {
   id: string;
   code: string;
@@ -41,6 +48,8 @@ export type SubPackage = {
 export type AttendanceLog = {
   id: string;
   worker_id: string;
+  /** The worker's trade at clock-in. */
+  trade: string | null;
   attendance_date: string;
   shift: Shift;
   package_id: string;
@@ -72,7 +81,6 @@ export type AttendanceLog = {
 export type AttendanceReportRow = AttendanceLog & {
   worker_code: string;
   worker_name: string;
-  trade: string | null;
   package_code: string;
   package_name: string;
   geofence_radius_m: number;
@@ -99,6 +107,7 @@ export type Database = {
     Tables: {
       profiles: Table<Profile, "id" | "role">;
       workers: Table<Worker, "worker_code" | "full_name" | "pass_hash">;
+      trades: Table<Trade, "name">;
       packages: Table<Package, "code" | "name">;
       sub_packages: Table<SubPackage, "package_id" | "code" | "name">;
       attendance_logs: Table<

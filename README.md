@@ -90,6 +90,8 @@ Before going live, set each package's real location in **Packages**. The sample 
 
 **Face match.** The browser reads a 128-number descriptor from the photo. The server compares it with the enrolled one, so the enrolled face is never sent to a phone and the score cannot simply be typed in. A distance below 0.55 is a match (`src/lib/face-match.ts`).
 
+**Trades.** Admins keep the list under **Workers > Trades**, or add one from the dropdown while adding a worker. Each attendance record keeps the trade the worker had at clock-in, so changing a worker's trade does not alter past records. Renaming a trade does.
+
 **Exceptions.** If the worker is outside the geofence or the face does not match, nothing is saved at first. They can scan again or send the record as `Flagged`. A record with no GPS position cannot be sent.
 
 **Dates.** All dates are Singapore time. A night shift clocked in before 06:00 counts for the previous day.

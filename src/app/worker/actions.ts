@@ -200,6 +200,7 @@ export async function submitClock(form: FormData): Promise<ClockResult> {
       await flagMissedClockOuts(worker.id);
       const { error } = await db.from("attendance_logs").insert({
         worker_id: worker.id,
+        trade: worker.trade,
         attendance_date: decision.attendanceDate,
         shift,
         package_id: pkg.id,

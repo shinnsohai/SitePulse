@@ -12,14 +12,12 @@ export const pinSchema = z
 export const workerSchema = z.object({
   worker_code: code("Worker ID"),
   full_name: text("full name", 120),
-  trade: z
-    .string()
-    .trim()
-    .max(80, "The trade is too long.")
-    .transform((s) => s || null),
+  trade: z.string().trim().min(1, "Choose a trade.").max(80, "The trade is too long."),
   pin: pinSchema,
 });
 export type WorkerInput = z.input<typeof workerSchema>;
+
+export const tradeSchema = text("trade", 80);
 
 const coordinate = (label: string, limit: number) =>
   z

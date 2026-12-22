@@ -8,7 +8,7 @@ import type { ActionResult } from "@/lib/action-result";
 import { getAdmin, requireAdmin } from "@/lib/admin-auth";
 import { removePhoto } from "@/lib/attendance";
 import { createSessionClient } from "@/lib/supabase/server";
-import { packageSchema, pinSchema, subPackageSchema, workerSchema, type WorkerInput } from "@/lib/validation";
+import { packageSchema, pinSchema, subPackageSchema, tradeSchema, workerSchema, type WorkerInput } from "@/lib/validation";
 
 type DbError = { code?: string; message: string };
 
@@ -19,6 +19,7 @@ function fail(error: DbError, messages: Record<string, string> = {}): { ok: fals
 }
 const invalid = (error: z.ZodError) => ({ ok: false as const, error: error.issues[0].message });
 const id = z.uuid();
+const NO_TRADE = "This trade is not in the list any more. Refresh the page.";
 const UNKNOWN = { ok: false as const, error: "This item no longer exists. Refresh the page." };
 
 // ------------------------------------------------------------------ session
@@ -55,7 +56,10 @@ export async function createWorker(input: WorkerInput): Promise<ActionResult> {
   if (!parsed.success) return invalid(parsed.error);
   const { pin, ...worker } = parsed.data;
   const { error } = await supabase.from("workers").insert({ ...worker, pass_hash: await hash(pin, 10) });
-  if (error) return fail(error, { "23505": `Worker ID ${worker.worker_code} already exists.` });
+  if (error) return fail(error, {
+      "23505": `Worker ID ${worker.worker_code} already exists.`,
+      "23503": NO_TRADE,
+    });
   revalidatePath("/admin/workers");
   return { ok: true };
 }
@@ -80,7 +84,7 @@ export async function updateWorker(
       ...(pin && { pass_hash: await hash(pin, 10), failed_attempts: 0, locked_until: null }),
     })
     .eq("id", workerId);
-  if (error) return fail(error);
+  if (error) return fail(error, { "23503": NO_TRADE });
   revalidatePath("/admin/workers");
   return { ok: true };
 }
@@ -134,7 +138,7 @@ export async function importWorkers(
     .from("workers")
     .upsert(records, { onConflict: "worker_code", ignoreDuplicates: true })
     .select("worker_code");
-  if (error) return fail(error);
+  if (error) return fail(error, { "23503": NO_TRADE });
   const added = new Set(data.map((w) => w.worker_code));
   revalidatePath("/admin/workers");
   return {
@@ -181,33 +185,50 @@ export async function saveSubPackage(
   return { ok: true };
 }
 
-const packageTable = z.enum(["packages", "sub_packages"]);
+// ------------------------------------------------------------------- trades
 
-export async function setPackageActive(
-  table: z.infer<typeof packageTable>,
+export async function saveTrade(tradeId: string | null, name: string): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  if (tradeId !== null && !id.safeParse(tradeId).success) return UNKNOWN;
+  const parsed = tradeSchema.safeParse(name);
+  if (!parsed.success) return invalid(parsed.error);
+  const { error } = tradeId
+    ? await supabase.from("trades").update({ name: parsed.data }).eq("id", tradeId)
+    : await supabase.from("trades").insert({ name: parsed.data });
+  if (error) return fail(error, { "23505": `${parsed.data} is already in the trade list.` });
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+// ------------------------------------------- packages, sub-packages and trades
+
+const itemTable = z.enum(["packages", "sub_packages", "trades"]);
+
+export async function setItemActive(
+  table: z.infer<typeof itemTable>,
   rowId: string,
   isActive: boolean,
 ): Promise<ActionResult> {
   const { supabase } = await requireAdmin();
   if (!id.safeParse(rowId).success) return UNKNOWN;
   const { error } = await supabase
-    .from(packageTable.parse(table))
+    .from(itemTable.parse(table))
     .update({ is_active: isActive })
     .eq("id", rowId);
   if (error) return fail(error);
-  revalidatePath("/admin/packages");
+  revalidatePath("/admin", "layout");
   return { ok: true };
 }
 
-export async function deletePackage(
-  table: z.infer<typeof packageTable>,
+export async function deleteItem(
+  table: z.infer<typeof itemTable>,
   rowId: string,
 ): Promise<ActionResult> {
   const { supabase } = await requireAdmin();
   if (!id.safeParse(rowId).success) return UNKNOWN;
-  const { error } = await supabase.from(packageTable.parse(table)).delete().eq("id", rowId);
-  const inUse = "This has attendance records, so it cannot be deleted. Switch it off instead.";
+  const { error } = await supabase.from(itemTable.parse(table)).delete().eq("id", rowId);
+  const inUse = "This is in use, so it cannot be deleted. Switch it off instead.";
   if (error) return fail(error, { "23503": inUse, "23001": inUse });
-  revalidatePath("/admin/packages");
+  revalidatePath("/admin", "layout");
   return { ok: true };
 }

@@ -16,7 +16,7 @@ import {
   YAxis,
 } from "recharts";
 import { formatDay } from "@/lib/dates";
-import type { DaySummary } from "@/lib/attendance-report";
+import type { DaySummary, Headcount } from "@/lib/attendance-report";
 
 const COLORS = {
   Day: "#c37d0d",
@@ -53,17 +53,32 @@ const Empty = () => (
   <p className="flex h-64 items-center justify-center text-muted-foreground">No attendance for these filters.</p>
 );
 
-export function PackageChart({ data }: { data: DaySummary["byPackage"] }) {
+/** Upright bars, or one row per name when names are long or many. */
+export function HeadcountChart({ label, data, rows = false }: { label: string; data: Headcount[]; rows?: boolean }) {
   if (data.length === 0) return <Empty />;
   return (
     <>
       <Legend items={[{ name: "Day" }, { name: "Night" }]} />
-      <div className="mt-3 h-64">
+      <div className="mt-3 h-64" style={rows ? { height: Math.max(256, data.length * 32 + 32) } : undefined}>
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} margin={{ top: 8, right: 8, left: -20, bottom: 0 }} accessibilityLayer>
-            <CartesianGrid vertical={false} stroke={GRID} />
-            <XAxis dataKey="name" tick={tick} tickLine={false} axisLine={{ stroke: GRID }} />
-            <YAxis allowDecimals={false} tick={tick} tickLine={false} axisLine={false} />
+          <BarChart
+            data={data}
+            layout={rows ? "vertical" : "horizontal"}
+            margin={{ top: 8, right: 8, left: rows ? 0 : -20, bottom: 0 }}
+            accessibilityLayer
+          >
+            <CartesianGrid vertical={rows} horizontal={!rows} stroke={GRID} />
+            {rows ? (
+              <>
+                <XAxis type="number" allowDecimals={false} tick={tick} tickLine={false} axisLine={false} />
+                <YAxis type="category" dataKey="name" width={110} interval={0} tick={tick} tickLine={false} axisLine={{ stroke: GRID }} />
+              </>
+            ) : (
+              <>
+                <XAxis dataKey="name" tick={tick} tickLine={false} axisLine={{ stroke: GRID }} />
+                <YAxis allowDecimals={false} tick={tick} tickLine={false} axisLine={false} />
+              </>
+            )}
             <Tooltip cursor={{ fill: "#f7f7f7" }} {...tooltip} />
             <Bar isAnimationActive={false} dataKey="Day" stackId="shift" fill={COLORS.Day} maxBarSize={24} stroke="#fff" strokeWidth={2} />
             <Bar
@@ -74,7 +89,7 @@ export function PackageChart({ data }: { data: DaySummary["byPackage"] }) {
               maxBarSize={24}
               stroke="#fff"
               strokeWidth={2}
-              radius={[4, 4, 0, 0]}
+              radius={rows ? [0, 4, 4, 0] : [4, 4, 0, 0]}
             />
           </BarChart>
         </ResponsiveContainer>
@@ -84,7 +99,7 @@ export function PackageChart({ data }: { data: DaySummary["byPackage"] }) {
         <table className="mt-2 w-full tabular-nums">
           <thead>
             <tr className="border-b text-left">
-              <th className="py-1.5">Package</th>
+              <th className="py-1.5">{label}</th>
               <th className="text-right">Day</th>
               <th className="text-right">Night</th>
               <th className="text-right">Total</th>

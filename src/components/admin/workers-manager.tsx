@@ -1,18 +1,21 @@
 "use client";
 
-import { Pencil, Plus, ScanFace, Upload } from "lucide-react";
+import { Pencil, Plus, ScanFace, Upload, Wrench } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { createWorker, importWorkers, resetFace, setWorkerActive, updateWorker } from "@/app/admin/actions";
+import { createWorker, importWorkers, resetFace, saveTrade, setWorkerActive, updateWorker } from "@/app/admin/actions";
 import { GOOD } from "@/components/admin/badge-tones";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { NativeSelect } from "@/components/admin/native-select";
+import { TradeField, TradesDialog } from "@/components/admin/trades";
 import { useAction } from "@/components/admin/use-action";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import type { ActionResult } from "@/lib/action-result";
+import type { Trade } from "@/lib/database.types";
 import { formatDateTime } from "@/lib/dates";
 import { type ParsedWorkers, parseWorkerCsv, WORKER_CSV_TEMPLATE } from "@/lib/worker-csv";
 
@@ -24,7 +27,7 @@ type WorkerRow = {
   is_active: boolean;
   enrolled_at: string | null;
 };
-type DialogState = { name: "add" } | { name: "import" } | { name: "edit" | "reset"; worker: WorkerRow } | null;
+type DialogState = { name: "add" | "trades" } | { name: "import" } | { name: "edit" | "reset"; worker: WorkerRow } | null;
 
 const SHOW_STEP = 100;
 const FILTERS = {
@@ -35,7 +38,14 @@ const FILTERS = {
 };
 const pinField = { name: "pin", inputMode: "numeric", pattern: "[0-9]{4,8}", maxLength: 8 } as const;
 
-export function WorkersManager({ workers }: { workers: WorkerRow[] }) {
+/** Saves a trade typed into the form first, then the worker who has it. */
+async function withTrade(v: Record<string, string>, save: (trade: string) => Promise<ActionResult>) {
+  if (v.new_trade === undefined) return save(v.trade);
+  const added = await saveTrade(null, v.new_trade);
+  return added.ok ? save(v.new_trade) : added;
+}
+
+export function WorkersManager({ workers, trades }: { workers: WorkerRow[]; trades: Trade[] }) {
   const { pending, run } = useAction();
   const [open, setOpen] = useState<DialogState>(null);
   const [search, setSearch] = useState("");
@@ -54,7 +64,10 @@ export function WorkersManager({ workers }: { workers: WorkerRow[] }) {
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-heading text-3xl font-semibold">Workers</h1>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setOpen({ name: "trades" })}>
+            <Wrench aria-hidden /> Trades
+          </Button>
           <Button variant="outline" onClick={() => setOpen({ name: "import" })}>
             <Upload aria-hidden /> Import CSV
           </Button>
@@ -173,7 +186,10 @@ export function WorkersManager({ workers }: { workers: WorkerRow[] }) {
           onClose={close}
           onSubmit={(v) =>
             run(
-              () => createWorker({ worker_code: v.worker_code, full_name: v.full_name, trade: v.trade, pin: v.pin }),
+              () =>
+                withTrade(v, (trade) =>
+                  createWorker({ worker_code: v.worker_code, full_name: v.full_name, trade, pin: v.pin }),
+                ),
               "Worker added",
               close,
             )
@@ -181,7 +197,7 @@ export function WorkersManager({ workers }: { workers: WorkerRow[] }) {
         >
           <Field label="Worker ID" name="worker_code" required maxLength={40} hint="FIN or passport ending, or company pass ID" />
           <Field label="Full name" name="full_name" required maxLength={120} />
-          <Field label="Trade" name="trade" maxLength={80} />
+          <TradeField trades={trades} />
           <Field label="PIN" {...pinField} required hint="4 to 8 digits. You cannot view it again after saving." />
         </FormDialog>
       )}
@@ -193,14 +209,14 @@ export function WorkersManager({ workers }: { workers: WorkerRow[] }) {
           onClose={close}
           onSubmit={(v) =>
             run(
-              () => updateWorker(open.worker.id, { full_name: v.full_name, trade: v.trade, pin: v.pin }),
+              () => withTrade(v, (trade) => updateWorker(open.worker.id, { full_name: v.full_name, trade, pin: v.pin })),
               "Changes saved",
               close,
             )
           }
         >
           <Field label="Full name" name="full_name" required maxLength={120} defaultValue={open.worker.full_name} />
-          <Field label="Trade" name="trade" maxLength={80} defaultValue={open.worker.trade ?? ""} />
+          <TradeField trades={trades} current={open.worker.trade ?? ""} />
           <Field label="New PIN" {...pinField} hint="Leave empty to keep the current PIN. A new PIN also unlocks the worker." />
         </FormDialog>
       )}
@@ -215,17 +231,19 @@ export function WorkersManager({ workers }: { workers: WorkerRow[] }) {
           onSubmit={() => run(() => resetFace(open.worker.id), "Face enrolment reset", close)}
         />
       )}
-      {open?.name === "import" && <ImportDialog onClose={close} />}
+      {open?.name === "trades" && <TradesDialog trades={trades} onClose={close} />}
+      {open?.name === "import" && <ImportDialog trades={trades} onClose={close} />}
     </>
   );
 }
 
 const countWorkers = (n: number) => `${n} ${n === 1 ? "worker" : "workers"}`;
 
-function ImportDialog({ onClose }: { onClose: () => void }) {
+function ImportDialog({ trades, onClose }: { trades: Trade[]; onClose: () => void }) {
   const [parsed, setParsed] = useState<ParsedWorkers | null>(null);
   const [pending, start] = useTransition();
   const BATCH = 50;
+  const activeTrades = trades.filter((t) => t.is_active).map((t) => t.name);
 
   const submit = () => {
     if (!parsed?.rows.length) return void toast.error("Choose a CSV file with at least one valid row.");
@@ -260,7 +278,7 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
       title="Import workers"
       description={
         <>
-          Use the columns Worker ID, Full Name, Trade and PIN.{" "}
+          Use the columns Worker ID, Full Name, Trade and PIN. Each trade must already be in your trade list.{" "}
           <a
             download="workers-template.csv"
             href={`data:text/csv;charset=utf-8,${encodeURIComponent(WORKER_CSV_TEMPLATE)}`}
@@ -281,7 +299,7 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
         accept=".csv,text/csv"
         onChange={async (e) => {
           const file = e.currentTarget.files?.[0];
-          setParsed(file ? parseWorkerCsv(await file.text()) : null);
+          setParsed(file ? parseWorkerCsv(await file.text(), activeTrades) : null);
         }}
       />
       {parsed && parsed.errors.length > 0 && (

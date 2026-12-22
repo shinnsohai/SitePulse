@@ -4,7 +4,7 @@ import { AttendanceTable } from "@/components/admin/attendance-table";
 import { Filters } from "@/components/admin/filters";
 import { buttonVariants } from "@/components/ui/button";
 import { requireAdmin } from "@/lib/admin-auth";
-import { loadPackages } from "@/lib/admin-data";
+import { loadPackages, loadTrades } from "@/lib/admin-data";
 import { flagMissedClockOuts } from "@/lib/attendance";
 import { parseFilters, reportQuery, type SearchParams, SORT_COLUMNS } from "@/lib/attendance-report";
 import { FACE_BUCKET } from "@/lib/supabase/service";
@@ -21,8 +21,9 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
   const params = await searchParams;
   const filters = parseFilters(params);
 
-  const [{ packages, subPackages }, counted] = await Promise.all([
+  const [{ packages, subPackages }, trades, counted] = await Promise.all([
     loadPackages(supabase),
+    loadTrades(supabase),
     reportQuery(supabase, filters, { count: "exact", head: true }),
   ]);
   if (counted.error) throw new Error(`Could not load attendance: ${counted.error.message}`);
@@ -67,7 +68,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
           <Download aria-hidden /> Export CSV
         </a>
       </div>
-      <Filters mode="range" packages={packages} subPackages={subPackages} />
+      <Filters mode="range" packages={packages} subPackages={subPackages} trades={trades.map((t) => t.name)} />
       <AttendanceTable
         rows={rows}
         photos={photos}

@@ -11,13 +11,14 @@ import type { Package, SubPackage } from "@/lib/database.types";
 type Props = {
   packages: Pick<Package, "id" | "name">[];
   subPackages: Pick<SubPackage, "id" | "name" | "package_id">[];
+  trades: string[];
   /** The overview shows one day; the attendance table takes a range and search. */
   mode: "day" | "range";
 };
 
 const REFRESH_MS = 60_000;
 
-export function Filters({ packages, subPackages, mode }: Props) {
+export function Filters({ packages, subPackages, trades, mode }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const [pending, startTransition] = useTransition();
@@ -123,6 +124,15 @@ export function Filters({ packages, subPackages, mode }: Props) {
         </NativeSelect>
       </label>
       <label className={field}>
+        <span>Trade</span>
+        <NativeSelect value={filters.trade ?? ""} onChange={(e) => set({ trade: e.target.value })}>
+          <option value="">All trades</option>
+          {trades.map((t) => (
+            <option key={t}>{t}</option>
+          ))}
+        </NativeSelect>
+      </label>
+      <label className={field}>
         <span>Status</span>
         <NativeSelect value={filters.status ?? ""} onChange={(e) => set({ status: e.target.value })}>
           <option value="">All statuses</option>
@@ -136,7 +146,7 @@ export function Filters({ packages, subPackages, mode }: Props) {
           <span>Search</span>
           <Input
             type="search"
-            placeholder="Name or ID"
+            placeholder="Name, ID or trade"
             defaultValue={filters.search}
             onChange={(e) => {
               const q = e.target.value;

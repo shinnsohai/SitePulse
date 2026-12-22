@@ -22,6 +22,10 @@ _Avoid_: Username, pass ID, worker code
 The preset digits that prove a worker ID belongs to the person signing in.
 _Avoid_: Password, passcode, pass
 
+**Trade**:
+The kind of work a worker is employed to do, such as Rigger or Welder, chosen from a list the admin keeps. An attendance record keeps the trade the worker had at clock-in.
+_Avoid_: Role, job, skill
+
 ### Work scope
 
 **Package**:

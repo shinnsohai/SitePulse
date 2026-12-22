@@ -26,12 +26,15 @@ afterEach(cleanup);
 const PKG = "00000000-0000-4000-8000-000000000001";
 
 it("keeps the first filter when a second is chosen before the page answers", () => {
-  render(<Filters mode="range" packages={[{ id: PKG, name: "Lifting" }]} subPackages={[]} />);
+  render(<Filters mode="range" packages={[{ id: PKG, name: "Lifting" }]} subPackages={[]} trades={["Rigger"]} />);
   fireEvent.change(screen.getByLabelText("Shift"), { target: { value: "Night" } });
   fireEvent.change(screen.getByLabelText("Package"), { target: { value: PKG } });
+
+  fireEvent.change(screen.getByLabelText("Trade"), { target: { value: "Rigger" } });
 
   const last = new URL(visited.at(-1)!, "http://x").searchParams;
   expect(last.get("shift")).toBe("Night");
   expect(last.get("package")).toBe(PKG);
+  expect(last.get("trade")).toBe("Rigger");
   expect(screen.getByLabelText<HTMLSelectElement>("Shift").value).toBe("Night");
 });

@@ -80,10 +80,13 @@ it("fills in the compared face on older records only when it is certain", async 
   await old.exec(await read("supabase-stub.sql"));
   await old.exec(await read("../supabase/migrations/001_init.sql"));
   await old.exec(await read("../supabase/migrations/002_flag_missed_clock_outs.sql"));
-  await old.exec(await read("../supabase/seed.sql"));
   // Enrolled again at noon: the morning clock-in used a face we no longer know.
   await old.exec(`
-    update workers set face_reference_url = 'now.jpg', enrolled_at = '2026-01-05 12:00+08' where worker_code = 'W001';
+    insert into workers (worker_code, full_name, pass_hash, trade, face_reference_url, enrolled_at) values
+      ('W001', 'A', 'x', ' rigger ', 'now.jpg', '2026-01-05 12:00+08'), ('W002', 'B', 'x', 'Rigger', null, null),
+      ('W003', 'C', 'x', '  ', null, null);
+    insert into packages (code, name) values ('P', 'P');
+    insert into sub_packages (package_id, code, name) select id, 'S', 'S' from packages;
     insert into attendance_logs (worker_id, attendance_date, shift, package_id, sub_package_id,
       clock_in_at, clock_in_lat, clock_in_lng, clock_out_at, status)
     select w.id, '2026-01-05', 'Day', s.package_id, s.id, '2026-01-05 08:00+08', 1.3, 103.8, '2026-01-05 18:00+08', 'Completed'
@@ -91,7 +94,37 @@ it("fills in the compared face on older records only when it is certain", async 
   await old.exec(await read("../supabase/migrations/003_keep_compared_face.sql"));
   const { rows } = await old.query("select clock_in_reference_url, clock_out_reference_url from attendance_report");
   expect(rows).toEqual([{ clock_in_reference_url: null, clock_out_reference_url: "now.jpg" }]);
+
+  // Typed trades become one list, whatever their spacing and capitals.
+  await old.exec(await read("../supabase/migrations/004_trades.sql"));
+  expect((await old.query("select name from trades")).rows).toEqual([{ name: "Rigger" }]);
+  expect((await old.query("select trade from workers order by worker_code")).rows).toEqual([
+    { trade: "Rigger" }, { trade: "Rigger" }, { trade: null },
+  ]);
+  expect((await old.query("select trade from attendance_report")).rows).toEqual([{ trade: "Rigger" }]);
 }, 30_000);
+
+describe("trades", () => {
+  const trade = (sql: string) => as<{ trade: string }>("authenticated", ADMIN, sql);
+  it("keeps the trade a record was made with, and follows a rename", async () => {
+    await db.exec("update attendance_logs set clock_out_at = now() where clock_out_at is null");
+    const { rows } = await clockIn("now()");
+    await db.query("update attendance_logs set trade = 'Scaffolder', clock_out_at = now() where id = $1", [rows[0].id]);
+    const recorded = () => trade(`select trade from attendance_report where id = '${rows[0].id}'`);
+
+    await trade(`update workers set trade = 'Welder' where id = '${ids.worker}'`);
+    expect(await recorded()).toEqual([{ trade: "Scaffolder" }]);
+    await trade("update trades set name = 'Scaffold Erector' where name = 'Scaffolder'");
+    expect(await recorded()).toEqual([{ trade: "Scaffold Erector" }]);
+    await expect(trade("delete from trades where name = 'Scaffold Erector'")).rejects.toThrow(/foreign key/);
+  });
+  it("refuses duplicates, unknown trades and outsiders", async () => {
+    await expect(trade("insert into trades (name) values ('welder')")).rejects.toThrow(/duplicate/);
+    await expect(trade(`update workers set trade = 'Astronaut' where id = '${ids.worker}'`)).rejects.toThrow(/foreign key/);
+    await expect(as("authenticated", OUTSIDER, "insert into trades (name) values ('X')")).rejects.toThrow(/row-level security/);
+    await expect(as("anon", "", "select * from trades")).rejects.toThrow(/permission denied/);
+  });
+});
 
 describe("sign-in attempts", () => {
   it("locks after five and hides the hash while locked", async () => {

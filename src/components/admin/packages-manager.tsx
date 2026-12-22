@@ -3,7 +3,7 @@
 import { LocateFixed, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { deletePackage, savePackage, saveSubPackage, setPackageActive } from "@/app/admin/actions";
+import { deleteItem, savePackage, saveSubPackage, setItemActive } from "@/app/admin/actions";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { useAction } from "@/components/admin/use-action";
 import { Button } from "@/components/ui/button";
@@ -32,7 +32,7 @@ export function PackagesManager({ packages, subPackages }: { packages: Package[]
         checked={row.is_active}
         disabled={pending}
         onCheckedChange={(active) =>
-          run(() => setPackageActive(table, row.id, active), `${row.name} is ${active ? "on" : "off"}`)
+          run(() => setItemActive(table, row.id, active), `${row.name} is ${active ? "on" : "off"}`)
         }
       />
       <Button variant="outline" size="icon" aria-label={`Edit ${row.name}`} onClick={onEdit}>
@@ -148,7 +148,7 @@ export function PackagesManager({ packages, subPackages }: { packages: Package[]
           destructive
           pending={pending}
           onClose={close}
-          onSubmit={() => run(() => deletePackage(open.table, open.id), `${open.label} deleted`, close)}
+          onSubmit={() => run(() => deleteItem(open.table, open.id), `${open.label} deleted`, close)}
         />
       )}
     </>

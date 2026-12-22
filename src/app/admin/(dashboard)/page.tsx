@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { PackageChart, StatusChart, TrendChart } from "@/components/admin/charts";
+import { HeadcountChart, StatusChart, TrendChart } from "@/components/admin/charts";
 import { Filters } from "@/components/admin/filters";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/admin-auth";
-import { loadPackages } from "@/lib/admin-data";
+import { loadPackages, loadTrades } from "@/lib/admin-data";
 import { flagMissedClockOuts } from "@/lib/attendance";
 import { fetchReport, parseFilters, reportQuery, type SearchParams, summarise } from "@/lib/attendance-report";
 import { addDays, formatDay, sgDate } from "@/lib/dates";
@@ -22,9 +22,11 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const day = filters.from;
   const week = Array.from({ length: 7 }, (_, i) => addDays(day, i - 6));
 
-  const [{ packages, subPackages }, active, rows, trend] = await Promise.all([
+  const activeWorkers = supabase.from("workers").select("id", { count: "exact", head: true }).eq("is_active", true);
+  const [{ packages, subPackages }, trades, active, rows, trend] = await Promise.all([
     loadPackages(supabase),
-    supabase.from("workers").select("id", { count: "exact", head: true }).eq("is_active", true),
+    loadTrades(supabase),
+    filters.trade ? activeWorkers.eq("trade", filters.trade) : activeWorkers,
     fetchReport(supabase, filters),
     Promise.all(
       week.map(async (date) => {
@@ -42,7 +44,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const s = summarise(rows);
 
   const query = new URLSearchParams({ from: day, to: day });
-  for (const key of ["shift", "package", "sub", "status"]) {
+  for (const key of ["shift", "package", "sub", "trade", "status"]) {
     const value = params[key];
     if (typeof value === "string" && value) query.set(key, value);
   }
@@ -60,10 +62,10 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           View records
         </Link>
       </div>
-      <Filters mode="day" packages={packages} subPackages={subPackages} />
+      <Filters mode="day" packages={packages} subPackages={subPackages} trades={trades.map((t) => t.name)} />
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Kpi label="Total active workers" value={active.count ?? 0} note="All packages" />
+        <Kpi label="Total active workers" value={active.count ?? 0} note={filters.trade ?? "All trades"} />
         <Kpi label={isToday ? "Clocked in today" : "Clocked in"} value={s.headcount} note="Different workers" />
         <Kpi label="Completed shifts" value={s.completed} note="Clocked out, nothing to check" />
         <Link
@@ -81,15 +83,20 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
 
       <div className="grid gap-4 lg:grid-cols-5">
         <ChartCard title="Headcount by package and shift" className="lg:col-span-3">
-          <PackageChart data={s.byPackage} />
+          <HeadcountChart label="Package" data={s.byPackage} />
         </ChartCard>
         <ChartCard title="Status breakdown" className="lg:col-span-2">
           <StatusChart data={s.byStatus} />
         </ChartCard>
       </div>
-      <ChartCard title="Attendance records, last 7 days">
-        <TrendChart data={trend} />
-      </ChartCard>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <ChartCard title="Headcount by trade and shift">
+          <HeadcountChart label="Trade" data={s.byTrade} rows />
+        </ChartCard>
+        <ChartCard title="Attendance records, last 7 days">
+          <TrendChart data={trend} />
+        </ChartCard>
+      </div>
     </>
   );
 }
