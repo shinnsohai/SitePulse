@@ -51,6 +51,8 @@ export type AttendanceLog = {
   clock_in_distance_m: number | null;
   clock_in_within_fence: boolean;
   clock_in_photo_url: string | null;
+  /** The enrolled face this clock-in was compared with. */
+  clock_in_reference_url: string | null;
   clock_in_face_match_score: number | null;
   clock_out_at: string | null;
   clock_out_lat: number | null;
@@ -58,6 +60,7 @@ export type AttendanceLog = {
   clock_out_distance_m: number | null;
   clock_out_within_fence: boolean | null;
   clock_out_photo_url: string | null;
+  clock_out_reference_url: string | null;
   clock_out_face_match_score: number | null;
   total_hours: number | null;
   status: AttendanceStatus;
@@ -70,7 +73,6 @@ export type AttendanceReportRow = AttendanceLog & {
   worker_code: string;
   worker_name: string;
   trade: string | null;
-  face_reference_url: string | null;
   package_code: string;
   package_name: string;
   geofence_radius_m: number;

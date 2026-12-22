@@ -193,22 +193,23 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
                   {selected.sub_package_name}. A face distance below {MATCH_THRESHOLD} is a match.
                 </DialogDescription>
               </DialogHeader>
-              <div className="grid gap-4 sm:grid-cols-3">
-                <Figure title="Enrolled face" src={photos[selected.face_reference_url ?? ""]} />
-                <Figure
+              <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
+                <Evidence
                   title="Clock in"
-                  src={photos[selected.clock_in_photo_url ?? ""]}
-                  note={formatDateTime(selected.clock_in_at)}
+                  time={formatDateTime(selected.clock_in_at)}
+                  live={photos[selected.clock_in_photo_url ?? ""]}
+                  enrolled={photos[selected.clock_in_reference_url ?? ""]}
                 >
                   <FaceBadge label="Face" score={selected.clock_in_face_match_score} />
-                </Figure>
-                <Figure
+                </Evidence>
+                <Evidence
                   title="Clock out"
-                  src={photos[selected.clock_out_photo_url ?? ""]}
-                  note={selected.clock_out_at ? formatDateTime(selected.clock_out_at) : "Not clocked out"}
+                  time={selected.clock_out_at ? formatDateTime(selected.clock_out_at) : "Not clocked out"}
+                  live={photos[selected.clock_out_photo_url ?? ""]}
+                  enrolled={photos[selected.clock_out_reference_url ?? ""]}
                 >
                   {selected.clock_out_at && <FaceBadge label="Face" score={selected.clock_out_face_match_score} />}
-                </Figure>
+                </Evidence>
               </div>
               {selected.flag_reason && (
                 <p className="flex items-center gap-2 font-medium">
@@ -286,15 +287,34 @@ function Photo({ src, alt, className }: { src: string | undefined; alt: string; 
   );
 }
 
-function Figure(p: { title: string; src: string | undefined; note?: string; children?: React.ReactNode }) {
+/** The photo taken at the time, beside the enrolled face it was compared with. */
+function Evidence(p: {
+  title: string;
+  time: string;
+  live: string | undefined;
+  enrolled: string | undefined;
+  children: React.ReactNode;
+}) {
   return (
-    <figure className="space-y-2">
-      <Photo src={p.src} alt={p.title} className="aspect-square w-full rounded-xl" />
-      <figcaption className="space-y-1">
-        <p className="font-semibold">{p.title}</p>
-        {p.note && <p className="text-muted-foreground">{p.note}</p>}
+    <section aria-label={p.title} className="space-y-2">
+      <div className="flex min-h-6 items-center justify-between gap-2">
+        <h3 className="font-semibold">{p.title}</h3>
         {p.children}
-      </figcaption>
+      </div>
+      <p className="text-muted-foreground">{p.time}</p>
+      <div className="grid grid-cols-2 gap-2">
+        <Figure caption="Photo taken" src={p.live} alt={`${p.title}: photo taken`} />
+        <Figure caption="Enrolled face" src={p.enrolled} alt={`${p.title}: enrolled face it was compared with`} />
+      </div>
+    </section>
+  );
+}
+
+function Figure({ caption, src, alt }: { caption: string; src: string | undefined; alt: string }) {
+  return (
+    <figure className="space-y-1">
+      <Photo src={src} alt={alt} className="aspect-square w-full rounded-lg" />
+      <figcaption className="text-xs text-muted-foreground">{src ? caption : `${caption}: none`}</figcaption>
     </figure>
   );
 }

@@ -107,8 +107,15 @@ export async function resetFace(workerId: string): Promise<ActionResult> {
     .update({ face_descriptor: null, face_reference_url: null, enrolled_at: null })
     .eq("id", workerId);
   if (error) return fail(error);
-  // Drop the old reference photo too: it is no longer needed.
-  if (worker?.face_reference_url) await removePhoto(worker.face_reference_url);
+  // A photo that a record was checked against is evidence, so it stays.
+  const photo = worker?.face_reference_url;
+  if (photo) {
+    const used = await supabase
+      .from("attendance_logs")
+      .select("id", { count: "exact", head: true })
+      .or(`clock_in_reference_url.eq.${photo},clock_out_reference_url.eq.${photo}`);
+    if (!used.error && used.count === 0) await removePhoto(photo);
+  }
   revalidatePath("/admin/workers");
   return { ok: true };
 }

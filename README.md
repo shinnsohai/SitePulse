@@ -96,7 +96,7 @@ Before going live, set each package's real location in **Packages**. The sample 
 
 **Missed clock-out.** A record left open for 16 hours is marked `Flagged` with no hours the next time an admin opens or exports attendance, or when that worker clocks in again. Check these before payroll.
 
-**Photos.** Stored privately as `{worker_id}/{date}_{in|out}_{time}.jpg`, with the enrolled face as `reference_{id}.jpg`. Admins see them through links that expire after an hour.
+**Photos.** Stored privately as `{worker_id}/{date}_{in|out}_{time}.jpg`, with the enrolled face as `reference_{id}.jpg`. Every clock-in and clock-out also keeps the enrolled face it was compared with. **Reset face** deletes that photo only if no record uses it, so past evidence does not change. Admins see them through links that expire after an hour.
 
 The look follows `DESIGN.md`, the words used in the code are defined in `GLOSSARY.md`, the reasons behind two key choices are in `docs/adr`, and the original brief is `docs/spec.md`.
 

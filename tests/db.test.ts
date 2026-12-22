@@ -75,6 +75,24 @@ describe("row level security", () => {
   });
 });
 
+it("fills in the compared face on older records only when it is certain", async () => {
+  const old = new PGlite();
+  await old.exec(await read("supabase-stub.sql"));
+  await old.exec(await read("../supabase/migrations/001_init.sql"));
+  await old.exec(await read("../supabase/migrations/002_flag_missed_clock_outs.sql"));
+  await old.exec(await read("../supabase/seed.sql"));
+  // Enrolled again at noon: the morning clock-in used a face we no longer know.
+  await old.exec(`
+    update workers set face_reference_url = 'now.jpg', enrolled_at = '2026-01-05 12:00+08' where worker_code = 'W001';
+    insert into attendance_logs (worker_id, attendance_date, shift, package_id, sub_package_id,
+      clock_in_at, clock_in_lat, clock_in_lng, clock_out_at, status)
+    select w.id, '2026-01-05', 'Day', s.package_id, s.id, '2026-01-05 08:00+08', 1.3, 103.8, '2026-01-05 18:00+08', 'Completed'
+    from workers w, (select * from sub_packages limit 1) s where w.worker_code = 'W001'`);
+  await old.exec(await read("../supabase/migrations/003_keep_compared_face.sql"));
+  const { rows } = await old.query("select clock_in_reference_url, clock_out_reference_url from attendance_report");
+  expect(rows).toEqual([{ clock_in_reference_url: null, clock_out_reference_url: "now.jpg" }]);
+}, 30_000);
+
 describe("sign-in attempts", () => {
   it("locks after five and hides the hash while locked", async () => {
     const claim = () =>
@@ -103,6 +121,25 @@ describe("attendance records", () => {
     await as("service_role", "", "select flag_missed_clock_outs(16)");
     const fresh = await db.query("select status from attendance_logs where id = $1", [next.rows[0].id]);
     expect(fresh.rows[0]).toEqual({ status: "Clocked In" });
+  });
+  it("keeps the face each clocking was compared with after the worker enrols again", async () => {
+    await db.exec("update attendance_logs set clock_out_at = now() where clock_out_at is null");
+    const enrol = (photo: string | null) =>
+      as("authenticated", ADMIN, `update workers set face_reference_url = ${photo && `'${photo}'`} where id = '${ids.worker}'`);
+    await enrol("old.jpg");
+    const { rows } = await clockIn("now()");
+    await db.query("update attendance_logs set clock_in_reference_url = 'old.jpg' where id = $1", [rows[0].id]);
+    await enrol(null);
+    await enrol("new.jpg");
+    await db.query("update attendance_logs set clock_out_at = now(), clock_out_reference_url = 'new.jpg' where id = $1", [rows[0].id]);
+
+    const report = await as("authenticated", ADMIN,
+      `select clock_in_reference_url, clock_out_reference_url from attendance_report where id = '${rows[0].id}'`);
+    expect(report).toEqual([{ clock_in_reference_url: "old.jpg", clock_out_reference_url: "new.jpg" }]);
+    await expect(
+      as("authenticated", ADMIN, "update attendance_logs set clock_in_reference_url = 'other.jpg'"),
+    ).rejects.toThrow(/permission denied/);
+    expect(await as("authenticated", OUTSIDER, "select * from attendance_report")).toHaveLength(0);
   });
   it("rejects a sub-package from another package and protects used packages", async () => {
     await db.exec("update attendance_logs set clock_out_at = now() where clock_out_at is null");

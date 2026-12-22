@@ -39,7 +39,12 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
   const paths = [
     ...new Set(
       rows
-        .flatMap((r) => [r.face_reference_url, r.clock_in_photo_url, r.clock_out_photo_url])
+        .flatMap((r) => [
+          r.clock_in_reference_url,
+          r.clock_in_photo_url,
+          r.clock_out_reference_url,
+          r.clock_out_photo_url,
+        ])
         .filter((p) => p !== null),
     ),
   ];

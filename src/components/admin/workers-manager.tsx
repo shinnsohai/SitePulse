@@ -207,7 +207,7 @@ export function WorkersManager({ workers }: { workers: WorkerRow[] }) {
       {open?.name === "reset" && (
         <FormDialog
           title="Reset face enrolment?"
-          description={`${open.worker.full_name}'s enrolled face and photo will be deleted. They must scan their face again before they can clock in or out.`}
+          description={`${open.worker.full_name}'s enrolled face will be removed, and they must scan again before they can clock in or out. Past attendance records keep the photo they were checked against.`}
           submitLabel="Reset face"
           destructive
           pending={pending}

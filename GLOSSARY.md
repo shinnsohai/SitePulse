@@ -68,6 +68,10 @@ _Avoid_: Registration (that is an admin adding the worker)
 How far a live face is from the enrolled face. Lower is closer, and below the threshold is a match.
 _Avoid_: Match score, similarity, confidence (all suggest that higher is better)
 
+**Face evidence**:
+The photo taken at a clock-in or clock-out, together with the enrolled face it was compared with at that moment. It does not change when the worker enrols again.
+_Avoid_: Current face, profile photo
+
 **Flagged**:
 Said of a record that was accepted but needs an admin's judgement, because of a geofence breach, a face mismatch or a missed clock-out.
 _Avoid_: Rejected, invalid, error

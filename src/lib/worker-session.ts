@@ -50,7 +50,7 @@ export const getWorker = cache(async () => {
   if (!workerId) return null;
   const { data, error } = await createServiceClient()
     .from("workers")
-    .select("id, worker_code, full_name, trade, face_descriptor")
+    .select("id, worker_code, full_name, trade, face_descriptor, face_reference_url")
     .eq("id", workerId)
     .eq("is_active", true)
     .maybeSingle();
