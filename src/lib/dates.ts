@@ -35,9 +35,14 @@ const dateTimeFormat = new Intl.DateTimeFormat("en-GB", {
 });
 const dayFormat = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
 
+const dateFormat = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
+
 export const formatTime = (iso: string) => timeFormat.format(new Date(iso));
 export const formatDateTime = (iso: string) => dateTimeFormat.format(new Date(iso));
 export const formatDay = (date: string) => dayFormat.format(new Date(`${date}T00:00:00Z`));
+
+/** "5 Mar 2026" */
+export const formatDate = (date: string) => dateFormat.format(new Date(`${date}T00:00:00Z`));
 
 /** "2026-01-31 19:05:00" in Singapore time, which spreadsheets parse as a date. */
 export const sgTimestamp = (iso: string) =>

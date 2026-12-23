@@ -51,15 +51,15 @@ export async function readPhoto(entry: FormDataEntryValue | null): Promise<Uint8
   return isJpeg ? bytes : null;
 }
 
-export async function uploadPhoto(path: string, bytes: Uint8Array) {
+export async function uploadPhoto(path: string, bytes: Uint8Array, bucket = FACE_BUCKET) {
   const { error } = await createServiceClient()
-    .storage.from(FACE_BUCKET)
+    .storage.from(bucket)
     .upload(path, bytes, { contentType: "image/jpeg" });
   if (error) throw new Error(`Photo upload failed: ${error.message}`);
 }
 
 /** Best effort: a leftover photo is logged, not reported as a failed action. */
-export async function removePhoto(path: string) {
-  const { error } = await createServiceClient().storage.from(FACE_BUCKET).remove([path]);
+export async function removePhoto(path: string, bucket = FACE_BUCKET) {
+  const { error } = await createServiceClient().storage.from(bucket).remove([path]);
   if (error) console.error(`Could not remove photo ${path}`, error);
 }

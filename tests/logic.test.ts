@@ -6,8 +6,10 @@ import type { AttendanceReportRow, Database } from "@/lib/database.types";
 import { attendanceDate, sgDate, sgTimestamp } from "@/lib/dates";
 import { faceDistance } from "@/lib/face-match";
 import { checkGeofence, distanceMeters } from "@/lib/geo";
-import { packageSchema } from "@/lib/validation";
+import { summarisePpe } from "@/lib/ppe-summary";
+import { importRowSchema, packageSchema } from "@/lib/validation";
 import { parseWorkerCsv, WORKER_CSV_TEMPLATE } from "@/lib/worker-csv";
+import { missingDetails } from "@/lib/worker-details";
 
 const row = (over: Partial<AttendanceReportRow> = {}) =>
   ({
@@ -172,19 +174,90 @@ describe("csv", () => {
     expect(csv).toContain("2026-01-05 07:58:00");
     expect(csv).toContain("'=HYPERLINK(1)");
   });
+  const lists = { trades: ["Rigger"], sites: ["North Yard", "South Yard"], ppe: ["Safety Helmet", "Harness"] };
   it("imports the template and keeps leading zeros", () => {
-    expect(parseWorkerCsv(WORKER_CSV_TEMPLATE, ["Rigger"])).toMatchObject({ rows: [{ worker_code: "W101", pin: "4826" }], errors: [] });
-    expect(parseWorkerCsv("\uFEFFWorker ID,Full Name,Trade,PIN\nw7,Lim,Rigger,0042", ["Rigger"]).rows[0].pin).toBe("0042");
+    expect(parseWorkerCsv(WORKER_CSV_TEMPLATE, lists)).toMatchObject({ rows: [{ worker_code: "W101", pin: "4826" }], errors: [] });
+    expect(parseWorkerCsv("\uFEFFWorker ID,Full Name,FIN,Trade,PIN\nw7,Lim,G0000007X,Rigger,0042", lists).rows[0].pin).toBe("0042");
+  });
+  it("reads a register with the site office's own headings", () => {
+    const csv =
+      "Worker ID,FIN,WORKER NAME,Trade,Designation,PERMIT LIST,NAMED EMPLOYER,WP NO,NATIONALITY,SITE,DOB,Passport No,PPE Issued,PIN\n" +
+      "W1,g0000001x,Test One,rigger,Lifting Supervisor,List A,Example Pte Ltd,0 1234567,Indian,north yard; South Yard,5/3/1990,p123,Harness;safety helmet,1234";
+    const { rows, errors } = parseWorkerCsv(csv, lists);
+    expect(errors).toEqual([]);
+    expect(importRowSchema.parse(rows[0])).toEqual({
+      worker_code: "W1",
+      full_name: "Test One",
+      pin: "1234",
+      trade: "Rigger",
+      fin: "G0000001X",
+      designation: "Lifting Supervisor",
+      permit_list: "List A",
+      named_employer: "Example Pte Ltd",
+      wp_no: "0 1234567",
+      nationality: "Indian",
+      sites: ["North Yard", "South Yard"],
+      date_of_birth: "1990-03-05",
+      passport_no: "P123",
+      ppe_issued: ["Harness", "Safety Helmet"],
+    });
   });
   it("reports bad rows by line number", () => {
-    const { rows, errors } = parseWorkerCsv("Worker ID,Full Name,Trade,PIN\nW1,A,rigger,1234\nw1,B,Rigger,1234\nW2,C,Rigger,12\nW3,D,Pilot,1234\nW4,E,,1234", ["Rigger"]);
+    const head = "Worker ID,Full Name,FIN,Trade,PIN,DOB,Site\n";
+    const { rows, errors } = parseWorkerCsv(
+      head +
+        [
+          "W1,A,G0000001X,rigger,1234,,",
+          "w1,B,G0000002X,Rigger,1234,,",
+          "W2,C,G0000002X,Rigger,12,,",
+          "W3,D,G0000003X,Pilot,1234,,",
+          "W4,E,G0000004X,,1234,,",
+          "W5,F,123,Rigger,1234,,",
+          "W6,G,G0000001X,Rigger,1234,,",
+          "W7,H,G0000007X,Rigger,1234,31/02/1990,",
+          "W8,I,G0000008X,Rigger,1234,,Moon",
+        ].join("\n"),
+      lists,
+    );
     expect(rows).toMatchObject([{ worker_code: "W1", trade: "Rigger" }]);
     expect(errors).toEqual([
       "Row 3: W1 is repeated.",
       "Row 4: The PIN must be 4 to 8 digits.",
       "Row 5: Pilot is not in your trade list.",
       "Row 6: Choose a trade.",
+      "Row 7: Enter a valid FIN or NRIC, such as G1234567X.",
+      "Row 8: This FIN is repeated.",
+      "Row 9: Enter the date of birth as DD/MM/YYYY.",
+      "Row 10: Moon is not in your site list.",
     ]);
+  });
+});
+
+it("lists the details a worker still needs, without asking a citizen for a work permit", () => {
+  const full = {
+    fin: "G0000001X", designation: "a", permit_list: "a", named_employer: "a", wp_no: "a",
+    nationality: "a", sites: ["a"], date_of_birth: "1990-01-01", passport_no: "a", ppe_issued: ["a"],
+  };
+  expect(missingDetails(full)).toEqual([]);
+  expect(missingDetails({ ...full, wp_no: null, sites: [] })).toEqual(["WP No", "Site"]);
+  expect(missingDetails({ ...full, fin: "S0000001X", wp_no: null })).toEqual([]);
+});
+
+it("sums up PPE by type, with damaged items first", () => {
+  const item = (worker_id: string, item_name: string, status: "In use" | "Damaged" = "In use", photo_url: string | null = "p.jpg") => ({
+    worker_id, item_name, status, photo_url,
+  });
+  expect(
+    summarisePpe([item("w1", "Boots"), item("w1", "Gloves", "Damaged"), item("w2", "Boots", "In use", null)], 5),
+  ).toEqual({
+    inUse: 2,
+    damaged: 1,
+    withoutPhoto: 1,
+    workersWithout: 3,
+    byItem: [
+      { name: "Gloves", inUse: 0, damaged: 1 },
+      { name: "Boots", inUse: 2, damaged: 0 },
+    ],
   });
 });
 

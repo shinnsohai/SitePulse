@@ -26,6 +26,25 @@ _Avoid_: Password, passcode, pass
 The kind of work a worker is employed to do, such as Rigger or Welder, chosen from a list the admin keeps. An attendance record keeps the trade the worker had at clock-in.
 _Avoid_: Role, job, skill
 
+**Designation**:
+The worker's position as stated by their employer, such as Lifting Supervisor. Trade is what the reports count; designation is only for reference.
+_Avoid_: Role, title
+
+**Site**:
+A place a worker is assigned to, chosen from a list the admin keeps. A worker can have several.
+_Avoid_: Location, area
+
+**PPE issued**:
+One protective item given to a worker, with its issue date and proof photo. It is In use, Damaged (reported by the worker) or Returned.
+_Avoid_: Gear, equipment
+
+**PPE type** and **Sub-category**:
+What kind of item it is, such as Safety Shoes, and its variety or size, such as Size 9. The admin keeps both lists.
+
+**Proof photo**:
+A photo the admin adds to show that the PPE was issued. The worker can see it.
+_Avoid_: Evidence, which means face photos
+
 ### Work scope
 
 **Package**:

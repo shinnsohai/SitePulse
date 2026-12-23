@@ -6,6 +6,21 @@ insert into public.trades (name) values
   ('Carpenter'), ('Rigger'), ('Scaffolder'), ('Signalman'), ('Welder')
 on conflict do nothing;
 
+insert into public.sites (name) values ('North Yard'), ('South Yard') on conflict do nothing;
+insert into public.ppe_items (name) values
+  ('Safety Helmet'), ('Safety Shoes'), ('Safety Harness'), ('Reflective Vest'), ('Gloves')
+on conflict do nothing;
+
+insert into public.ppe_sub_items (ppe_item_id, name)
+select p.id, s.name
+from (values
+  ('Safety Shoes', 'Size 8'), ('Safety Shoes', 'Size 9'), ('Safety Shoes', 'Size 10'),
+  ('Safety Harness', 'Single lanyard'), ('Safety Harness', 'Double lanyard'),
+  ('Gloves', 'Cotton'), ('Gloves', 'Cut-resistant')
+) as s (item, name)
+join public.ppe_items p on p.name = s.item
+on conflict do nothing;
+
 insert into public.workers (worker_code, full_name, pass_hash, trade) values
   ('W001', 'Tan Wei Ming', '$2b$10$m72tsWu66j.VPD8kakEfFe3jOQaLeOJwi7K.6Wj9.idHO4hvSfVOW', 'Scaffolder'), -- PIN 1234
   ('W002', 'Murugan Selvam', '$2b$10$0k7IQyzHK6G5K9dC1gPL0Ont5BnlrRl/gmuw5KyB7jJu4Qry0BvB6', 'Rigger'), -- PIN 5678

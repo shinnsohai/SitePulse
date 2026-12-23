@@ -3,6 +3,8 @@
 import { randomUUID } from "node:crypto";
 import { compare } from "bcryptjs";
 import { redirect } from "next/navigation";
+import { z } from "zod";
+import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/lib/action-result";
 import {
   flagMissedClockOuts,
@@ -15,7 +17,8 @@ import {
 import { decideClock, type FlagReason } from "@/lib/clock-decision";
 import type { AttendanceStatus, Shift } from "@/lib/database.types";
 import { sgTimestamp } from "@/lib/dates";
-import { createServiceClient } from "@/lib/supabase/service";
+import { createServiceClient, PPE_BUCKET } from "@/lib/supabase/service";
+import { damageNoteSchema } from "@/lib/validation";
 import { endWorkerSession, getWorker, startWorkerSession } from "@/lib/worker-session";
 
 const SIGNED_OUT = "You have been signed out. Please sign in again.";
@@ -245,5 +248,47 @@ export async function submitClock(form: FormData): Promise<ClockResult> {
     console.error("submitClock failed", e);
     if (uploaded) await removePhoto(path).catch(() => {});
     return fail(TRY_AGAIN);
+  }
+}
+
+/** A worker can only report PPE that is theirs and in use. */
+export async function reportDamagedPpe(form: FormData): Promise<ActionResult> {
+  const worker = await getWorker();
+  if (!worker) return { ok: false, error: SIGNED_OUT };
+  const issueId = z.uuid().safeParse(form.get("issue_id"));
+  if (!issueId.success) return { ok: false, error: TRY_AGAIN };
+  const note = damageNoteSchema.safeParse(form.get("note"));
+  if (!note.success) return { ok: false, error: note.error.issues[0].message };
+  const photo = form.has("photo") ? await readPhoto(form.get("photo")) : null;
+  if (form.has("photo") && !photo) return { ok: false, error: "The photo was not clear. Try again." };
+
+  try {
+    const db = createServiceClient();
+    const earlier = await db.from("ppe_issues").select("damage_photo_url").eq("id", issueId.data).eq("worker_id", worker.id).maybeSingle();
+    const path = photo && `${worker.id}/damage_${randomUUID()}.jpg`;
+    if (path) await uploadPhoto(path, photo, PPE_BUCKET);
+    const { data, error } = await db
+      .from("ppe_issues")
+      .update({
+        status: "Damaged",
+        damage_note: note.data,
+        damage_photo_url: path,
+        damage_reported_at: new Date().toISOString(),
+      })
+      .eq("id", issueId.data)
+      .eq("worker_id", worker.id)
+      .eq("status", "In use")
+      .select("id");
+    if (error || data.length === 0) {
+      if (path) await removePhoto(path, PPE_BUCKET);
+      if (error) throw new Error(error.message);
+      return { ok: false, error: "This item was already reported or returned." };
+    }
+    if (earlier.data?.damage_photo_url) await removePhoto(earlier.data.damage_photo_url, PPE_BUCKET);
+    revalidatePath("/worker/ppe");
+    return { ok: true };
+  } catch (e) {
+    console.error("reportDamagedPpe failed", e);
+    return { ok: false, error: TRY_AGAIN };
   }
 }

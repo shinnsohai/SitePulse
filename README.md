@@ -90,7 +90,11 @@ Before going live, set each package's real location in **Packages**. The sample 
 
 **Face match.** The browser reads a 128-number descriptor from the photo. The server compares it with the enrolled one, so the enrolled face is never sent to a phone and the score cannot simply be typed in. A distance below 0.55 is a match (`src/lib/face-match.ts`).
 
-**Trades.** Admins keep the list under **Workers > Trades**, or add one from the dropdown while adding a worker. Each attendance record keeps the trade the worker had at clock-in, so changing a worker's trade does not alter past records. Renaming a trade does.
+**Trades.** Admins keep the list under **Workers > Lists**, or add one from the dropdown while adding a worker. Each attendance record keeps the trade the worker had at clock-in, so changing a worker's trade does not alter past records. Renaming a trade does.
+
+**Worker details.** Each worker has a FIN, designation, permit list, named employer, WP number, nationality, date of birth, passport number, and any number of sites, chosen from **Workers > Lists**. Only admins can read these details. The sites on a worker are for reference and do not limit where they can clock in.
+
+**PPE.** Admins set up PPE types and their sub-categories under **PPE > PPE types**, then issue items to a worker with a date and a proof photo. Workers see their own items under **My PPE** and can report damage there, with an optional photo. Reports show on the overview until an admin replaces the item, marks it returned, or marks it still usable. Photos are kept in the private `ppe-photos` bucket.
 
 **Exceptions.** If the worker is outside the geofence or the face does not match, nothing is saved at first. They can scan again or send the record as `Flagged`. A record with no GPS position cannot be sent.
 
@@ -105,5 +109,5 @@ The look follows `DESIGN.md`, the words used in the code are defined in `GLOSSAR
 ## Limits to know about
 
 - **Not proof against deliberate fraud.** There is no liveness check, so a printed photo may pass, and GPS can be faked on a modified phone. Admins should review the photos.
-- **Personal data.** Face data and photos are personal data under Singapore's PDPA. Get consent and decide how long to keep them. The app does not delete old photos by itself.
+- **Personal data.** FINs, passport and work permit numbers, dates of birth, face data and photos are personal data under Singapore's PDPA. Get consent and decide how long to keep them. The app does not delete old photos by itself.
 - **No editing of attendance.** Admins can review and export records, but not correct them in the app.

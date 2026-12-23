@@ -1,25 +1,29 @@
 "use client";
 
-import { Pencil, Plus, ScanFace, Upload, Wrench } from "lucide-react";
+import { ListChecks, Pencil, Plus, ScanFace, Upload } from "lucide-react";
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { createWorker, importWorkers, resetFace, saveTrade, setWorkerActive, updateWorker } from "@/app/admin/actions";
+import { createWorker, importWorkers, resetFace, saveListItem, setWorkerActive, updateWorker } from "@/app/admin/actions";
 import { GOOD } from "@/components/admin/badge-tones";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
+import { ChecklistField, type Lists, ListsDialog, TradeField } from "@/components/admin/lists";
 import { NativeSelect } from "@/components/admin/native-select";
-import { TradeField, TradesDialog } from "@/components/admin/trades";
 import { useAction } from "@/components/admin/use-action";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ActionResult } from "@/lib/action-result";
-import type { Trade } from "@/lib/database.types";
+import type { ListItem } from "@/lib/database.types";
 import { formatDateTime } from "@/lib/dates";
+import type { WorkerInput } from "@/lib/validation";
 import { type ParsedWorkers, parseWorkerCsv, WORKER_CSV_TEMPLATE } from "@/lib/worker-csv";
+import { maskFin, missingDetails, type WorkerDetails } from "@/lib/worker-details";
+import { cn } from "@/lib/utils";
 
-type WorkerRow = {
+type WorkerRow = WorkerDetails & {
   id: string;
   worker_code: string;
   full_name: string;
@@ -27,29 +31,55 @@ type WorkerRow = {
   is_active: boolean;
   enrolled_at: string | null;
 };
-type DialogState = { name: "add" | "trades" } | { name: "import" } | { name: "edit" | "reset"; worker: WorkerRow } | null;
+type DialogState = { name: "add" | "lists" } | { name: "import" } | { name: "edit" | "reset"; worker: WorkerRow } | null;
 
 const SHOW_STEP = 100;
 const FILTERS = {
   all: () => true,
   enrolled: (w: WorkerRow) => w.enrolled_at !== null,
   pending: (w: WorkerRow) => w.enrolled_at === null,
+  noPpe: (w: WorkerRow) => w.is_active && w.ppe_issued.length === 0,
+  incomplete: (w: WorkerRow) => missingDetails(w).length > 0,
   inactive: (w: WorkerRow) => !w.is_active,
 };
 const pinField = { name: "pin", inputMode: "numeric", pattern: "[0-9]{4,8}", maxLength: 8 } as const;
 
+/** The form's fields as a worker, apart from the ID, PIN and trade. */
+const detailsFrom = (v: Record<string, string>, form: FormData): Omit<WorkerInput, "worker_code" | "pin" | "trade"> => ({
+  full_name: v.full_name,
+  fin: v.fin,
+  designation: v.designation,
+  permit_list: v.permit_list,
+  named_employer: v.named_employer,
+  wp_no: v.wp_no,
+  nationality: v.nationality,
+  date_of_birth: v.date_of_birth,
+  passport_no: v.passport_no,
+  sites: form.getAll("sites").map(String),
+});
+
 /** Saves a trade typed into the form first, then the worker who has it. */
 async function withTrade(v: Record<string, string>, save: (trade: string) => Promise<ActionResult>) {
   if (v.new_trade === undefined) return save(v.trade);
-  const added = await saveTrade(null, v.new_trade);
+  const added = await saveListItem("trades", null, v.new_trade);
   return added.ok ? save(v.new_trade) : added;
 }
 
-export function WorkersManager({ workers, trades }: { workers: WorkerRow[]; trades: Trade[] }) {
+export function WorkersManager({
+  workers,
+  lists,
+  ppeTypes,
+  initialFilter,
+}: {
+  workers: WorkerRow[];
+  lists: Lists;
+  ppeTypes: ListItem[];
+  initialFilter: keyof typeof FILTERS;
+}) {
   const { pending, run } = useAction();
   const [open, setOpen] = useState<DialogState>(null);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<keyof typeof FILTERS>("all");
+  const [filter, setFilter] = useState<keyof typeof FILTERS>(initialFilter);
   const [limit, setLimit] = useState(SHOW_STEP);
   const close = () => setOpen(null);
 
@@ -57,7 +87,9 @@ export function WorkersManager({ workers, trades }: { workers: WorkerRow[]; trad
   const found = workers.filter(
     (w) =>
       FILTERS[filter](w) &&
-      [w.worker_code, w.full_name, w.trade ?? ""].some((value) => value.toLowerCase().includes(term)),
+      [w.worker_code, w.full_name, w.trade, w.fin, w.designation, w.named_employer, w.wp_no, w.passport_no, ...w.sites].some(
+        (value) => value?.toLowerCase().includes(term),
+      ),
   );
 
   return (
@@ -65,8 +97,8 @@ export function WorkersManager({ workers, trades }: { workers: WorkerRow[]; trad
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-heading text-3xl font-semibold">Workers</h1>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => setOpen({ name: "trades" })}>
-            <Wrench aria-hidden /> Trades
+          <Button variant="outline" onClick={() => setOpen({ name: "lists" })}>
+            <ListChecks aria-hidden /> Lists
           </Button>
           <Button variant="outline" onClick={() => setOpen({ name: "import" })}>
             <Upload aria-hidden /> Import CSV
@@ -81,7 +113,7 @@ export function WorkersManager({ workers, trades }: { workers: WorkerRow[]; trad
         <Input
           type="search"
           aria-label="Search workers"
-          placeholder="Search ID, name or trade"
+          placeholder="Search ID, name, FIN, trade or site"
           className="max-w-xs"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -95,6 +127,8 @@ export function WorkersManager({ workers, trades }: { workers: WorkerRow[]; trad
           <option value="all">All workers</option>
           <option value="enrolled">Face enrolled</option>
           <option value="pending">Face pending</option>
+          <option value="noPpe">No PPE issued</option>
+          <option value="incomplete">Details missing</option>
           <option value="inactive">Inactive</option>
         </NativeSelect>
       </div>
@@ -105,7 +139,10 @@ export function WorkersManager({ workers, trades }: { workers: WorkerRow[]; trad
             <TableRow>
               <TableHead>Worker ID</TableHead>
               <TableHead>Full name</TableHead>
-              <TableHead>Trade</TableHead>
+              <TableHead>FIN</TableHead>
+              <TableHead>Trade / designation</TableHead>
+              <TableHead>Named employer</TableHead>
+              <TableHead>Site</TableHead>
               <TableHead>Face enrolment</TableHead>
               <TableHead>Active</TableHead>
               <TableHead><span className="sr-only">Actions</span></TableHead>
@@ -114,7 +151,7 @@ export function WorkersManager({ workers, trades }: { workers: WorkerRow[]; trad
           <TableBody>
             {found.length === 0 && (
               <TableRow>
-                <TableCell colSpan={6} className="h-32 text-center text-base text-muted-foreground">
+                <TableCell colSpan={9} className="h-32 text-center text-base text-muted-foreground">
                   {workers.length === 0 ? "No workers yet. Add one or import a CSV." : "No workers match."}
                 </TableCell>
               </TableRow>
@@ -122,8 +159,17 @@ export function WorkersManager({ workers, trades }: { workers: WorkerRow[]; trad
             {found.slice(0, limit).map((w) => (
               <TableRow key={w.id} className={w.is_active ? undefined : "text-muted-foreground"}>
                 <TableCell className="font-mono font-medium">{w.worker_code}</TableCell>
-                <TableCell>{w.full_name}</TableCell>
-                <TableCell>{w.trade ?? "–"}</TableCell>
+                <TableCell>
+                  {w.full_name}
+                  <MissingNote missing={missingDetails(w)} />
+                </TableCell>
+                <TableCell className="font-mono">{w.fin ? maskFin(w.fin) : "–"}</TableCell>
+                <TableCell>
+                  {w.trade ?? "–"}
+                  {w.designation && <p className="text-xs text-muted-foreground">{w.designation}</p>}
+                </TableCell>
+                <TableCell>{w.named_employer ?? "–"}</TableCell>
+                <TableCell className="max-w-48 whitespace-normal">{w.sites.join(", ") || "–"}</TableCell>
                 <TableCell>
                   {w.enrolled_at ? (
                     <Badge
@@ -152,6 +198,13 @@ export function WorkersManager({ workers, trades }: { workers: WorkerRow[]; trad
                 </TableCell>
                 <TableCell>
                   <div className="flex justify-end gap-2">
+                    <Link
+                      href={`/admin/ppe?q=${encodeURIComponent(w.worker_code)}`}
+                      aria-label={`PPE of ${w.full_name}`}
+                      className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+                    >
+                      PPE ({w.ppe_issued.length})
+                    </Link>
                     {w.enrolled_at && (
                       <Button variant="outline" size="sm" onClick={() => setOpen({ name: "reset", worker: w })}>
                         <ScanFace aria-hidden /> Reset face
@@ -184,21 +237,23 @@ export function WorkersManager({ workers, trades }: { workers: WorkerRow[]; trad
           submitLabel="Add worker"
           pending={pending}
           onClose={close}
-          onSubmit={(v) =>
+          wide
+          onSubmit={(v, form) =>
             run(
               () =>
                 withTrade(v, (trade) =>
-                  createWorker({ worker_code: v.worker_code, full_name: v.full_name, trade, pin: v.pin }),
+                  createWorker({ ...detailsFrom(v, form), worker_code: v.worker_code, trade, pin: v.pin }),
                 ),
               "Worker added",
               close,
             )
           }
         >
-          <Field label="Worker ID" name="worker_code" required maxLength={40} hint="FIN or passport ending, or company pass ID" />
-          <Field label="Full name" name="full_name" required maxLength={120} />
-          <TradeField trades={trades} />
-          <Field label="PIN" {...pinField} required hint="4 to 8 digits. You cannot view it again after saving." />
+          <div className="grid items-start gap-4 sm:grid-cols-2">
+            <Field label="Worker ID" name="worker_code" required maxLength={40} hint="For signing in, such as a company pass ID" />
+            <Field label="PIN" {...pinField} required hint="4 to 8 digits. You cannot view it again after saving." />
+            <DetailFields lists={lists} />
+          </div>
         </FormDialog>
       )}
       {open?.name === "edit" && (
@@ -207,17 +262,19 @@ export function WorkersManager({ workers, trades }: { workers: WorkerRow[]; trad
           submitLabel="Save changes"
           pending={pending}
           onClose={close}
-          onSubmit={(v) =>
+          wide
+          onSubmit={(v, form) =>
             run(
-              () => withTrade(v, (trade) => updateWorker(open.worker.id, { full_name: v.full_name, trade, pin: v.pin })),
+              () => withTrade(v, (trade) => updateWorker(open.worker.id, { ...detailsFrom(v, form), trade, pin: v.pin })),
               "Changes saved",
               close,
             )
           }
         >
-          <Field label="Full name" name="full_name" required maxLength={120} defaultValue={open.worker.full_name} />
-          <TradeField trades={trades} current={open.worker.trade ?? ""} />
-          <Field label="New PIN" {...pinField} hint="Leave empty to keep the current PIN. A new PIN also unlocks the worker." />
+          <div className="grid items-start gap-4 sm:grid-cols-2">
+            <DetailFields lists={lists} worker={open.worker} />
+            <Field label="New PIN" {...pinField} hint="Leave empty to keep the current PIN. A new PIN also unlocks the worker." />
+          </div>
         </FormDialog>
       )}
       {open?.name === "reset" && (
@@ -231,19 +288,52 @@ export function WorkersManager({ workers, trades }: { workers: WorkerRow[]; trad
           onSubmit={() => run(() => resetFace(open.worker.id), "Face enrolment reset", close)}
         />
       )}
-      {open?.name === "trades" && <TradesDialog trades={trades} onClose={close} />}
-      {open?.name === "import" && <ImportDialog trades={trades} onClose={close} />}
+      {open?.name === "lists" && <ListsDialog lists={lists} onClose={close} />}
+      {open?.name === "import" && <ImportDialog lists={lists} ppeTypes={ppeTypes} onClose={close} />}
+    </>
+  );
+}
+
+function MissingNote({ missing }: { missing: string[] }) {
+  if (missing.length === 0) return null;
+  return (
+    <p className="text-xs text-muted-foreground" title={`Missing: ${missing.join(", ")}`}>
+      {missing.length} {missing.length === 1 ? "detail" : "details"} missing
+    </p>
+  );
+}
+
+function DetailFields({ lists, worker: w }: { lists: Lists; worker?: WorkerRow }) {
+  return (
+    <>
+      <Field label="Worker name" name="full_name" required maxLength={120} defaultValue={w?.full_name} />
+      <Field label="FIN" name="fin" required maxLength={9} placeholder="G1234567X" defaultValue={w?.fin ?? ""} />
+      <TradeField trades={lists.trades} current={w?.trade ?? ""} />
+      <Field label="Designation" name="designation" maxLength={80} defaultValue={w?.designation ?? ""} />
+      <Field label="Named employer" name="named_employer" maxLength={120} defaultValue={w?.named_employer ?? ""} />
+      <Field label="Permit list" name="permit_list" maxLength={120} defaultValue={w?.permit_list ?? ""} />
+      <Field label="WP No" name="wp_no" maxLength={20} defaultValue={w?.wp_no ?? ""} />
+      <Field label="Passport No" name="passport_no" maxLength={20} defaultValue={w?.passport_no ?? ""} />
+      <Field label="Nationality" name="nationality" maxLength={80} defaultValue={w?.nationality ?? ""} />
+      <Field label="Date of birth" name="date_of_birth" type="date" defaultValue={w?.date_of_birth ?? ""} />
+      <ChecklistField label="Site" name="sites" items={lists.sites} current={w?.sites} />
+      <div className="space-y-1 rounded-lg border p-3 text-sm">
+        <p className="font-medium">PPE issued</p>
+        <p>{w?.ppe_issued.join(", ") || "None yet"}</p>
+        <p className="text-muted-foreground">Issue items on the PPE page, with a date and photo.</p>
+      </div>
     </>
   );
 }
 
 const countWorkers = (n: number) => `${n} ${n === 1 ? "worker" : "workers"}`;
 
-function ImportDialog({ trades, onClose }: { trades: Trade[]; onClose: () => void }) {
+function ImportDialog({ lists, ppeTypes, onClose }: { lists: Lists; ppeTypes: ListItem[]; onClose: () => void }) {
   const [parsed, setParsed] = useState<ParsedWorkers | null>(null);
   const [pending, start] = useTransition();
   const BATCH = 50;
-  const activeTrades = trades.filter((t) => t.is_active).map((t) => t.name);
+  const active = (items: Lists["trades"]) => items.filter((i) => i.is_active).map((i) => i.name);
+  const known = { trades: active(lists.trades), sites: active(lists.sites), ppe: active(ppeTypes) };
 
   const submit = () => {
     if (!parsed?.rows.length) return void toast.error("Choose a CSV file with at least one valid row.");
@@ -278,14 +368,15 @@ function ImportDialog({ trades, onClose }: { trades: Trade[]; onClose: () => voi
       title="Import workers"
       description={
         <>
-          Use the columns Worker ID, Full Name, Trade and PIN. Each trade must already be in your trade list.{" "}
+          Worker ID, FIN, Worker Name, Trade and PIN are needed; the other columns can be left empty. Trades, sites and PPE
+          types must already be set up. Imported PPE has no issue date until you add one. Separate several sites or PPE items with a semicolon.{" "}
           <a
             download="workers-template.csv"
             href={`data:text/csv;charset=utf-8,${encodeURIComponent(WORKER_CSV_TEMPLATE)}`}
           >
             Download a template
           </a>
-          . In Excel, format the PIN column as Text so leading zeros stay.
+          . In Excel, format the PIN and WP No columns as Text so leading zeros stay.
         </>
       }
       submitLabel={parsed?.rows.length ? `Import ${countWorkers(parsed.rows.length)}` : "Import"}
@@ -299,7 +390,7 @@ function ImportDialog({ trades, onClose }: { trades: Trade[]; onClose: () => voi
         accept=".csv,text/csv"
         onChange={async (e) => {
           const file = e.currentTarget.files?.[0];
-          setParsed(file ? parseWorkerCsv(await file.text(), activeTrades) : null);
+          setParsed(file ? parseWorkerCsv(await file.text(), known) : null);
         }}
       />
       {parsed && parsed.errors.length > 0 && (

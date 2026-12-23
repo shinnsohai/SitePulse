@@ -1,5 +1,6 @@
 import { LogOut } from "lucide-react";
 import { logoutWorker } from "@/app/worker/actions";
+import { WorkerNav } from "@/components/worker/nav";
 import { requireWorker } from "@/lib/worker-session";
 
 export default async function WorkerLayout({ children }: { children: React.ReactNode }) {
@@ -24,6 +25,7 @@ export default async function WorkerLayout({ children }: { children: React.React
             </button>
           </form>
         </div>
+        <WorkerNav />
       </header>
       <main className="mx-auto w-full max-w-md px-5 py-6">{children}</main>
     </>

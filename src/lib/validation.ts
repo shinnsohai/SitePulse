@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isDate, sgDate } from "@/lib/dates";
 
 const text = (label: string, max: number) =>
   z.string().trim().min(1, `Enter the ${label}.`).max(max, `The ${label} is too long.`);
@@ -9,15 +10,70 @@ export const pinSchema = z
   .trim()
   .regex(/^\d{4,8}$/, "The PIN must be 4 to 8 digits.");
 
+const optional = (label: string, max = 80) =>
+  z
+    .string()
+    .trim()
+    .max(max, `The ${label} is too long.`)
+    .transform((s) => s || null);
+const names = z.array(z.string().trim().min(1).max(80)).max(100).transform((list) => [...new Set(list)]);
+
+// The round trip catches days that do not exist, such as 31 February.
+const isRealDate = (s: string) => isDate(s) && new Date(s).toISOString().startsWith(s);
+
+/** Takes YYYY-MM-DD from a date input and DD/MM/YYYY from a spreadsheet. */
+const birthDate = z
+  .string()
+  .trim()
+  .transform((s) => {
+    const [, d, m, y] = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/) ?? [];
+    return (y ? `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}` : s) || null;
+  })
+  .refine(
+    (s) => s === null || isRealDate(s),
+    { error: "Enter the date of birth as DD/MM/YYYY.", abort: true },
+  )
+  .refine((s) => s === null || (s >= "1900-01-01" && s < sgDate(new Date())), "Check the date of birth.");
+
 export const workerSchema = z.object({
   worker_code: code("Worker ID"),
   full_name: text("full name", 120),
+  fin: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[STFGM]\d{7}[A-Z]$/, "Enter a valid FIN or NRIC, such as G1234567X."),
   trade: z.string().trim().min(1, "Choose a trade.").max(80, "The trade is too long."),
   pin: pinSchema,
+  designation: optional("designation"),
+  permit_list: optional("permit list", 120),
+  named_employer: optional("named employer", 120),
+  wp_no: optional("WP No", 20),
+  nationality: optional("nationality"),
+  sites: names,
+  date_of_birth: birthDate,
+  passport_no: optional("passport number", 20).transform((s) => s && s.toUpperCase()),
 });
 export type WorkerInput = z.input<typeof workerSchema>;
 
-export const tradeSchema = text("trade", 80);
+/** An import can also say which PPE each new worker already has. */
+export const importRowSchema = workerSchema.extend({ ppe_issued: names });
+export type ImportRow = z.input<typeof importRowSchema>;
+
+export const ppeIssueSchema = z.object({
+  worker_code: code("Worker ID"),
+  ppe_item_id: z.uuid("Choose the PPE."),
+  ppe_sub_item_id: z.union([z.literal("").transform(() => null), z.uuid("Choose the sub-category.")]),
+  issued_on: z
+    .string()
+    .refine(isRealDate, { error: "Enter the issue date.", abort: true })
+    .refine((s) => s <= sgDate(new Date()), "The issue date is in the future."),
+});
+
+export const damageNoteSchema = text("problem", 300);
+
+/** A semicolon separates names in the CSV import, so a name cannot hold one. */
+export const listNameSchema = text("name", 80).refine((s) => !s.includes(";"), "The name cannot contain a semicolon.");
 
 const coordinate = (label: string, limit: number) =>
   z

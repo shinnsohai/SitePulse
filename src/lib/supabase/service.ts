@@ -11,3 +11,4 @@ export function createServiceClient() {
 }
 
 export const FACE_BUCKET = "face-captures";
+export const PPE_BUCKET = "ppe-photos";

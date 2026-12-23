@@ -102,6 +102,16 @@ it("fills in the compared face on older records only when it is certain", async 
     { trade: "Rigger" }, { trade: "Rigger" }, { trade: null },
   ]);
   expect((await old.query("select trade from attendance_report")).rows).toEqual([{ trade: "Rigger" }]);
+
+  // PPE ticked on a worker becomes one record for each item, with no made-up issue date.
+  await old.exec(await read("../supabase/migrations/005_worker_details.sql"));
+  await old.exec(`insert into ppe_items (name) values ('Gloves'), ('Helmet');
+    update workers set ppe_issued = '{Gloves,Helmet}' where worker_code = 'W001'`);
+  await old.exec(await read("../supabase/migrations/006_ppe_records.sql"));
+  expect((await old.query("select worker_code, item_name, issued_on, status from ppe_report order by item_name")).rows).toEqual([
+    { worker_code: "W001", item_name: "Gloves", issued_on: null, status: "In use" },
+    { worker_code: "W001", item_name: "Helmet", issued_on: null, status: "In use" },
+  ]);
 }, 30_000);
 
 describe("trades", () => {
@@ -123,6 +133,60 @@ describe("trades", () => {
     await expect(trade(`update workers set trade = 'Astronaut' where id = '${ids.worker}'`)).rejects.toThrow(/foreign key/);
     await expect(as("authenticated", OUTSIDER, "insert into trades (name) values ('X')")).rejects.toThrow(/row-level security/);
     await expect(as("anon", "", "select * from trades")).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe("worker details", () => {
+  const admin = <T,>(sql: string) => as<T>("authenticated", ADMIN, sql);
+  const lists = () => admin(`select sites from workers where id = '${ids.worker}'`);
+  it("gives a worker several sites, and follows a rename", async () => {
+    await admin("insert into sites (name) values ('East Wing'), ('West Wing')");
+    await admin(`update workers set sites = '{East Wing,West Wing}' where id = '${ids.worker}'`);
+    await admin("update sites set name = 'Annex' where name = 'West Wing'");
+    expect(await lists()).toEqual([{ sites: ["East Wing", "Annex"] }]);
+  });
+  it("refuses items that are not in the list, and deleting one in use", async () => {
+    await expect(admin(`update workers set sites = '{Moon}' where id = '${ids.worker}'`)).rejects.toThrow(/not in the list/);
+    await expect(admin("delete from sites where name = 'East Wing'")).rejects.toThrow(/in use/);
+  });
+  it("keeps each FIN to one worker, and the details to admins", async () => {
+    await admin("update workers set fin = 'G0000001X', passport_no = 'P1', date_of_birth = '1990-03-15' where worker_code = 'W001'");
+    await expect(admin("update workers set fin = 'G0000001X' where worker_code = 'W002'")).rejects.toThrow(/workers_fin_key/);
+    expect(await as("authenticated", OUTSIDER, "select fin, passport_no from workers")).toEqual([]);
+    await expect(as("authenticated", OUTSIDER, "insert into sites (name) values ('X')")).rejects.toThrow(/row-level security/);
+    await expect(as("anon", "", "select fin from workers")).rejects.toThrow(/permission denied/);
+    await expect(as("anon", "", "select * from ppe_items")).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe("PPE records", () => {
+  const admin = <T,>(sql: string) => as<T>("authenticated", ADMIN, sql);
+  const issue = (item: string, sub: string | null) =>
+    admin<{ id: string }>(`insert into ppe_issues (worker_id, ppe_item_id, ppe_sub_item_id, issued_on)
+      values ('${ids.worker}', (select id from ppe_items where name = '${item}'),
+        ${sub ? `(select id from ppe_sub_items where name = '${sub}')` : "null"}, '2026-03-05') returning id`);
+  it("issues an item with its sub-category, and keeps types in use", async () => {
+    await admin("insert into ppe_items (name) values ('Boots'), ('Mask')");
+    await admin("insert into ppe_sub_items (ppe_item_id, name) select id, 'Wide fit' from ppe_items where name = 'Boots'");
+    await issue("Boots", "Wide fit");
+    expect(await admin("select item_name, sub_item_name, status from ppe_report where item_name = 'Boots'")).toEqual([
+      { item_name: "Boots", sub_item_name: "Wide fit", status: "In use" },
+    ]);
+    await expect(issue("Mask", "Wide fit")).rejects.toThrow(/foreign key/);
+    await expect(admin("delete from ppe_sub_items where name = 'Wide fit'")).rejects.toThrow(/foreign key/);
+    await expect(admin("delete from ppe_items where name = 'Boots'")).rejects.toThrow(/foreign key/);
+    await expect(
+      admin("insert into ppe_sub_items (ppe_item_id, name) select id, 'wide fit' from ppe_items where name = 'Boots'"),
+    ).rejects.toThrow(/duplicate/);
+  });
+  it("shows records, types and photos to admins only", async () => {
+    await db.exec("insert into storage.objects (bucket_id, name) values ('ppe-photos', 'a.jpg')");
+    expect(await admin("select name from storage.objects where bucket_id = 'ppe-photos'")).toHaveLength(1);
+    expect(await as("authenticated", OUTSIDER, "select * from storage.objects")).toHaveLength(0);
+    expect(await as("authenticated", OUTSIDER, "select * from ppe_report")).toHaveLength(0);
+    for (const table of ["ppe_issues", "ppe_sub_items", "ppe_report"]) {
+      await expect(as("anon", "", `select * from ${table}`)).rejects.toThrow(/permission denied/);
+    }
   });
 });
 

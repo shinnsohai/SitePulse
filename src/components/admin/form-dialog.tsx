@@ -13,14 +13,18 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 
 type Props = {
   title: string;
   description?: ReactNode;
   submitLabel: string;
   destructive?: boolean;
+  /** Room for two columns of fields. */
+  wide?: boolean;
   pending: boolean;
-  onSubmit: (values: Record<string, string>) => void;
+  /** `form` is for fields that can hold several values. */
+  onSubmit: (values: Record<string, string>, form: FormData) => void;
   onClose: () => void;
   children?: ReactNode;
 };
@@ -29,14 +33,15 @@ type Props = {
 export function FormDialog(p: Props) {
   return (
     <Dialog open onOpenChange={(open) => !open && p.onClose()}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-md">
+      <DialogContent className={cn("max-h-[92dvh] overflow-y-auto", p.wide ? "sm:max-w-2xl" : "sm:max-w-md")}>
         <form
           className="grid gap-4"
           onSubmit={(e) => {
             e.preventDefault();
             const values: Record<string, string> = {};
-            for (const [key, value] of new FormData(e.currentTarget)) values[key] = String(value);
-            p.onSubmit(values);
+            const form = new FormData(e.currentTarget);
+            for (const [key, value] of form) values[key] = String(value);
+            p.onSubmit(values, form);
           }}
         >
           <DialogHeader>

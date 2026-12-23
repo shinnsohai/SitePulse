@@ -3,12 +3,22 @@
 export type Shift = "Day" | "Night";
 export type AttendanceStatus = "Clocked In" | "Completed" | "Flagged";
 
-type Worker = {
+export type Worker = {
   id: string;
   worker_code: string;
   full_name: string;
   pass_hash: string;
   trade: string | null;
+  fin: string | null;
+  designation: string | null;
+  permit_list: string | null;
+  named_employer: string | null;
+  wp_no: string | null;
+  nationality: string | null;
+  date_of_birth: string | null;
+  passport_no: string | null;
+  /** Names from the sites list. */
+  sites: string[];
   is_active: boolean;
   face_descriptor: number[] | null;
   face_reference_url: string | null;
@@ -18,7 +28,8 @@ type Worker = {
   created_at: string;
 };
 
-export type Trade = {
+/** An entry in a list that admins keep: trades, sites or PPE. */
+export type ListItem = {
   id: string;
   name: string;
   is_active: boolean;
@@ -78,6 +89,34 @@ export type AttendanceLog = {
   created_at: string;
 };
 
+export type PpeSubItem = ListItem & { ppe_item_id: string };
+
+export type PpeStatus = "In use" | "Damaged" | "Returned";
+
+export type PpeIssue = {
+  id: string;
+  worker_id: string;
+  ppe_item_id: string;
+  ppe_sub_item_id: string | null;
+  issued_on: string | null;
+  photo_url: string | null;
+  status: PpeStatus;
+  damage_note: string | null;
+  damage_photo_url: string | null;
+  damage_reported_at: string | null;
+  returned_at: string | null;
+  created_at: string;
+};
+
+export type PpeReportRow = PpeIssue & {
+  worker_code: string;
+  worker_name: string;
+  trade: string | null;
+  worker_is_active: boolean;
+  item_name: string;
+  sub_item_name: string | null;
+};
+
 export type AttendanceReportRow = AttendanceLog & {
   worker_code: string;
   worker_name: string;
@@ -107,7 +146,11 @@ export type Database = {
     Tables: {
       profiles: Table<Profile, "id" | "role">;
       workers: Table<Worker, "worker_code" | "full_name" | "pass_hash">;
-      trades: Table<Trade, "name">;
+      trades: Table<ListItem, "name">;
+      sites: Table<ListItem, "name">;
+      ppe_items: Table<ListItem, "name">;
+      ppe_sub_items: Table<PpeSubItem, "name" | "ppe_item_id">;
+      ppe_issues: Table<PpeIssue, "worker_id" | "ppe_item_id">;
       packages: Table<Package, "code" | "name">;
       sub_packages: Table<SubPackage, "package_id" | "code" | "name">;
       attendance_logs: Table<
@@ -125,6 +168,7 @@ export type Database = {
     };
     Views: {
       attendance_report: { Row: AttendanceReportRow; Relationships: [] };
+      ppe_report: { Row: PpeReportRow; Relationships: [] };
     };
     Functions: {
       claim_login_attempt: {

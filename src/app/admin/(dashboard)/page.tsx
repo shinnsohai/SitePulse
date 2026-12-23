@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { HeadcountChart, StatusChart, TrendChart } from "@/components/admin/charts";
 import { Filters } from "@/components/admin/filters";
+import { PpeStatus } from "@/components/admin/ppe-status";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/admin-auth";
-import { loadPackages, loadTrades } from "@/lib/admin-data";
+import { loadList, loadPackages, loadPpe } from "@/lib/admin-data";
 import { flagMissedClockOuts } from "@/lib/attendance";
 import { fetchReport, parseFilters, reportQuery, type SearchParams, summarise } from "@/lib/attendance-report";
 import { addDays, formatDay, sgDate } from "@/lib/dates";
@@ -23,10 +24,11 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const week = Array.from({ length: 7 }, (_, i) => addDays(day, i - 6));
 
   const activeWorkers = supabase.from("workers").select("id", { count: "exact", head: true }).eq("is_active", true);
-  const [{ packages, subPackages }, trades, active, rows, trend] = await Promise.all([
+  const [{ packages, subPackages }, trades, active, ppe, rows, trend] = await Promise.all([
     loadPackages(supabase),
-    loadTrades(supabase),
+    loadList(supabase, "trades"),
     filters.trade ? activeWorkers.eq("trade", filters.trade) : activeWorkers,
+    loadPpe(supabase, { current: true }),
     fetchReport(supabase, filters),
     Promise.all(
       week.map(async (date) => {
@@ -97,6 +99,10 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           <TrendChart data={trend} />
         </ChartCard>
       </div>
+      <PpeStatus
+        rows={ppe.filter((r) => r.worker_is_active && (!filters.trade || r.trade === filters.trade))}
+        workers={active.count ?? 0}
+      />
     </>
   );
 }
