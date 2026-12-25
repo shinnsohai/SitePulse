@@ -1,7 +1,17 @@
 import Papa from "papaparse";
-import { type ImportRow, importRowSchema } from "@/lib/validation";
+import { type ImportRow, importRowSchema, workerSchema } from "@/lib/validation";
 
-const HEADERS: Record<string, keyof ImportRow> = {
+/** What admins have set up. The template, the import and the export all follow it. */
+export type KnownNames = {
+  trades: string[];
+  sites: string[];
+  permits: string[];
+  packages: { code: string; name: string }[];
+  ppe: { name: string; subs: string[] }[];
+};
+export type ParsedWorkers = { rows: ImportRow[]; errors: string[] };
+
+const HEADERS: Record<string, string> = {
   workerid: "worker_code",
   workercode: "worker_code",
   id: "worker_code",
@@ -12,10 +22,14 @@ const HEADERS: Record<string, keyof ImportRow> = {
   finno: "fin",
   nric: "fin",
   trade: "trade",
+  tradedesignation: "trade",
+  designationtrade: "trade",
+  designation: "designation",
   pin: "pin",
   passcode: "pin",
-  designation: "designation",
-  permitlist: "permit_list",
+  permit: "permits",
+  permits: "permits",
+  permitlist: "permits",
   namedemployer: "named_employer",
   wpno: "wp_no",
   workpermitno: "wp_no",
@@ -27,72 +41,235 @@ const HEADERS: Record<string, keyof ImportRow> = {
   passportno: "passport_no",
   ppe: "ppe_issued",
   ppeissued: "ppe_issued",
+  ppeissuedate: "ppe_issued_on",
 };
+const TEXT = ["full_name", "fin", "pin", "named_employer", "wp_no", "nationality", "date_of_birth", "passport_no"] as const;
 
-export const WORKER_CSV_TEMPLATE =
-  "Worker ID,FIN,Worker Name,Trade,Designation,Permit List,Named Employer,WP No,Nationality,Site,DOB,Passport No,PPE Issued,PIN\r\n" +
-  "W101,G0000000X,Example Worker,Rigger,Rigger,,Example Pte Ltd,,,,15/03/1990,,,4826\r\n";
+const packageColumn = (p: { code: string }) => `Package: ${p.code}`;
+const ppeColumn = (p: { name: string }) => `PPE: ${p.name}`;
+const DETAIL_COLUMNS = [
+  "Worker ID",
+  "FIN",
+  "Worker Name",
+  "Trade / Designation",
+  "Permit List",
+  "Named Employer",
+  "WP No",
+  "Nationality",
+  "Site",
+  "DOB",
+  "Passport No",
+];
 
-export type ParsedWorkers = { rows: ImportRow[]; errors: string[] };
-/** The names an import may use. */
-export type KnownNames = { trades: string[]; sites: string[]; ppe: string[] };
+/** One column for each package and PPE type, so it changes whenever they do. */
+export function workerTemplate(lists: KnownNames): string {
+  const columns = [
+    ...DETAIL_COLUMNS,
+    ...lists.packages.map(packageColumn),
+    ...lists.ppe.map(ppeColumn),
+    "PPE Issue Date",
+    "PIN",
+  ];
+  const example: Record<string, string> = {
+    "Worker ID": "W101",
+    FIN: "G0000000X",
+    "Worker Name": "Example Worker",
+    "Trade / Designation": lists.trades[0] ?? "",
+    "Named Employer": "Example Pte Ltd",
+    Site: lists.sites.slice(0, 2).join(";"),
+    DOB: "15/03/1990",
+    PIN: "4826",
+  };
+  return tableToCsv([columns, columns.map((c) => example[c] ?? "")]);
+}
 
-/** Names match whatever their capitals; one that is not in its list is an error, not a new entry. */
-export function parseWorkerCsv(text: string, lists: KnownNames): ParsedWorkers {
-  const { data, meta } = Papa.parse<Partial<Record<keyof ImportRow, string>>>(text, {
+const clean = (value: string | undefined) =>
+  // Undoes the quote that tableToCsv puts before anything a spreadsheet would run.
+  (value ?? "").trim().replace(/^'(?=[=+\-@])/, "");
+const split = (value: string) => value.split(";").map((s) => s.trim()).filter(Boolean);
+const same = (a: string, b: string) => a.toLowerCase() === b.trim().toLowerCase();
+const isYes = (value: string) => /^(yes|y|x|1|true)$/i.test(value);
+const isNo = (value: string) => /^(no|n|0|false)$/i.test(value);
+
+/**
+ * Reads new workers in full. For a worker ID in `existing`, only the filled
+ * cells are read, so an empty cell never clears a detail. Names match whatever
+ * their capitals; one that is not set up is an error, not a new entry.
+ */
+export function parseWorkerCsv(text: string, lists: KnownNames, existing: ReadonlySet<string>): ParsedWorkers {
+  const { data, meta } = Papa.parse<Record<string, string>>(text, {
     header: true,
     skipEmptyLines: "greedy",
-    transformHeader: (h) => HEADERS[h.toLowerCase().replace(/[^a-z]/g, "")] ?? h,
+    transformHeader: (h) => HEADERS[h.toLowerCase().replace(/[^a-z]/g, "")] ?? h.trim(),
   });
-  const missing = (["worker_code", "full_name", "fin", "trade", "pin"] as const).filter((h) => !meta.fields?.includes(h));
-  if (missing.length > 0) {
-    return { rows: [], errors: ["The first row must have these columns: Worker ID, FIN, Worker Name, Trade, PIN."] };
+  const fields = meta.fields ?? [];
+  if (!fields.includes("worker_code")) return { rows: [], errors: ["The first row must have a Worker ID column."] };
+
+  const headerErrors: string[] = [];
+  const packages: { header: string; code: string }[] = [];
+  const ppe: { header: string; type: KnownNames["ppe"][number] }[] = [];
+  for (const header of fields) {
+    const [, kind, name] = header.match(/^(package|ppe)\s*:\s*(.+)$/i) ?? [];
+    if (!kind) continue;
+    if (kind.toLowerCase() === "ppe") {
+      const type = lists.ppe.find((p) => same(p.name, name));
+      if (type) ppe.push({ header, type });
+      else headerErrors.push(`The column ${header} is not in your PPE types.`);
+    } else {
+      const found = lists.packages.find((p) => same(p.code, name) || same(p.name, name));
+      if (found) packages.push({ header, code: found.code });
+      else headerErrors.push(`The column ${header} is not in your packages.`);
+    }
   }
+  if (headerErrors.length > 0) return { rows: [], errors: headerErrors };
 
   const rows: ImportRow[] = [];
   const errors: string[] = [];
   const codes = new Set<string>();
   const fins = new Set<string>();
-  const index = (names: string[]) => new Map(names.map((name) => [name.toLowerCase(), name]));
-  const known = { trade: index(lists.trades), site: index(lists.sites), PPE: index(lists.ppe) };
-  const split = (value = "") => value.split(";").map((s) => s.trim()).filter(Boolean);
 
-  data.forEach((record, i) => {
-    const row: ImportRow = {
-      worker_code: record.worker_code ?? "",
-      full_name: record.full_name ?? "",
-      fin: record.fin ?? "",
-      trade: record.trade ?? "",
-      pin: record.pin ?? "",
-      designation: record.designation ?? "",
-      permit_list: record.permit_list ?? "",
-      named_employer: record.named_employer ?? "",
-      wp_no: record.wp_no ?? "",
-      nationality: record.nationality ?? "",
-      sites: split(record.sites),
-      date_of_birth: record.date_of_birth ?? "",
-      passport_no: record.passport_no ?? "",
-      ppe_issued: split(record.ppe_issued),
-    };
-    const problem = (message: string) => void errors.push(`Row ${i + 2}: ${message}`); // row 1 is the header
+  /** Builds one row, or returns what is wrong with it. */
+  const read = (record: Record<string, string>): ImportRow | string => {
+    const cell = (header: string) => clean(record[header]);
+    const row: ImportRow = { worker_code: cell("worker_code") };
+    for (const key of TEXT) if (cell(key)) row[key] = cell(key);
+    const typedTrade = cell("trade") || cell("designation");
+    if (typedTrade) row.trade = typedTrade;
+
     const parsed = importRowSchema.safeParse(row);
-    if (!parsed.success) return problem(parsed.error.issues[0].message);
-    const { worker_code, fin, trade, sites, ppe_issued } = parsed.data;
-    if (codes.has(worker_code)) return problem(`${worker_code} is repeated.`);
-    if (fins.has(fin)) return problem("This FIN is repeated.");
-    for (const [list, names] of [["trade", [trade]], ["site", sites], ["PPE", ppe_issued]] as const) {
-      const unknown = names.find((name) => !known[list].has(name.toLowerCase()));
-      if (unknown) return problem(`${unknown} is not in your ${list} list.`);
+    if (!parsed.success) return parsed.error.issues[0].message;
+    const { worker_code, fin } = parsed.data;
+    if (!existing.has(worker_code)) {
+      const complete = workerSchema.safeParse({ ...EMPTY_WORKER, ...row });
+      if (!complete.success) return complete.error.issues[0].message;
+    }
+    if (codes.has(worker_code)) return `${worker_code} is repeated.`;
+    if (fin && fins.has(fin)) return "This FIN is repeated.";
+
+    if (row.trade) {
+      const trade = lists.trades.find((t) => same(t, typedTrade));
+      if (!trade) return `${typedTrade} is not in your trade list.`;
+      row.trade = trade;
+    }
+    for (const [key, label] of [["sites", "site"], ["permits", "permit"]] as const) {
+      const names: string[] = [];
+      for (const typed of split(cell(key))) {
+        const name = lists[key].find((n) => same(n, typed));
+        if (!name) return `${typed} is not in your ${label} list.`;
+        if (!names.includes(name)) names.push(name);
+      }
+      if (names.length > 0) row[key] = names;
+    }
+
+    const filled = packages.filter((p) => cell(p.header));
+    for (const { header } of filled) {
+      if (!isYes(cell(header)) && !isNo(cell(header))) return `Write Yes or leave ${header} empty.`;
+    }
+    if (filled.length > 0) row.packages = filled.filter((p) => isYes(cell(p.header))).map((p) => p.code);
+
+    const held: NonNullable<ImportRow["ppe"]> = [];
+    const add = (type: KnownNames["ppe"][number], typed: string): string | null => {
+      const sub = isYes(typed) ? null : type.subs.find((s) => same(s, typed));
+      if (sub === undefined) return `${typed} is not a sub-category of ${type.name}.`;
+      held.push({ item: type.name, sub });
+      return null;
+    };
+    for (const typed of split(cell("ppe_issued"))) {
+      const at = typed.indexOf(":");
+      const name = at < 0 ? typed : typed.slice(0, at);
+      const type = lists.ppe.find((p) => same(p.name, name));
+      if (!type) return `${name.trim()} is not in your PPE types.`;
+      const problem = add(type, at < 0 ? "Yes" : typed.slice(at + 1).trim());
+      if (problem) return problem;
+    }
+    for (const { header, type } of ppe) {
+      for (const typed of split(cell(header))) {
+        const problem = isNo(typed) ? null : add(type, typed);
+        if (problem) return problem;
+      }
+    }
+    if (held.length > 0) {
+      row.ppe = held;
+      if (cell("ppe_issued_on")) row.ppe_issued_on = cell("ppe_issued_on");
+      const checked = importRowSchema.safeParse(row);
+      if (!checked.success) return checked.error.issues[0].message;
     }
     codes.add(worker_code);
-    fins.add(fin);
-    const listed = (list: keyof typeof known, name: string) => known[list].get(name.toLowerCase()) ?? name;
-    rows.push({
-      ...row,
-      trade: listed("trade", trade),
-      sites: sites.map((name) => listed("site", name)),
-      ppe_issued: ppe_issued.map((name) => listed("PPE", name)),
-    });
+    if (fin) fins.add(fin);
+    return row;
+  };
+
+  data.forEach((record, i) => {
+    const row = read(record);
+    if (typeof row === "string") errors.push(`Row ${i + 2}: ${row}`); // row 1 is the header
+    else rows.push(row);
   });
   return { rows, errors };
 }
+
+/** Fills the gaps in a new worker, so that the usual checks say what is missing. */
+export const EMPTY_WORKER = {
+  full_name: "",
+  fin: "",
+  trade: "",
+  pin: "",
+  permits: [],
+  named_employer: "",
+  wp_no: "",
+  nationality: "",
+  sites: [],
+  date_of_birth: "",
+  passport_no: "",
+  packages: [],
+};
+
+export type ExportWorker = {
+  worker_code: string;
+  full_name: string;
+  fin: string | null;
+  trade: string | null;
+  permits: string[];
+  named_employer: string | null;
+  wp_no: string | null;
+  nationality: string | null;
+  sites: string[];
+  date_of_birth: string | null;
+  passport_no: string | null;
+  packages: string[];
+  ppe: { item: string; sub: string | null }[];
+  is_active: boolean;
+  enrolled_at: string | null;
+};
+
+/** The same columns as the template, apart from the PIN, which nobody can read back. */
+export function exportTable(workers: ExportWorker[], lists: Pick<KnownNames, "packages" | "ppe">): string[][] {
+  const yesNo = (value: boolean) => (value ? "Yes" : "No");
+  return [
+    [...DETAIL_COLUMNS, ...lists.packages.map(packageColumn), ...lists.ppe.map(ppeColumn), "Active", "Face Enrolled"],
+    ...workers.map((w) => [
+      w.worker_code,
+      w.fin ?? "",
+      w.full_name,
+      w.trade ?? "",
+      w.permits.join(";"),
+      w.named_employer ?? "",
+      w.wp_no ?? "",
+      w.nationality ?? "",
+      w.sites.join(";"),
+      w.date_of_birth?.split("-").reverse().join("/") ?? "",
+      w.passport_no ?? "",
+      ...lists.packages.map((p) => (w.packages.includes(p.code) ? "Yes" : "")),
+      ...lists.ppe.map((type) =>
+        w.ppe
+          .filter((p) => p.item === type.name)
+          .map((p) => p.sub ?? "Yes")
+          .join(";"),
+      ),
+      yesNo(w.is_active),
+      yesNo(w.enrolled_at !== null),
+    ]),
+  ];
+}
+
+/** The BOM makes Excel read names as UTF-8; escaping stops a name such as "=cmd()" from running. */
+export const tableToCsv = (table: string[][]) => `\uFEFF${Papa.unparse(table, { escapeFormulae: true })}`;

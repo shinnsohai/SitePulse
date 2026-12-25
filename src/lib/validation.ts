@@ -22,13 +22,14 @@ const names = z.array(z.string().trim().min(1).max(80)).max(100).transform((list
 const isRealDate = (s: string) => isDate(s) && new Date(s).toISOString().startsWith(s);
 
 /** Takes YYYY-MM-DD from a date input and DD/MM/YYYY from a spreadsheet. */
+const toIsoDate = (typed: string) => {
+  const [, d, m, y] = typed.trim().match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/) ?? [];
+  return y ? `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}` : typed.trim();
+};
+
 const birthDate = z
   .string()
-  .trim()
-  .transform((s) => {
-    const [, d, m, y] = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/) ?? [];
-    return (y ? `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}` : s) || null;
-  })
+  .transform((s) => toIsoDate(s) || null)
   .refine(
     (s) => s === null || isRealDate(s),
     { error: "Enter the date of birth as DD/MM/YYYY.", abort: true },
@@ -45,29 +46,41 @@ export const workerSchema = z.object({
     .regex(/^[STFGM]\d{7}[A-Z]$/, "Enter a valid FIN or NRIC, such as G1234567X."),
   trade: z.string().trim().min(1, "Choose a trade.").max(80, "The trade is too long."),
   pin: pinSchema,
-  designation: optional("designation"),
-  permit_list: optional("permit list", 120),
+  permits: names,
   named_employer: optional("named employer", 120),
   wp_no: optional("WP No", 20),
   nationality: optional("nationality"),
   sites: names,
   date_of_birth: birthDate,
   passport_no: optional("passport number", 20).transform((s) => s && s.toUpperCase()),
+  packages: names,
 });
 export type WorkerInput = z.input<typeof workerSchema>;
 
-/** An import can also say which PPE each new worker already has. */
-export const importRowSchema = workerSchema.extend({ ppe_issued: names });
+const issueDate = z
+  .string()
+  .transform(toIsoDate)
+  .refine(isRealDate, { error: "Enter the PPE issue date as DD/MM/YYYY.", abort: true })
+  .refine((s) => s <= sgDate(new Date()), "The PPE issue date is in the future.");
+
+/** Only the ID is certain: a row for a worker who exists holds just what changes. */
+export const importRowSchema = workerSchema.partial().extend({
+  worker_code: workerSchema.shape.worker_code,
+  ppe: z.array(z.object({ item: z.string().max(80), sub: z.string().max(80).nullable() })).max(100).optional(),
+  ppe_issued_on: issueDate.optional(),
+});
 export type ImportRow = z.input<typeof importRowSchema>;
 
 export const ppeIssueSchema = z.object({
   worker_code: code("Worker ID"),
   ppe_item_id: z.uuid("Choose the PPE."),
   ppe_sub_item_id: z.union([z.literal("").transform(() => null), z.uuid("Choose the sub-category.")]),
-  issued_on: z
-    .string()
-    .refine(isRealDate, { error: "Enter the issue date.", abort: true })
-    .refine((s) => s <= sgDate(new Date()), "The issue date is in the future."),
+  issued_on: issueDate,
+});
+
+/** PPE that a worker adds. They may not remember the date. */
+export const workerPpeSchema = ppeIssueSchema.omit({ worker_code: true }).extend({
+  issued_on: z.union([z.literal("").transform(() => null), issueDate]),
 });
 
 export const damageNoteSchema = text("problem", 300);

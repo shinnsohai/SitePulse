@@ -20,11 +20,12 @@ export type Lists = Record<Tab, ListItem[]>;
 
 const TABS: Record<Tab, { title: string; one: string; example: string; note: string }> = {
   trades: {
-    title: "Trades",
+    title: "Trades / designations",
     one: "trade",
     example: "Pipe Fitter",
     note: "Renaming a trade also updates past attendance records.",
   },
+  permits: { title: "Permits", one: "permit", example: "Work at Height", note: "Renaming a permit updates every worker who holds it." },
   sites: { title: "Sites", one: "site", example: "North Yard", note: "Renaming a site updates every worker assigned to it." },
 };
 
@@ -39,7 +40,7 @@ export function TradeField({ trades, current = "" }: { trades: ListItem[]; curre
   return (
     <>
       <div className="space-y-1.5">
-        <Label htmlFor={id}>Trade</Label>
+        <Label htmlFor={id}>Trade / designation</Label>
         <NativeSelect id={id} name="trade" required value={value} onChange={(e) => setValue(e.target.value)}>
           <option value="">Choose trade</option>
           {options.map((t) => (
@@ -53,7 +54,7 @@ export function TradeField({ trades, current = "" }: { trades: ListItem[]; curre
   );
 }
 
-/** Tick boxes for a worker's sites. Submits one value for each ticked item. */
+/** Tick boxes for something a worker can have several of. Submits one value for each ticked item. */
 export function ChecklistField({
   label,
   name,
@@ -62,15 +63,18 @@ export function ChecklistField({
 }: {
   label: string;
   name: string;
-  items: ListItem[];
+  /** `value` is what the worker holds, if that is not the name. */
+  items: { id: string; name: string; is_active: boolean; value?: string }[];
   current?: string[];
 }) {
-  const options = items.filter((i) => i.is_active || current.includes(i.name));
+  const options = items
+    .map((i) => ({ ...i, value: i.value ?? i.name }))
+    .filter((i) => i.is_active || current.includes(i.value));
   return (
     <fieldset className="rounded-lg border p-3">
       <legend className="px-1 text-sm font-medium">{label}</legend>
       {options.length === 0 && (
-        <p className="text-sm text-muted-foreground">Nothing in this list yet. Add items with the Lists button on the Workers page.</p>
+        <p className="text-sm text-muted-foreground">Nothing in this list yet. An admin can add it first.</p>
       )}
       <div className="grid max-h-40 gap-x-4 overflow-y-auto sm:grid-cols-2">
         {options.map((i) => (
@@ -78,8 +82,8 @@ export function ChecklistField({
             <input
               type="checkbox"
               name={name}
-              value={i.name}
-              defaultChecked={current.includes(i.name)}
+              value={i.value}
+              defaultChecked={current.includes(i.value)}
               className="size-4 shrink-0 accent-primary"
             />
             {i.name}
@@ -90,7 +94,7 @@ export function ChecklistField({
   );
 }
 
-/** Adds, renames, switches off and deletes trades and sites. */
+/** Adds, renames, switches off and deletes trades, permits and sites. */
 export function ListsDialog({ lists, onClose }: { lists: Lists; onClose: () => void }) {
   const [table, setTable] = useState<Tab>("trades");
   const tab = TABS[table];
@@ -110,7 +114,7 @@ export function ListsDialog({ lists, onClose }: { lists: Lists; onClose: () => v
           <DialogTitle className="text-xl font-semibold">Lists</DialogTitle>
           <DialogDescription>{tab.note} Switch an item off to hide it from the worker form.</DialogDescription>
         </DialogHeader>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {(Object.keys(TABS) as Tab[]).map((key) => (
             <Button
               key={key}

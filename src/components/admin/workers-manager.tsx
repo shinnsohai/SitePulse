@@ -6,20 +6,22 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createWorker, importWorkers, resetFace, saveListItem, setWorkerActive, updateWorker } from "@/app/admin/actions";
 import { GOOD } from "@/components/admin/badge-tones";
+import { ExportMenu } from "@/components/admin/export-menu";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { ChecklistField, type Lists, ListsDialog, TradeField } from "@/components/admin/lists";
-import { NativeSelect } from "@/components/admin/native-select";
+import { INLINE, MultiSelect } from "@/components/admin/multi-select";
 import { useAction } from "@/components/admin/use-action";
+import { Face, WorkerPanel } from "@/components/admin/worker-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ActionResult } from "@/lib/action-result";
-import type { ListItem } from "@/lib/database.types";
+import type { ListItem, Package, PpeSubItem } from "@/lib/database.types";
 import { formatDateTime } from "@/lib/dates";
 import type { WorkerInput } from "@/lib/validation";
-import { type ParsedWorkers, parseWorkerCsv, WORKER_CSV_TEMPLATE } from "@/lib/worker-csv";
+import { exportTable, type ParsedWorkers, parseWorkerCsv, workerTemplate } from "@/lib/worker-csv";
 import { maskFin, missingDetails, type WorkerDetails } from "@/lib/worker-details";
 import { cn } from "@/lib/utils";
 
@@ -30,17 +32,22 @@ type WorkerRow = WorkerDetails & {
   trade: string | null;
   is_active: boolean;
   enrolled_at: string | null;
+  packages: string[];
+  /** A link to the registered face. */
+  face: string | null;
+  ppe: { item: string; sub: string | null }[];
 };
-type DialogState = { name: "add" | "lists" } | { name: "import" } | { name: "edit" | "reset"; worker: WorkerRow } | null;
+type PackageItem = Pick<Package, "id" | "code" | "name" | "is_active">;
+type PpeTypes = { items: ListItem[]; subItems: PpeSubItem[] };
+type DialogState = { name: "add" | "lists" | "import" } | { name: "view" | "edit" | "reset"; worker: WorkerRow } | null;
 
 const SHOW_STEP = 100;
-const FILTERS = {
-  all: () => true,
-  enrolled: (w: WorkerRow) => w.enrolled_at !== null,
-  pending: (w: WorkerRow) => w.enrolled_at === null,
-  noPpe: (w: WorkerRow) => w.is_active && w.ppe_issued.length === 0,
-  incomplete: (w: WorkerRow) => missingDetails(w).length > 0,
-  inactive: (w: WorkerRow) => !w.is_active,
+const FILTERS: Record<string, { label: string; test: (w: WorkerRow) => boolean }> = {
+  enrolled: { label: "Face enrolled", test: (w) => w.enrolled_at !== null },
+  pending: { label: "Face pending", test: (w) => w.enrolled_at === null },
+  noPpe: { label: "No PPE issued", test: (w) => w.is_active && w.ppe_issued.length === 0 },
+  incomplete: { label: "Details missing", test: (w) => missingDetails(w).length > 0 },
+  inactive: { label: "Inactive", test: (w) => !w.is_active },
 };
 const pinField = { name: "pin", inputMode: "numeric", pattern: "[0-9]{4,8}", maxLength: 8 } as const;
 
@@ -48,14 +55,14 @@ const pinField = { name: "pin", inputMode: "numeric", pattern: "[0-9]{4,8}", max
 const detailsFrom = (v: Record<string, string>, form: FormData): Omit<WorkerInput, "worker_code" | "pin" | "trade"> => ({
   full_name: v.full_name,
   fin: v.fin,
-  designation: v.designation,
-  permit_list: v.permit_list,
+  permits: form.getAll("permits").map(String),
   named_employer: v.named_employer,
   wp_no: v.wp_no,
   nationality: v.nationality,
   date_of_birth: v.date_of_birth,
   passport_no: v.passport_no,
   sites: form.getAll("sites").map(String),
+  packages: form.getAll("packages").map(String),
 });
 
 /** Saves a trade typed into the form first, then the worker who has it. */
@@ -68,26 +75,28 @@ async function withTrade(v: Record<string, string>, save: (trade: string) => Pro
 export function WorkersManager({
   workers,
   lists,
+  packages,
   ppeTypes,
   initialFilter,
 }: {
   workers: WorkerRow[];
   lists: Lists;
-  ppeTypes: ListItem[];
-  initialFilter: keyof typeof FILTERS;
+  packages: PackageItem[];
+  ppeTypes: PpeTypes;
+  initialFilter: string[];
 }) {
   const { pending, run } = useAction();
   const [open, setOpen] = useState<DialogState>(null);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<keyof typeof FILTERS>(initialFilter);
+  const [filter, setFilter] = useState(initialFilter);
   const [limit, setLimit] = useState(SHOW_STEP);
   const close = () => setOpen(null);
 
   const term = search.trim().toLowerCase();
   const found = workers.filter(
     (w) =>
-      FILTERS[filter](w) &&
-      [w.worker_code, w.full_name, w.trade, w.fin, w.designation, w.named_employer, w.wp_no, w.passport_no, ...w.sites].some(
+      (filter.length === 0 || filter.some((key) => FILTERS[key].test(w))) &&
+      [w.worker_code, w.full_name, w.trade, w.fin, w.named_employer, w.wp_no, w.passport_no, ...w.sites, ...w.permits].some(
         (value) => value?.toLowerCase().includes(term),
       ),
   );
@@ -103,6 +112,18 @@ export function WorkersManager({
           <Button variant="outline" onClick={() => setOpen({ name: "import" })}>
             <Upload aria-hidden /> Import CSV
           </Button>
+          <ExportMenu
+            name="workers"
+            count={found.length}
+            rows={() => {
+              const known = knownNames(lists, packages, ppeTypes);
+              // A switched-off package or PPE type keeps its column while a worker has it.
+              return exportTable(found, {
+                packages: known.packages.filter((p) => p.is_active || found.some((w) => w.packages.includes(p.code))),
+                ppe: known.ppe.filter((t) => t.is_active || found.some((w) => w.ppe.some((x) => x.item === t.name))),
+              });
+            }}
+          />
           <Button onClick={() => setOpen({ name: "add" })}>
             <Plus aria-hidden /> Add worker
           </Button>
@@ -118,19 +139,11 @@ export function WorkersManager({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <NativeSelect
-          aria-label="Show"
-          className="w-48"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value as keyof typeof FILTERS)}
-        >
-          <option value="all">All workers</option>
-          <option value="enrolled">Face enrolled</option>
-          <option value="pending">Face pending</option>
-          <option value="noPpe">No PPE issued</option>
-          <option value="incomplete">Details missing</option>
-          <option value="inactive">Inactive</option>
-        </NativeSelect>
+        <MultiSelect
+          label="Show" all="All workers" className={INLINE}
+          options={Object.entries(FILTERS).map(([value, f]) => ({ value, label: f.label }))}
+          value={filter} onChange={setFilter}
+        />
       </div>
 
       <div className="rounded-xl border bg-card">
@@ -160,14 +173,22 @@ export function WorkersManager({
               <TableRow key={w.id} className={w.is_active ? undefined : "text-muted-foreground"}>
                 <TableCell className="font-mono font-medium">{w.worker_code}</TableCell>
                 <TableCell>
-                  {w.full_name}
-                  <MissingNote missing={missingDetails(w)} />
+                  <div className="flex items-center gap-3">
+                    <Face src={w.face} name={w.full_name} className="size-10" />
+                    <div>
+                      <button
+                        type="button"
+                        className="rounded text-left font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring"
+                        onClick={() => setOpen({ name: "view", worker: w })}
+                      >
+                        {w.full_name}
+                      </button>
+                      <MissingNote missing={missingDetails(w)} />
+                    </div>
+                  </div>
                 </TableCell>
                 <TableCell className="font-mono">{w.fin ? maskFin(w.fin) : "–"}</TableCell>
-                <TableCell>
-                  {w.trade ?? "–"}
-                  {w.designation && <p className="text-xs text-muted-foreground">{w.designation}</p>}
-                </TableCell>
+                <TableCell>{w.trade ?? "–"}</TableCell>
                 <TableCell>{w.named_employer ?? "–"}</TableCell>
                 <TableCell className="max-w-48 whitespace-normal">{w.sites.join(", ") || "–"}</TableCell>
                 <TableCell>
@@ -231,6 +252,9 @@ export function WorkersManager({
         </div>
       </div>
 
+      {open?.name === "view" && (
+        <WorkerPanel worker={open.worker} onClose={close} onEdit={() => setOpen({ name: "edit", worker: open.worker })} />
+      )}
       {open?.name === "add" && (
         <FormDialog
           title="Add worker"
@@ -252,7 +276,7 @@ export function WorkersManager({
           <div className="grid items-start gap-4 sm:grid-cols-2">
             <Field label="Worker ID" name="worker_code" required maxLength={40} hint="For signing in, such as a company pass ID" />
             <Field label="PIN" {...pinField} required hint="4 to 8 digits. You cannot view it again after saving." />
-            <DetailFields lists={lists} />
+            <DetailFields lists={lists} packages={packages} />
           </div>
         </FormDialog>
       )}
@@ -272,7 +296,7 @@ export function WorkersManager({
           }
         >
           <div className="grid items-start gap-4 sm:grid-cols-2">
-            <DetailFields lists={lists} worker={open.worker} />
+            <DetailFields lists={lists} packages={packages} worker={open.worker} />
             <Field label="New PIN" {...pinField} hint="Leave empty to keep the current PIN. A new PIN also unlocks the worker." />
           </div>
         </FormDialog>
@@ -289,7 +313,15 @@ export function WorkersManager({
         />
       )}
       {open?.name === "lists" && <ListsDialog lists={lists} onClose={close} />}
-      {open?.name === "import" && <ImportDialog lists={lists} ppeTypes={ppeTypes} onClose={close} />}
+      {open?.name === "import" && (
+        <ImportDialog
+          lists={lists}
+          packages={packages}
+          ppeTypes={ppeTypes}
+          existing={new Set(workers.map((w) => w.worker_code))}
+          onClose={close}
+        />
+      )}
     </>
   );
 }
@@ -303,62 +335,102 @@ function MissingNote({ missing }: { missing: string[] }) {
   );
 }
 
-function DetailFields({ lists, worker: w }: { lists: Lists; worker?: WorkerRow }) {
+function DetailFields({ lists, packages, worker: w }: { lists: Lists; packages: PackageItem[]; worker?: WorkerRow }) {
   return (
     <>
       <Field label="Worker name" name="full_name" required maxLength={120} defaultValue={w?.full_name} />
       <Field label="FIN" name="fin" required maxLength={9} placeholder="G1234567X" defaultValue={w?.fin ?? ""} />
       <TradeField trades={lists.trades} current={w?.trade ?? ""} />
-      <Field label="Designation" name="designation" maxLength={80} defaultValue={w?.designation ?? ""} />
       <Field label="Named employer" name="named_employer" maxLength={120} defaultValue={w?.named_employer ?? ""} />
-      <Field label="Permit list" name="permit_list" maxLength={120} defaultValue={w?.permit_list ?? ""} />
       <Field label="WP No" name="wp_no" maxLength={20} defaultValue={w?.wp_no ?? ""} />
       <Field label="Passport No" name="passport_no" maxLength={20} defaultValue={w?.passport_no ?? ""} />
       <Field label="Nationality" name="nationality" maxLength={80} defaultValue={w?.nationality ?? ""} />
       <Field label="Date of birth" name="date_of_birth" type="date" defaultValue={w?.date_of_birth ?? ""} />
+      <ChecklistField label="Permit list" name="permits" items={lists.permits} current={w?.permits} />
       <ChecklistField label="Site" name="sites" items={lists.sites} current={w?.sites} />
+      <ChecklistField
+        label="Packages"
+        name="packages"
+        items={packages.map((p) => ({ ...p, value: p.code }))}
+        current={w?.packages}
+      />
       <div className="space-y-1 rounded-lg border p-3 text-sm">
         <p className="font-medium">PPE issued</p>
         <p>{w?.ppe_issued.join(", ") || "None yet"}</p>
-        <p className="text-muted-foreground">Issue items on the PPE page, with a date and photo.</p>
+        <p className="text-muted-foreground">Issue items on the PPE page, with a date and photos.</p>
       </div>
     </>
   );
 }
 
-const countWorkers = (n: number) => `${n} ${n === 1 ? "worker" : "workers"}`;
+/** Everything that is set up, with switched-off entries, since some workers may still have them. */
+function knownNames(lists: Lists, packages: PackageItem[], ppeTypes: PpeTypes) {
+  const names = (items: ListItem[]) => items.map((i) => i.name);
+  return {
+    trades: names(lists.trades),
+    sites: names(lists.sites),
+    permits: names(lists.permits),
+    packages,
+    ppe: ppeTypes.items.map((type) => ({
+      name: type.name,
+      is_active: type.is_active,
+      subs: names(ppeTypes.subItems.filter((s) => s.ppe_item_id === type.id)),
+    })),
+  };
+}
 
-function ImportDialog({ lists, ppeTypes, onClose }: { lists: Lists; ppeTypes: ListItem[]; onClose: () => void }) {
+type ImportProps = {
+  lists: Lists;
+  packages: PackageItem[];
+  ppeTypes: PpeTypes;
+  /** Worker IDs that are already in the list. */
+  existing: ReadonlySet<string>;
+  onClose: () => void;
+};
+
+function ImportDialog({ lists, packages, ppeTypes, existing, onClose }: ImportProps) {
   const [parsed, setParsed] = useState<ParsedWorkers | null>(null);
   const [pending, start] = useTransition();
   const BATCH = 50;
-  const active = (items: Lists["trades"]) => items.filter((i) => i.is_active).map((i) => i.name);
-  const known = { trades: active(lists.trades), sites: active(lists.sites), ppe: active(ppeTypes) };
+  const known = knownNames(lists, packages, ppeTypes);
+  const template = () => {
+    const on = <T extends { is_active: boolean }>(items: T[]) => items.filter((i) => i.is_active);
+    return workerTemplate({
+      ...known,
+      trades: on(lists.trades).map((t) => t.name),
+      sites: on(lists.sites).map((s) => s.name),
+      packages: on(packages),
+      ppe: on(known.ppe),
+    });
+  };
+  const updates = parsed?.rows.filter((r) => existing.has(r.worker_code.toUpperCase())).length ?? 0;
+  const additions = (parsed?.rows.length ?? 0) - updates;
+  const summary = (added: number, updated: number) =>
+    [added > 0 && `${added} added`, updated > 0 && `${updated} updated`].filter(Boolean).join(", ") || "Nothing changed";
 
   const submit = () => {
     if (!parsed?.rows.length) return void toast.error("Choose a CSV file with at least one valid row.");
     start(async () => {
       let added = 0;
-      const skipped: string[] = [];
+      let updated = 0;
+      const problems: string[] = [];
       try {
         for (let i = 0; i < parsed.rows.length; i += BATCH) {
           const result = await importWorkers(parsed.rows.slice(i, i + BATCH));
-          if (!result.ok) {
-            toast.error(`${result.error} Added before this: ${countWorkers(added)}.`);
-            return;
-          }
+          if (!result.ok) return void toast.error(`${result.error} Before this: ${summary(added, updated)}.`);
           added += result.data.added;
-          skipped.push(...result.data.skipped);
+          updated += result.data.updated;
+          problems.push(...result.data.problems);
         }
       } catch {
-        toast.error(`Could not reach the server. Added before this: ${countWorkers(added)}.`);
-        return;
+        return void toast.error(`Could not reach the server. Before this: ${summary(added, updated)}.`);
       }
-      toast.success(`${countWorkers(added)} added`, {
-        description: skipped.length
-          ? `${skipped.length} already existed and were not changed: ${skipped.slice(0, 5).join(", ")}${skipped.length > 5 ? "…" : ""}`
-          : undefined,
-      });
+      if (problems.length > 0) {
+        toast.warning(summary(added, updated), {
+          description: `${problems.slice(0, 3).join(" ")}${problems.length > 3 ? ` And ${problems.length - 3} more.` : ""}`,
+          duration: 20_000,
+        });
+      } else toast.success(summary(added, updated));
       onClose();
     });
   };
@@ -368,18 +440,21 @@ function ImportDialog({ lists, ppeTypes, onClose }: { lists: Lists; ppeTypes: Li
       title="Import workers"
       description={
         <>
-          Worker ID, FIN, Worker Name, Trade and PIN are needed; the other columns can be left empty. Trades, sites and PPE
-          types must already be set up. Imported PPE has no issue date until you add one. Separate several sites or PPE items with a semicolon.{" "}
           <a
             download="workers-template.csv"
-            href={`data:text/csv;charset=utf-8,${encodeURIComponent(WORKER_CSV_TEMPLATE)}`}
+            href={`data:text/csv;charset=utf-8,${encodeURIComponent(template())}`}
           >
-            Download a template
+            Download the template
           </a>
-          . In Excel, format the PIN and WP No columns as Text so leading zeros stay.
+          . It has a column for each of your current packages and PPE types. For a package write Yes. For PPE write the
+          sub-category, or Yes if there is none. Separate several entries with a semicolon. New workers need a Worker ID,
+          FIN, name, trade and PIN. If the Worker ID already exists, only the filled cells change. In Excel, format the
+          PIN and WP No columns as Text so leading zeros stay.
         </>
       }
-      submitLabel={parsed?.rows.length ? `Import ${countWorkers(parsed.rows.length)}` : "Import"}
+      submitLabel={
+        [additions > 0 && `Add ${additions}`, updates > 0 && `${additions ? "update" : "Update"} ${updates}`].filter(Boolean).join(", ") || "Import"
+      }
       pending={pending}
       onClose={onClose}
       onSubmit={submit}
@@ -390,7 +465,7 @@ function ImportDialog({ lists, ppeTypes, onClose }: { lists: Lists; ppeTypes: Li
         accept=".csv,text/csv"
         onChange={async (e) => {
           const file = e.currentTarget.files?.[0];
-          setParsed(file ? parseWorkerCsv(await file.text(), known) : null);
+          setParsed(file ? parseWorkerCsv(await file.text(), known, existing) : null);
         }}
       />
       {parsed && parsed.errors.length > 0 && (

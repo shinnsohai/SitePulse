@@ -20,6 +20,8 @@ type Clocking = {
 export type ClockDecision = {
   /** Problems with this clocking only, not with an earlier one. */
   reasons: FlagReason[];
+  /** A new face scan may help. Being outside the site is saved and reported without asking. */
+  askAgain: boolean;
   status: AttendanceStatus;
   flagReason: string | null;
   attendanceDate: string;
@@ -44,6 +46,7 @@ export function decideClock(c: Clocking): ClockDecision {
   const flagReason = [c.openRecord?.flag_reason, newFlag].filter(Boolean).join("; ") || null;
   return {
     reasons,
+    askAgain: !faceMatched,
     status: flagReason ? "Flagged" : c.openRecord ? "Completed" : "Clocked In",
     flagReason,
     attendanceDate: c.openRecord?.attendance_date ?? attendanceDate(c.now, c.shift),

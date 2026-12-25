@@ -1,51 +1,108 @@
 "use client";
 
-import { Camera, CircleCheck, ImageOff, TriangleAlert } from "lucide-react";
+import { Camera, CircleCheck, ImageOff, Plus, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useState, useTransition } from "react";
-import { reportDamagedPpe } from "@/app/worker/actions";
-import type { PpeReportRow } from "@/lib/database.types";
+import { useId, useState, useTransition } from "react";
+import { registerPpe, reportDamagedPpe, submitPpePhotos } from "@/app/worker/actions";
+import { PhotoPicker, usePhotoDraft } from "@/components/photo-picker";
+import type { ListItem, PpeReportRow, PpeSubItem } from "@/lib/database.types";
 import { formatDate, formatDateTime } from "@/lib/dates";
-import { preparePhoto } from "@/lib/photo-client";
 import { cn } from "@/lib/utils";
 
 type Item = Pick<
   PpeReportRow,
   "id" | "item_name" | "sub_item_name" | "issued_on" | "status" | "damage_note" | "damage_reported_at"
-> & { photo: string | null };
+> & {
+  /** Links, or null for a photo that could not be loaded. */
+  photos: (string | null)[];
+};
+type Kind = "damage" | "proof";
+type Types = {
+  items: Pick<ListItem, "id" | "name">[];
+  subItems: Pick<PpeSubItem, "id" | "name" | "ppe_item_id">[];
+};
+
+const SENT: Record<Kind | "added", string> = {
+  damage: "Report sent. Do not use the damaged item.",
+  proof: "Photos sent.",
+  added: "PPE added to your list.",
+};
 
 const BIG = "flex min-h-14 w-full items-center justify-center gap-2 rounded-full px-5 text-lg font-semibold disabled:opacity-50";
 
-export function PpeList({ items }: { items: Item[] }) {
-  const [reporting, setReporting] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
+/** `types` is what the worker may add: the active PPE types and sub-categories that admins keep. */
+export function PpeList({ items, types, today }: { items: Item[]; types: Types; today: string }) {
+  const [adding, setAdding] = useState(false);
+  const [reporting, setReporting] = useState<{ id: string; kind: Kind } | null>(null);
+  const [sent, setSent] = useState<Kind | "added" | null>(null);
+  const open = (id: string, kind: Kind) => {
+    setSent(null);
+    setAdding(false);
+    setReporting({ id, kind });
+  };
 
   return (
     <div className="space-y-5">
       <h1 className="font-heading text-3xl font-semibold">My PPE</h1>
       {sent && (
         <p role="status" className="flex items-center gap-3 rounded-xl border border-go bg-go/10 p-4 text-lg font-semibold">
-          <CircleCheck aria-hidden className="size-6 shrink-0" /> Report sent. Do not use the damaged item.
+          <CircleCheck aria-hidden className="size-6 shrink-0" />{SENT[sent]}
         </p>
       )}
-      {items.length === 0 && (
+      {adding ? (
+        <AddForm
+          types={types}
+          today={today}
+          onCancel={() => setAdding(false)}
+          onAdded={() => {
+            setAdding(false);
+            setSent("added");
+            window.scrollTo({ top: 0 });
+          }}
+        />
+      ) : (
+        types.items.length > 0 && (
+          <button
+            type="button"
+            className={cn(BIG, "bg-primary text-primary-foreground")}
+            onClick={() => {
+              setSent(null);
+              setReporting(null);
+              setAdding(true);
+            }}
+          >
+            <Plus aria-hidden className="size-5" /> Add my PPE
+          </button>
+        )
+      )}
+      {items.length === 0 && !adding && (
         <p className="py-10 text-center text-lg text-muted-foreground">
-          No PPE is recorded for you. Ask your supervisor if you were given any.
+          No PPE is recorded for you.{types.items.length > 0 ? " Add the items you have now." : " Ask your supervisor if you were given any."}
         </p>
       )}
       <ul className="space-y-5">
         {items.map((item) => (
           <li key={item.id} className={cn("overflow-hidden rounded-xl border bg-card", item.status === "Damaged" && "border-stop")}>
-            <div className="flex aspect-[4/3] items-center justify-center bg-muted">
-              {item.photo ? (
-                // eslint-disable-next-line @next/next/no-img-element -- a private link that expires, so it cannot be optimised
-                <img src={item.photo} alt={`Proof photo of ${item.item_name}`} className="size-full object-contain" />
-              ) : (
-                <p className="flex flex-col items-center gap-2 text-base text-muted-foreground">
-                  <ImageOff aria-hidden className="size-8" /> No photo
-                </p>
-              )}
-            </div>
+            {item.photos.length === 0 ? (
+              <p className="flex aspect-[4/3] flex-col items-center justify-center gap-2 bg-muted text-base text-muted-foreground">
+                <ImageOff aria-hidden className="size-8" /> No photo
+              </p>
+            ) : (
+              <ul className={cn("grid gap-0.5 bg-muted", item.photos.length > 1 && "grid-cols-2")}>
+                {item.photos.map((url, i) => (
+                  <li key={i} className="flex aspect-[4/3] items-center justify-center">
+                    {url ? (
+                      <a href={url} target="_blank" rel="noreferrer" className="size-full">
+                        {/* eslint-disable-next-line @next/next/no-img-element -- a private link that expires, so it cannot be optimised */}
+                        <img src={url} alt={`Proof photo ${i + 1} of ${item.item_name}`} className="size-full object-contain" />
+                      </a>
+                    ) : (
+                      <ImageOff aria-hidden className="size-8 text-muted-foreground" />
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="space-y-4 p-4">
               <div>
                 <h2 className="text-xl font-semibold">{item.item_name}</h2>
@@ -62,27 +119,29 @@ export function PpeList({ items }: { items: Item[] }) {
                   {item.damage_reported_at && <p>{formatDateTime(item.damage_reported_at)}</p>}
                   <p className="mt-1 break-words whitespace-pre-line">{item.damage_note}</p>
                 </div>
-              ) : reporting === item.id ? (
-                <ReportForm
+              ) : reporting?.id === item.id ? (
+                <PhotoForm
+                  key={reporting.kind}
                   id={item.id}
+                  kind={reporting.kind}
                   onCancel={() => setReporting(null)}
                   onSent={() => {
                     setReporting(null);
-                    setSent(true);
+                    setSent(reporting.kind);
                     window.scrollTo({ top: 0 });
                   }}
                 />
               ) : (
-                <button
-                  type="button"
-                  className={cn(BIG, "border border-stop text-stop")}
-                  onClick={() => {
-                    setSent(false);
-                    setReporting(item.id);
-                  }}
-                >
-                  <TriangleAlert aria-hidden className="size-5" /> Report damage
-                </button>
+                <div className="space-y-3">
+                  {item.photos.length === 0 && (
+                    <button type="button" className={cn(BIG, "border border-input")} onClick={() => open(item.id, "proof")}>
+                      <Camera aria-hidden className="size-5" /> Add photos
+                    </button>
+                  )}
+                  <button type="button" className={cn(BIG, "border border-stop text-stop")} onClick={() => open(item.id, "damage")}>
+                    <TriangleAlert aria-hidden className="size-5" /> Report damage
+                  </button>
+                </div>
               )}
             </div>
           </li>
@@ -92,13 +151,84 @@ export function PpeList({ items }: { items: Item[] }) {
   );
 }
 
-function ReportForm({ id, onCancel, onSent }: { id: string; onCancel: () => void; onSent: () => void }) {
+function AddForm(p: { types: Types; today: string; onCancel: () => void; onAdded: () => void }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [itemId, setItemId] = useState("");
+  const draft = usePhotoDraft();
+  const subItems = p.types.subItems.filter((s) => s.ppe_item_id === itemId);
+
+  return (
+    <form
+      aria-label="Add my PPE"
+      className="space-y-5 rounded-xl border bg-card p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const form = new FormData(e.currentTarget);
+        draft.appendTo(form);
+        setError(null);
+        start(async () => {
+          try {
+            const result = await registerPpe(form);
+            if (!result.ok) return setError(result.error);
+            router.refresh();
+            p.onAdded();
+          } catch {
+            setError("No connection. Your PPE was not confirmed. Try again.");
+          }
+        });
+      }}
+    >
+      <h2 className="text-xl font-semibold">Add my PPE</h2>
+      <label className="block">
+        <span className="field-label">PPE</span>
+        <select name="ppe_item_id" required className="select-big" value={itemId} onChange={(e) => setItemId(e.target.value)}>
+          <option value="">Choose PPE</option>
+          {p.types.items.map((i) => (
+            <option key={i.id} value={i.id}>{i.name}</option>
+          ))}
+        </select>
+      </label>
+      {subItems.length > 0 ? (
+        <label className="block">
+          <span className="field-label">Type or size</span>
+          <select key={itemId} name="ppe_sub_item_id" required className="select-big">
+            <option value="">Choose type or size</option>
+            {subItems.map((s) => (
+              <option key={s.id} value={s.id}>{s.name}</option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <input type="hidden" name="ppe_sub_item_id" value="" />
+      )}
+      <label className="block">
+        <span className="field-label">Date you got it</span>
+        <input type="date" name="issued_on" max={p.today} className="select-big" />
+        <span className="mt-1 block text-base text-muted-foreground">Leave empty if you do not know.</span>
+      </label>
+      <PhotoPicker large label="Photos of this PPE" hint="At least one. You cannot change them after sending." draft={draft} />
+      {error && <p role="alert" className="text-lg font-semibold text-stop">{error}</p>}
+      <button
+        type="submit"
+        disabled={pending || draft.busy || draft.photos.length === 0}
+        className={cn(BIG, "bg-primary text-primary-foreground")}
+      >
+        {pending ? "Sending…" : "Add to my PPE"}
+      </button>
+      <button type="button" disabled={pending} onClick={p.onCancel} className={cn(BIG, "border border-input")}>Cancel</button>
+    </form>
+  );
+}
+
+function PhotoForm({ id, kind, onCancel, onSent }: { id: string; kind: Kind; onCancel: () => void; onSent: () => void }) {
   const router = useRouter();
   const noteId = useId();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-  useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview]);
+  const draft = usePhotoDraft();
+  const damage = kind === "damage";
 
   return (
     <form
@@ -107,52 +237,47 @@ function ReportForm({ id, onCancel, onSent }: { id: string; onCancel: () => void
         e.preventDefault();
         const form = new FormData(e.currentTarget);
         form.set("issue_id", id);
+        draft.appendTo(form);
         setError(null);
         start(async () => {
           try {
-            if (!(await preparePhoto(form))) return setError("The photo could not be read. Take it again.");
-            const result = await reportDamagedPpe(form);
+            const result = await (damage ? reportDamagedPpe(form) : submitPpePhotos(form));
             if (!result.ok) return setError(result.error);
             router.refresh();
             onSent();
           } catch {
-            setError("No connection. Your report was not confirmed. Try again.");
+            setError(`No connection. Your ${damage ? "report was" : "photos were"} not confirmed. Try again.`);
           }
         });
       }}
     >
-      <div className="space-y-2">
-        <label htmlFor={noteId} className="text-lg font-semibold">What is wrong?</label>
-        <textarea
-          id={noteId}
-          name="note"
-          required
-          maxLength={300}
-          rows={3}
-          placeholder="For example: strap is torn"
-          className="w-full rounded-lg border border-input bg-card p-3 text-lg outline-none focus-visible:ring-3 focus-visible:ring-ring"
-        />
-      </div>
-      {preview && (
-        // eslint-disable-next-line @next/next/no-img-element -- a local preview
-        <img src={preview} alt="Your photo of the damage" className="max-h-60 w-full rounded-lg bg-muted object-contain" />
+      {damage && (
+        <div className="space-y-2">
+          <label htmlFor={noteId} className="text-lg font-semibold">What is wrong?</label>
+          <textarea
+            id={noteId}
+            name="note"
+            required
+            maxLength={300}
+            rows={3}
+            placeholder="For example: strap is torn"
+            className="w-full rounded-lg border border-input bg-card p-3 text-lg outline-none focus-visible:ring-3 focus-visible:ring-ring"
+          />
+        </div>
       )}
-      <label className={cn(BIG, "cursor-pointer border border-input focus-within:ring-3 focus-within:ring-ring")}>
-        <Camera aria-hidden className="size-5" /> {preview ? "Change photo" : "Add photo of damage"}
-        <input
-          type="file"
-          name="photo"
-          accept="image/*"
-          className="sr-only"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            setPreview(file ? URL.createObjectURL(file) : null);
-          }}
-        />
-      </label>
+      <PhotoPicker
+        large
+        label={damage ? "Photos of the damage" : "Photos of this PPE"}
+        hint={damage ? undefined : "Check them first: you cannot change them after sending."}
+        draft={draft}
+      />
       {error && <p role="alert" className="text-lg font-semibold text-stop">{error}</p>}
-      <button type="submit" disabled={pending} className={cn(BIG, "bg-stop text-stop-foreground")}>
-        {pending ? "Sending…" : "Send report"}
+      <button
+        type="submit"
+        disabled={pending || draft.busy || (!damage && draft.photos.length === 0)}
+        className={cn(BIG, damage ? "bg-stop text-stop-foreground" : "bg-primary text-primary-foreground")}
+      >
+        {pending ? "Sending…" : damage ? "Send report" : "Send photos"}
       </button>
       <button type="button" disabled={pending} onClick={onCancel} className={cn(BIG, "border border-input")}>Cancel</button>
     </form>

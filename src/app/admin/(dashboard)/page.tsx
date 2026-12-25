@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { HeadcountChart, StatusChart, TrendChart } from "@/components/admin/charts";
 import { Filters } from "@/components/admin/filters";
+import { LocationAlerts } from "@/components/admin/location-alerts";
 import { PpeStatus } from "@/components/admin/ppe-status";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/admin-auth";
-import { loadList, loadPackages, loadPpe } from "@/lib/admin-data";
+import { loadList, loadLocationAlerts, loadPackages, loadPpe } from "@/lib/admin-data";
 import { flagMissedClockOuts } from "@/lib/attendance";
-import { fetchReport, parseFilters, reportQuery, type SearchParams, summarise } from "@/lib/attendance-report";
+import { fetchReport, parseFilters, reportQuery, type SearchParams, summarise, toQuery } from "@/lib/attendance-report";
 import { addDays, formatDay, sgDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
@@ -24,11 +25,12 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const week = Array.from({ length: 7 }, (_, i) => addDays(day, i - 6));
 
   const activeWorkers = supabase.from("workers").select("id", { count: "exact", head: true }).eq("is_active", true);
-  const [{ packages, subPackages }, trades, active, ppe, rows, trend] = await Promise.all([
+  const [{ packages, subPackages }, trades, active, ppe, location, rows, trend] = await Promise.all([
     loadPackages(supabase),
     loadList(supabase, "trades"),
-    filters.trade ? activeWorkers.eq("trade", filters.trade) : activeWorkers,
+    filters.trades.length ? activeWorkers.in("trade", filters.trades) : activeWorkers,
     loadPpe(supabase, { current: true }),
+    loadLocationAlerts(supabase),
     fetchReport(supabase, filters),
     Promise.all(
       week.map(async (date) => {
@@ -45,11 +47,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   if (active.error) throw new Error("Could not count workers");
   const s = summarise(rows);
 
-  const query = new URLSearchParams({ from: day, to: day });
-  for (const key of ["shift", "package", "sub", "trade", "status"]) {
-    const value = params[key];
-    if (typeof value === "string" && value) query.set(key, value);
-  }
+  const query = toQuery({ ...params, from: day, to: day }, ["from", "to", "shift", "package", "sub", "trade", "status"]);
   const flaggedQuery = new URLSearchParams(query);
   flaggedQuery.set("status", "Flagged");
   const isToday = day === sgDate(new Date());
@@ -64,10 +62,11 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           View records
         </Link>
       </div>
+      <LocationAlerts {...location} />
       <Filters mode="day" packages={packages} subPackages={subPackages} trades={trades.map((t) => t.name)} />
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Kpi label="Total active workers" value={active.count ?? 0} note={filters.trade ?? "All trades"} />
+        <Kpi label="Total active workers" value={active.count ?? 0} note={filters.trades.join(", ") || "All trades"} />
         <Kpi label={isToday ? "Clocked in today" : "Clocked in"} value={s.headcount} note="Different workers" />
         <Kpi label="Completed shifts" value={s.completed} note="Clocked out, nothing to check" />
         <Link
@@ -100,7 +99,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
         </ChartCard>
       </div>
       <PpeStatus
-        rows={ppe.filter((r) => r.worker_is_active && (!filters.trade || r.trade === filters.trade))}
+        rows={ppe.filter((r) => r.worker_is_active && (filters.trades.length === 0 || filters.trades.includes(r.trade ?? "")))}
         workers={active.count ?? 0}
       />
     </>

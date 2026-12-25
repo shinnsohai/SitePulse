@@ -5,14 +5,19 @@ import { Brand } from "@/components/brand";
 import { requireAdmin } from "@/lib/admin-auth";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const { name } = await requireAdmin();
+  const { supabase, name } = await requireAdmin();
+  const { count, error } = await supabase
+    .from("location_alerts")
+    .select("log_id", { count: "exact", head: true })
+    .is("seen_at", null);
+  if (error) console.error("Could not count location alerts", error);
   return (
     <>
       <header className="border-b bg-card">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5 sm:px-6">
           <Brand className="text-xl" />
           <div className="order-last w-full min-w-0 lg:order-none lg:w-auto lg:flex-1">
-            <AdminNav />
+            <AdminNav alerts={count ?? 0} />
           </div>
           <form action={logoutAdmin} className="ml-auto flex min-w-0 items-center gap-3">
             <span className="hidden max-w-48 truncate text-sm text-muted-foreground sm:block">{name}</span>

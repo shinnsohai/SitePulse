@@ -7,6 +7,9 @@ insert into public.trades (name) values
 on conflict do nothing;
 
 insert into public.sites (name) values ('North Yard'), ('South Yard') on conflict do nothing;
+insert into public.permits (name) values
+  ('Work at Height'), ('Hot Work'), ('Confined Space'), ('Lifting')
+on conflict do nothing;
 insert into public.ppe_items (name) values
   ('Safety Helmet'), ('Safety Shoes'), ('Safety Harness'), ('Reflective Vest'), ('Gloves')
 on conflict do nothing;

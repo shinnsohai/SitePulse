@@ -3,8 +3,7 @@ import type { Worker } from "@/lib/database.types";
 export type WorkerDetails = Pick<
   Worker,
   | "fin"
-  | "designation"
-  | "permit_list"
+  | "permits"
   | "named_employer"
   | "wp_no"
   | "nationality"
@@ -18,8 +17,7 @@ export type WorkerDetails = Pick<
 
 const LABELS: Record<keyof WorkerDetails, string> = {
   fin: "FIN",
-  designation: "Designation",
-  permit_list: "Permit list",
+  permits: "Permit list",
   named_employer: "Named employer",
   wp_no: "WP No",
   nationality: "Nationality",

@@ -31,6 +31,14 @@ it("names every problem and flags the record", () => {
   });
 });
 
+it("lets a clocking away from the site through, but asks for another face scan", () => {
+  const away = { ...base, position: { lat: 1.4, lng: 103.8 } };
+  expect(decideClock(away)).toMatchObject({ askAgain: false, withinFence: false, status: "Flagged", flagReason: "Clock In: Outside Geofence" });
+  expect(decideClock({ ...away, liveFace: null }).askAgain).toBe(true);
+  expect(decideClock({ ...base, liveFace: face(0.9) }).askAgain).toBe(true);
+  expect(decideClock(base).askAgain).toBe(false);
+});
+
 it("keeps a flag from clock-in even when the clock-out is fine", () => {
   const flag = "Clock In: Outside Geofence";
   expect(decideClock({ ...base, openRecord: open(flag) })).toMatchObject({ reasons: [], status: "Flagged", flagReason: flag });

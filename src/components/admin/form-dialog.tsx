@@ -23,6 +23,8 @@ type Props = {
   /** Room for two columns of fields. */
   wide?: boolean;
   pending: boolean;
+  /** Not ready to submit yet, for example while photos load. */
+  disabled?: boolean;
   /** `form` is for fields that can hold several values. */
   onSubmit: (values: Record<string, string>, form: FormData) => void;
   onClose: () => void;
@@ -51,7 +53,7 @@ export function FormDialog(p: Props) {
           {p.children}
           <DialogFooter>
             <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
-            <Button type="submit" disabled={p.pending} variant={p.destructive ? "destructive" : "default"}>
+            <Button type="submit" disabled={p.pending || p.disabled} variant={p.destructive ? "destructive" : "default"}>
               {p.pending ? "Saving…" : p.submitLabel}
             </Button>
           </DialogFooter>

@@ -1,6 +1,7 @@
 import "server-only";
 import { DESCRIPTOR_LENGTH } from "@/lib/face-match";
 import type { AttendanceLog } from "@/lib/database.types";
+import { MAX_PHOTOS } from "@/lib/photo-limits";
 import { createServiceClient, FACE_BUCKET } from "@/lib/supabase/service";
 
 /** A record left open longer than this counts as a missed clock-out. */
@@ -51,6 +52,26 @@ export async function readPhoto(entry: FormDataEntryValue | null): Promise<Uint8
   return isJpeg ? bytes : null;
 }
 
+/** The form's "photos", or null if there are too many or one is not a reasonable JPEG. */
+export async function readPhotos(form: FormData): Promise<Uint8Array[] | null> {
+  const entries = form.getAll("photos");
+  if (entries.length > MAX_PHOTOS) return null;
+  const photos = await Promise.all(entries.map(readPhoto));
+  return photos.every((p) => p !== null) ? photos : null;
+}
+
+/** Uploads all of them, or none. Returns their paths. */
+export async function uploadPhotos(photos: Uint8Array[], name: () => string, bucket: string): Promise<string[]> {
+  const files = photos.map((bytes) => ({ path: name(), bytes }));
+  const results = await Promise.allSettled(files.map((f) => uploadPhoto(f.path, f.bytes, bucket)));
+  const failed = results.find((r) => r.status === "rejected");
+  if (failed) {
+    await removePhotos(files.filter((_, i) => results[i].status === "fulfilled").map((f) => f.path), bucket);
+    throw failed.reason;
+  }
+  return files.map((f) => f.path);
+}
+
 export async function uploadPhoto(path: string, bytes: Uint8Array, bucket = FACE_BUCKET) {
   const { error } = await createServiceClient()
     .storage.from(bucket)
@@ -59,7 +80,9 @@ export async function uploadPhoto(path: string, bytes: Uint8Array, bucket = FACE
 }
 
 /** Best effort: a leftover photo is logged, not reported as a failed action. */
-export async function removePhoto(path: string, bucket = FACE_BUCKET) {
-  const { error } = await createServiceClient().storage.from(bucket).remove([path]);
-  if (error) console.error(`Could not remove photo ${path}`, error);
+export async function removePhotos(paths: string[], bucket: string) {
+  if (paths.length === 0) return;
+  const { error } = await createServiceClient().storage.from(bucket).remove(paths);
+  if (error) console.error(`Could not remove photos ${paths.join(", ")}`, error);
 }
+export const removePhoto = (path: string) => removePhotos([path], FACE_BUCKET);

@@ -1,9 +1,9 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database, ListItem, PpeReportRow } from "@/lib/database.types";
+import type { Database, ListItem, LocationAlert, PpeReportRow } from "@/lib/database.types";
 import { fetchAll } from "@/lib/fetch-all";
 
-export type ListTable = "trades" | "sites" | "ppe_items";
+export type ListTable = "trades" | "sites" | "permits" | "ppe_items";
 
 /** Everything in one list, including switched-off items, since workers and old records still use them. */
 export async function loadList(supabase: SupabaseClient<Database>, table: ListTable) {
@@ -31,6 +31,22 @@ export function loadPpe(supabase: SupabaseClient<Database>, { current = false } 
     if (current) query = query.is("returned_at", null);
     return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
   });
+}
+
+const ALERTS_SHOWN = 50;
+
+/** The newest location alerts that no admin has marked seen, and how many there are in all. */
+export async function loadLocationAlerts(
+  supabase: SupabaseClient<Database>,
+): Promise<{ alerts: LocationAlert[]; total: number }> {
+  const { data, count, error } = await supabase
+    .from("location_alerts")
+    .select("*", { count: "exact" })
+    .is("seen_at", null)
+    .order("at", { ascending: false })
+    .limit(ALERTS_SHOWN);
+  if (error) throw new Error(`Could not load location alerts: ${error.message}`);
+  return { alerts: data, total: count ?? data.length };
 }
 
 /** All packages, including switched-off ones, since old records still use them. */

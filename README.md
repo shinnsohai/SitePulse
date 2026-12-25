@@ -90,13 +90,17 @@ Before going live, set each package's real location in **Packages**. The sample 
 
 **Face match.** The browser reads a 128-number descriptor from the photo. The server compares it with the enrolled one, so the enrolled face is never sent to a phone and the score cannot simply be typed in. A distance below 0.55 is a match (`src/lib/face-match.ts`).
 
-**Trades.** Admins keep the list under **Workers > Lists**, or add one from the dropdown while adding a worker. Each attendance record keeps the trade the worker had at clock-in, so changing a worker's trade does not alter past records. Renaming a trade does.
+**Trade / designation.** One field, chosen from a list. Admins keep the list under **Workers > Lists**, or add one from the dropdown while adding a worker. Each attendance record keeps the trade the worker had at clock-in, so changing a worker's trade does not alter past records. Renaming a trade does.
 
-**Worker details.** Each worker has a FIN, designation, permit list, named employer, WP number, nationality, date of birth, passport number, and any number of sites, chosen from **Workers > Lists**. Only admins can read these details. The sites on a worker are for reference and do not limit where they can clock in.
+**Worker details.** Each worker has a FIN, named employer, WP number, nationality, date of birth, passport number, and any number of permits, sites and packages. Permits and sites come from **Workers > Lists**. Only admins can read these details. The sites and packages on a worker are for reference and do not limit where they can clock in.
 
-**PPE.** Admins set up PPE types and their sub-categories under **PPE > PPE types**, then issue items to a worker with a date and a proof photo. Workers see their own items under **My PPE** and can report damage there, with an optional photo. Reports show on the overview until an admin replaces the item, marks it returned, or marks it still usable. Photos are kept in the private `ppe-photos` bucket.
+**Import and export.** **Workers > Import CSV** has a template with one column for each current package and PPE type. A new Worker ID adds a worker. An existing one changes only the filled cells, and PPE is added but never removed. **Export** saves the workers shown as Excel or CSV with the same columns, so the CSV can be edited and imported again. PINs are never exported.
 
-**Exceptions.** If the worker is outside the geofence or the face does not match, nothing is saved at first. They can scan again or send the record as `Flagged`. A record with no GPS position cannot be sent.
+**PPE.** Admins set up PPE types and their sub-categories under **PPE > PPE types**, then issue items to a worker with a date and up to 6 proof photos of 5 MB each. Workers see their own items under **My PPE**. With **Add my PPE** they can register what they already have, choosing only from the active PPE types and sub-categories and sending at least one photo. Admins see these marked **Added by worker**. Workers can also send proof photos for an item that has none, and report damage with optional photos. They can add, change and remove photos until they send them; after that only an admin can. Photos are made smaller in the browser before they are uploaded. Reports show on the overview until an admin replaces the item, marks it returned, or marks it still usable. Photos are kept in the private `ppe-photos` bucket.
+
+**Outside the site.** A worker outside the geofence can still clock in and out. The record is saved as `Flagged` with the position and distance, and the worker is told at once and sees it under **Clock** for 30 days. Admins get a count on **Overview** and a list there until they mark each alert seen. The attendance record keeps the location for good. Alerts show only inside the app, which checks for new ones every minute while **Overview** is open.
+
+**Face mismatch.** Nothing is saved at first. The worker can scan again or send the record as `Flagged`. A record with no GPS position cannot be sent.
 
 **Dates.** All dates are Singapore time. A night shift clocked in before 06:00 counts for the previous day.
 

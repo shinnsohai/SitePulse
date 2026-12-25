@@ -3,9 +3,9 @@
 import { LoaderCircle } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useOptimistic, useRef, useTransition } from "react";
-import { NativeSelect } from "@/components/admin/native-select";
+import { MultiSelect } from "@/components/admin/multi-select";
 import { Input } from "@/components/ui/input";
-import { parseFilters, SHIFTS, STATUSES } from "@/lib/attendance-report";
+import { parseFilters, SHIFTS, STATUSES, toParams } from "@/lib/attendance-report";
 import type { Package, SubPackage } from "@/lib/database.types";
 
 type Props = {
@@ -29,7 +29,9 @@ export function Filters({ packages, subPackages, trades, mode }: Props) {
   useEffect(() => {
     latestQuery.current = query;
   }, [query]);
-  const filters = parseFilters(Object.fromEntries(new URLSearchParams(query)));
+  const current = new URLSearchParams(query);
+  const filters = parseFilters(toParams(current));
+  const chosen = (key: string) => current.getAll(key).filter(Boolean);
   const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   // Keeps the page live while someone is looking at it.
@@ -40,11 +42,11 @@ export function Filters({ packages, subPackages, trades, mode }: Props) {
     return () => clearInterval(timer);
   }, [router]);
 
-  function set(changes: Record<string, string>) {
+  function set(changes: Record<string, string | string[]>) {
     const params = new URLSearchParams(latestQuery.current);
     for (const [key, value] of Object.entries(changes)) {
-      if (value) params.set(key, value);
-      else params.delete(key);
+      params.delete(key);
+      for (const v of [value].flat()) if (v) params.append(key, v);
     }
     params.delete("page");
     startTransition(() => {
@@ -53,8 +55,11 @@ export function Filters({ packages, subPackages, trades, mode }: Props) {
     });
   }
 
-  const areas = subPackages.filter((s) => s.package_id === filters.packageId);
-  const field = "min-w-36 flex-1 space-y-1.5 text-sm font-medium";
+  const packageIds = chosen("package");
+  const areas = subPackages.filter((s) => packageIds.includes(s.package_id));
+  const areaPackage = (id: string) => subPackages.find((s) => s.id === id)?.package_id;
+  const named = (name: string) => ({ value: name, label: name });
+  const field = "min-w-36 flex-1 space-y-1.5 text-sm font-medium [&>span]:block";
   return (
     <div className="relative flex flex-wrap items-end gap-3 rounded-xl border bg-card p-4">
       {mode === "day" ? (
@@ -92,55 +97,39 @@ export function Filters({ packages, subPackages, trades, mode }: Props) {
           </label>
         </>
       )}
-      <label className={field}>
-        <span>Shift</span>
-        <NativeSelect value={filters.shift ?? ""} onChange={(e) => set({ shift: e.target.value })}>
-          <option value="">All shifts</option>
-          {SHIFTS.map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </NativeSelect>
-      </label>
-      <label className={field}>
-        <span>Package</span>
-        <NativeSelect value={filters.packageId ?? ""} onChange={(e) => set({ package: e.target.value, sub: "" })}>
-          <option value="">All packages</option>
-          {packages.map((p) => (
-            <option key={p.id} value={p.id}>{p.name}</option>
-          ))}
-        </NativeSelect>
-      </label>
-      <label className={field}>
-        <span>Sub-package</span>
-        <NativeSelect
-          value={filters.subPackageId ?? ""}
-          disabled={!filters.packageId}
-          onChange={(e) => set({ sub: e.target.value })}
-        >
-          <option value="">{filters.packageId ? "All sub-packages" : "Package first"}</option>
-          {areas.map((s) => (
-            <option key={s.id} value={s.id}>{s.name}</option>
-          ))}
-        </NativeSelect>
-      </label>
-      <label className={field}>
-        <span>Trade</span>
-        <NativeSelect value={filters.trade ?? ""} onChange={(e) => set({ trade: e.target.value })}>
-          <option value="">All trades</option>
-          {trades.map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </NativeSelect>
-      </label>
-      <label className={field}>
-        <span>Status</span>
-        <NativeSelect value={filters.status ?? ""} onChange={(e) => set({ status: e.target.value })}>
-          <option value="">All statuses</option>
-          {STATUSES.map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </NativeSelect>
-      </label>
+      <MultiSelect
+        label="Shift" all="All shifts" className={field}
+        options={SHIFTS.map(named)}
+        value={chosen("shift")} onChange={(shift) => set({ shift })}
+      />
+      <MultiSelect
+        label="Package" all="All packages" className={field}
+        options={packages.map((p) => ({ value: p.id, label: p.name }))}
+        value={packageIds}
+        onChange={(ids) =>
+          set({ package: ids, sub: chosen("sub").filter((id) => ids.includes(areaPackage(id) ?? "")) })
+        }
+      />
+      <MultiSelect
+        label="Sub-package" className={field}
+        all={packageIds.length ? "All sub-packages" : "Package first"}
+        disabled={packageIds.length === 0}
+        options={areas.map((s) => ({
+          value: s.id,
+          label: packageIds.length > 1 ? `${packages.find((p) => p.id === s.package_id)?.name}: ${s.name}` : s.name,
+        }))}
+        value={chosen("sub")} onChange={(sub) => set({ sub })}
+      />
+      <MultiSelect
+        label="Trade" all="All trades" className={field}
+        options={trades.map(named)}
+        value={chosen("trade")} onChange={(trade) => set({ trade })}
+      />
+      <MultiSelect
+        label="Status" all="All statuses" className={field}
+        options={STATUSES.map(named)}
+        value={chosen("status")} onChange={(status) => set({ status })}
+      />
       {mode === "range" && (
         <label className={field}>
           <span>Search</span>

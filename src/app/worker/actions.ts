@@ -11,14 +11,17 @@ import {
   getOpenRecord,
   parseDescriptor,
   readPhoto,
+  readPhotos,
   removePhoto,
+  removePhotos,
   uploadPhoto,
+  uploadPhotos,
 } from "@/lib/attendance";
 import { decideClock, type FlagReason } from "@/lib/clock-decision";
 import type { AttendanceStatus, Shift } from "@/lib/database.types";
 import { sgTimestamp } from "@/lib/dates";
 import { createServiceClient, PPE_BUCKET } from "@/lib/supabase/service";
-import { damageNoteSchema } from "@/lib/validation";
+import { damageNoteSchema, workerPpeSchema } from "@/lib/validation";
 import { endWorkerSession, getWorker, startWorkerSession } from "@/lib/worker-session";
 
 const SIGNED_OUT = "You have been signed out. Please sign in again.";
@@ -112,7 +115,7 @@ export type Receipt = {
 
 export type ClockResult =
   | { state: "saved"; receipt: Receipt }
-  /** Nothing is stored yet: the worker can rescan or submit it as flagged. */
+  /** The face did not pass and nothing is stored yet: the worker can rescan or submit it as flagged. */
   | { state: "warning"; reasons: FlagReason[]; distance: number | null }
   | { state: "error"; error: string };
 
@@ -160,7 +163,7 @@ export async function submitClock(form: FormData): Promise<ClockResult> {
     enrolledFace: worker.face_descriptor,
     liveFace: parseDescriptor(form.get("descriptor")),
   });
-  if (decision.reasons.length > 0 && form.get("acceptFlag") !== "yes") {
+  if (decision.askAgain && form.get("acceptFlag") !== "yes") {
     return { state: "warning", reasons: decision.reasons, distance: decision.distance };
   }
 
@@ -259,20 +262,19 @@ export async function reportDamagedPpe(form: FormData): Promise<ActionResult> {
   if (!issueId.success) return { ok: false, error: TRY_AGAIN };
   const note = damageNoteSchema.safeParse(form.get("note"));
   if (!note.success) return { ok: false, error: note.error.issues[0].message };
-  const photo = form.has("photo") ? await readPhoto(form.get("photo")) : null;
-  if (form.has("photo") && !photo) return { ok: false, error: "The photo was not clear. Try again." };
+  const photos = await readPhotos(form);
+  if (!photos) return { ok: false, error: "A photo could not be read. Remove it and try again." };
 
   try {
     const db = createServiceClient();
-    const earlier = await db.from("ppe_issues").select("damage_photo_url").eq("id", issueId.data).eq("worker_id", worker.id).maybeSingle();
-    const path = photo && `${worker.id}/damage_${randomUUID()}.jpg`;
-    if (path) await uploadPhoto(path, photo, PPE_BUCKET);
+    const earlier = await db.from("ppe_issues").select("damage_photos").eq("id", issueId.data).eq("worker_id", worker.id).maybeSingle();
+    const paths = await uploadPhotos(photos, () => `${worker.id}/damage_${randomUUID()}.jpg`, PPE_BUCKET);
     const { data, error } = await db
       .from("ppe_issues")
       .update({
         status: "Damaged",
         damage_note: note.data,
-        damage_photo_url: path,
+        damage_photos: paths,
         damage_reported_at: new Date().toISOString(),
       })
       .eq("id", issueId.data)
@@ -280,15 +282,93 @@ export async function reportDamagedPpe(form: FormData): Promise<ActionResult> {
       .eq("status", "In use")
       .select("id");
     if (error || data.length === 0) {
-      if (path) await removePhoto(path, PPE_BUCKET);
+      await removePhotos(paths, PPE_BUCKET);
       if (error) throw new Error(error.message);
       return { ok: false, error: "This item was already reported or returned." };
     }
-    if (earlier.data?.damage_photo_url) await removePhoto(earlier.data.damage_photo_url, PPE_BUCKET);
+    await removePhotos(earlier.data?.damage_photos ?? [], PPE_BUCKET);
     revalidatePath("/worker/ppe");
     return { ok: true };
   } catch (e) {
     console.error("reportDamagedPpe failed", e);
+    return { ok: false, error: TRY_AGAIN };
+  }
+}
+
+/** PPE the worker already has, chosen from the types that admins keep, with at least one photo. */
+export async function registerPpe(form: FormData): Promise<ActionResult> {
+  const worker = await getWorker();
+  if (!worker) return { ok: false, error: SIGNED_OUT };
+  const parsed = workerPpeSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const { ppe_item_id, ppe_sub_item_id } = parsed.data;
+  const photos = await readPhotos(form);
+  if (!photos) return { ok: false, error: "A photo could not be read. Remove it and try again." };
+  if (photos.length === 0) return { ok: false, error: "Add at least one photo." };
+
+  try {
+    const db = createServiceClient();
+    const [item, subItems, held] = await Promise.all([
+      db.from("ppe_items").select("id").eq("id", ppe_item_id).eq("is_active", true).maybeSingle(),
+      db.from("ppe_sub_items").select("id").eq("ppe_item_id", ppe_item_id).eq("is_active", true),
+      db.from("ppe_issues").select("ppe_sub_item_id").eq("worker_id", worker.id).eq("ppe_item_id", ppe_item_id).eq("status", "In use"),
+    ]);
+    const failed = item.error ?? subItems.error ?? held.error;
+    if (failed) throw new Error(failed.message);
+    const subIds = (subItems.data ?? []).map((s) => s.id);
+    if (!item.data || (ppe_sub_item_id !== null && !subIds.includes(ppe_sub_item_id))) {
+      return { ok: false, error: "This PPE is not in the list any more. Refresh the page." };
+    }
+    if (ppe_sub_item_id === null && subIds.length > 0) return { ok: false, error: "Choose the type or size." };
+    if (held.data?.some((h) => h.ppe_sub_item_id === ppe_sub_item_id)) {
+      return { ok: false, error: "This PPE is already in your list." };
+    }
+
+    const paths = await uploadPhotos(photos, () => `${worker.id}/${randomUUID()}.jpg`, PPE_BUCKET);
+    const { error } = await db
+      .from("ppe_issues")
+      .insert({ ...parsed.data, worker_id: worker.id, photos: paths, added_by_worker: true });
+    if (error) {
+      await removePhotos(paths, PPE_BUCKET);
+      throw new Error(error.message);
+    }
+    revalidatePath("/worker/ppe");
+    return { ok: true };
+  } catch (e) {
+    console.error("registerPpe failed", e);
+    return { ok: false, error: TRY_AGAIN };
+  }
+}
+
+/** Proof photos for the worker's own item. Once sent, only an admin can change them. */
+export async function submitPpePhotos(form: FormData): Promise<ActionResult> {
+  const worker = await getWorker();
+  if (!worker) return { ok: false, error: SIGNED_OUT };
+  const issueId = z.uuid().safeParse(form.get("issue_id"));
+  if (!issueId.success) return { ok: false, error: TRY_AGAIN };
+  const photos = await readPhotos(form);
+  if (!photos) return { ok: false, error: "A photo could not be read. Remove it and try again." };
+  if (photos.length === 0) return { ok: false, error: "Add at least one photo." };
+
+  try {
+    const paths = await uploadPhotos(photos, () => `${worker.id}/${randomUUID()}.jpg`, PPE_BUCKET);
+    const { data, error } = await createServiceClient()
+      .from("ppe_issues")
+      .update({ photos: paths })
+      .eq("id", issueId.data)
+      .eq("worker_id", worker.id)
+      .is("returned_at", null)
+      .filter("photos", "eq", "{}")
+      .select("id");
+    if (error || data.length === 0) {
+      await removePhotos(paths, PPE_BUCKET);
+      if (error) throw new Error(error.message);
+      return { ok: false, error: "This item already has photos. Ask your supervisor to change them." };
+    }
+    revalidatePath("/worker/ppe");
+    return { ok: true };
+  } catch (e) {
+    console.error("submitPpePhotos failed", e);
     return { ok: false, error: TRY_AGAIN };
   }
 }

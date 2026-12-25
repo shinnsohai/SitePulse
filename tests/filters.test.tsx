@@ -25,16 +25,21 @@ afterEach(cleanup);
 
 const PKG = "00000000-0000-4000-8000-000000000001";
 
-it("keeps the first filter when a second is chosen before the page answers", () => {
+it("keeps every ticked filter when another is ticked before the page answers", async () => {
   render(<Filters mode="range" packages={[{ id: PKG, name: "Lifting" }]} subPackages={[]} trades={["Rigger"]} />);
-  fireEvent.change(screen.getByLabelText("Shift"), { target: { value: "Night" } });
-  fireEvent.change(screen.getByLabelText("Package"), { target: { value: PKG } });
+  const tick = async (filter: string, option: string) => {
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${filter}`) }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: option }));
+  };
+  await tick("Shift", "Night");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Day" }));
+  await tick("Package", "Lifting");
 
-  fireEvent.change(screen.getByLabelText("Trade"), { target: { value: "Rigger" } });
+  await tick("Trade", "Rigger");
 
   const last = new URL(visited.at(-1)!, "http://x").searchParams;
-  expect(last.get("shift")).toBe("Night");
+  expect(last.getAll("shift")).toEqual(["Night", "Day"]);
   expect(last.get("package")).toBe(PKG);
   expect(last.get("trade")).toBe("Rigger");
-  expect(screen.getByLabelText<HTMLSelectElement>("Shift").value).toBe("Night");
+  expect(screen.getByRole("button", { name: /^Shift/ }).textContent).toContain("2 chosen");
 });

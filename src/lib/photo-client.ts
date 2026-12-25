@@ -1,32 +1,26 @@
+import { MAX_PHOTO_MB } from "@/lib/photo-limits";
+
 const MAX_SIDE = 1280;
+/** Six of these fit in one request (see next.config.ts). */
+const MAX_BYTES = 650_000;
 
-/** Phone photos are several megabytes; the server takes a JPEG under 900 KB. */
-async function shrinkPhoto(file: File): Promise<Blob> {
-  const image = await createImageBitmap(file, { imageOrientation: "from-image" });
-  const scale = Math.min(1, MAX_SIDE / Math.max(image.width, image.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(image.width * scale);
-  canvas.height = Math.round(image.height * scale);
-  canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
-  image.close();
-  for (const quality of [0.8, 0.5]) {
-    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", quality));
-    if (blob && blob.size < 900_000) return blob;
-  }
-  throw new Error("The photo is too large");
-}
-
-/** Shrinks the form's "photo", if one was chosen. Returns false if it is not a readable picture. */
-export async function preparePhoto(form: FormData): Promise<boolean> {
-  const photo = form.get("photo");
-  if (!(photo instanceof File) || photo.size === 0) {
-    form.delete("photo");
-    return true;
-  }
+/** Turns a chosen picture into a small JPEG, or says what is wrong with it. */
+export async function shrinkPhoto(file: File): Promise<{ blob: Blob } | { error: string }> {
+  if (file.size > MAX_PHOTO_MB * 1024 * 1024) return { error: `${file.name} is larger than ${MAX_PHOTO_MB} MB.` };
   try {
-    form.set("photo", await shrinkPhoto(photo), "photo.jpg");
-    return true;
+    const image = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const scale = Math.min(1, MAX_SIDE / Math.max(image.width, image.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(image.width * scale);
+    canvas.height = Math.round(image.height * scale);
+    canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
+    image.close();
+    for (const quality of [0.8, 0.6, 0.35]) {
+      const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", quality));
+      if (blob && blob.size < MAX_BYTES) return { blob };
+    }
   } catch {
-    return false;
+    // Not a picture this browser can read.
   }
+  return { error: `${file.name} could not be read. Choose another photo.` };
 }

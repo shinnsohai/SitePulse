@@ -16,7 +16,7 @@ import { startTransition, useRef, useState } from "react";
 import { type ClockResult, type Receipt, submitClock } from "@/app/worker/actions";
 import { FaceCamera } from "@/components/worker/face-camera";
 import type { FlagReason } from "@/lib/clock-decision";
-import type { Package, Shift, SubPackage } from "@/lib/database.types";
+import type { LocationAlert, Package, Shift, SubPackage } from "@/lib/database.types";
 import { formatDateTime } from "@/lib/dates";
 import type { Capture } from "@/lib/face-client";
 import { formatDistance, type LatLng, mapsUrl } from "@/lib/geo";
@@ -34,6 +34,8 @@ type Props = {
   packages: Pick<Package, "id" | "name">[];
   subPackages: Pick<SubPackage, "id" | "name" | "package_id">[];
   openRecord: OpenRecord | null;
+  /** The worker's own latest clockings outside the site, newest first. */
+  alerts: Pick<LocationAlert, "log_id" | "side" | "at" | "distance_m" | "package_name">[];
 };
 
 const WARNING: Record<FlagReason, string> = {
@@ -51,7 +53,7 @@ type Step =
   | { name: "warning"; result: Extract<ClockResult, { state: "warning" }>; capture: Capture; position: LatLng }
   | { name: "done"; receipt: Receipt };
 
-export function ClockPanel({ packages, subPackages, openRecord }: Props) {
+export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props) {
   const router = useRouter();
   const [step, setStep] = useState<Step>({ name: "form" });
   const [shift, setShift] = useState<Shift | null>(null);
@@ -287,6 +289,25 @@ export function ClockPanel({ packages, subPackages, openRecord }: Props) {
       {!ready && (
         <p className="text-center text-base text-muted-foreground">Choose shift, package and area first.</p>
       )}
+      {alerts.length > 0 && (
+        <section aria-labelledby="outside-title" className="space-y-2 rounded-xl border border-caution bg-card p-5">
+          <h2 id="outside-title" className="flex items-center gap-2 text-lg font-semibold">
+            <MapPin aria-hidden className="size-5 shrink-0" /> Clocked outside the site
+          </h2>
+          <p className="text-base text-muted-foreground">Your supervisor can see these too.</p>
+          <ul className="divide-y">
+            {alerts.map((a) => (
+              <li key={a.log_id + a.side} className="py-2 text-base">
+                <p className="font-semibold">Clock {a.side}, {formatDateTime(a.at)}</p>
+                <p>
+                  {a.package_name}
+                  {a.distance_m !== null && `, ${formatDistance(a.distance_m)} away`}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
@@ -315,6 +336,14 @@ function ReceiptCard({ receipt: r, onDone }: { receipt: Receipt; onDone: () => v
           {flagged ? <TriangleAlert aria-hidden className="size-10" /> : <CircleCheck aria-hidden className="size-10" />}
           Clocked {r.type}
         </div>
+        {!r.withinFence && (
+          <div role="alert" className="space-y-1 border-b-2 border-caution p-5 text-lg">
+            <p className="font-semibold">
+              You are outside the site{r.distance !== null && `, ${formatDistance(r.distance)} away`}.
+            </p>
+            <p>Your clock-{r.type} is saved. Your supervisor has been told about the location.</p>
+          </div>
+        )}
         <dl className="space-y-3 p-5 text-lg">
           <Row label="Time">{formatDateTime(r.at)}</Row>
           {r.totalHours !== null && <Row label="Total hours">{r.totalHours.toFixed(2)}</Row>}
@@ -339,7 +368,7 @@ function ReceiptCard({ receipt: r, onDone }: { receipt: Receipt; onDone: () => v
           </Row>
           <Row label="Face check">{r.faceMatched ? "Matched" : "Not matched"}</Row>
         </dl>
-        {flagged && (
+        {flagged && (r.withinFence || !r.faceMatched) && (
           <p className="border-t-2 border-caution p-5 text-lg font-semibold">Your supervisor will check this record.</p>
         )}
       </div>

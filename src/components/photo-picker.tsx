@@ -1,0 +1,154 @@
+"use client";
+
+import { Camera, ImageOff, Images, RefreshCw, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { shrinkPhoto } from "@/lib/photo-client";
+import { MAX_PHOTO_MB, MAX_PHOTOS } from "@/lib/photo-limits";
+import { cn } from "@/lib/utils";
+
+/** A new picture holds a blob; one that is already saved holds its path. */
+type Photo = { key: string; url: string | null; blob?: Blob; path?: string };
+
+/** Photos being put together before a form is submitted. Nothing is uploaded until then. */
+export function usePhotoDraft() {
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const urls = useRef<string[]>([]);
+  useEffect(() => {
+    const made = urls.current;
+    return () => made.splice(0).forEach((url) => URL.revokeObjectURL(url));
+  }, []);
+
+  /** Adds the files, or puts the first one in place of `replaceKey`. */
+  async function add(files: File[], replaceKey?: string) {
+    const room = replaceKey ? 1 : MAX_PHOTOS - photos.length;
+    const problems = files.length > room ? [`You can add up to ${MAX_PHOTOS} photos.`] : [];
+    setBusy(true);
+    const made: Photo[] = [];
+    // One at a time: large photos take a lot of memory on a phone.
+    for (const file of files.slice(0, room)) {
+      const result = await shrinkPhoto(file);
+      if ("error" in result) {
+        problems.push(result.error);
+        continue;
+      }
+      const url = URL.createObjectURL(result.blob);
+      urls.current.push(url);
+      made.push({ key: url, url, blob: result.blob });
+    }
+    setPhotos((list) =>
+      replaceKey ? list.map((p) => (p.key === replaceKey ? (made[0] ?? p) : p)) : [...list, ...made],
+    );
+    setError(problems.join(" ") || null);
+    setBusy(false);
+  }
+
+  return {
+    photos,
+    busy,
+    error,
+    add,
+    remove: (key: string) => setPhotos((list) => list.filter((p) => p.key !== key)),
+    /** Starts from photos that are already saved. */
+    load: (links: { path: string; url: string | null }[]) =>
+      setPhotos(links.map(({ path, url }) => ({ key: path, path, url }))),
+    /** Adds new photos as "photos" and saved ones to keep as "keep". */
+    appendTo(form: FormData) {
+      for (const p of photos) {
+        if (p.blob) form.append("photos", p.blob, "photo.jpg");
+        else if (p.path) form.append("keep", p.path);
+      }
+    },
+  };
+}
+
+type Props = {
+  label: string;
+  draft: ReturnType<typeof usePhotoDraft>;
+  hint?: string;
+  /** Bigger text and buttons for workers, and a button that opens the phone's camera. */
+  large?: boolean;
+};
+
+export function PhotoPicker({ label, draft, hint, large }: Props) {
+  const control = cn(
+    "flex cursor-pointer items-center justify-center gap-2 rounded-full border border-input font-semibold focus-within:ring-3 focus-within:ring-ring",
+    draft.busy && "pointer-events-none opacity-50",
+  );
+  const small = cn(control, "flex-1", large ? "min-h-12 text-base" : "min-h-9 text-sm");
+  return (
+    <fieldset className="space-y-3">
+      <legend className={cn("mb-2", large ? "text-lg font-semibold" : "text-sm font-medium")}>
+        {label} ({draft.photos.length} of {MAX_PHOTOS})
+      </legend>
+      {draft.photos.length > 0 && (
+        <ul className="grid grid-cols-2 gap-3">
+          {draft.photos.map((p, i) => (
+            <li key={p.key} className="space-y-2">
+              <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-muted">
+                {p.url ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- a local preview or a private link
+                  <img src={p.url} alt={`Photo ${i + 1}`} className="size-full object-contain" />
+                ) : (
+                  <ImageOff aria-hidden className="size-8 text-muted-foreground/60" />
+                )}
+              </div>
+              <div className="flex gap-2">
+                <label className={small}>
+                  <RefreshCw aria-hidden className="size-4" />
+                  <span className="sr-only">Change photo {i + 1}</span>
+                  <FileInput onFiles={(files) => draft.add(files, p.key)} />
+                </label>
+                <button
+                  type="button"
+                  aria-label={`Remove photo ${i + 1}`}
+                  className={cn(small, "text-destructive outline-none focus-visible:ring-3 focus-visible:ring-ring")}
+                  onClick={() => draft.remove(p.key)}
+                >
+                  <Trash2 aria-hidden className="size-4" />
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {draft.photos.length < MAX_PHOTOS && (
+        <div className="space-y-3">
+          {/* Some phones offer only the gallery unless the camera is asked for. */}
+          {large && (
+            <label className={cn(control, "min-h-14 text-lg")}>
+              <Camera aria-hidden className="size-5" /> Take photo
+              <FileInput camera onFiles={(files) => draft.add(files)} />
+            </label>
+          )}
+          <label className={cn(control, large ? "min-h-14 text-lg" : "min-h-10 text-sm")}>
+            <Images aria-hidden className="size-5" /> {draft.busy ? "Reading photos…" : large ? "Choose photos" : "Add photos"}
+            <FileInput multiple onFiles={(files) => draft.add(files)} />
+          </label>
+        </div>
+      )}
+      <p className={cn("text-muted-foreground", large ? "text-base" : "text-xs")}>
+        {hint} Up to {MAX_PHOTO_MB} MB each.
+      </p>
+      {draft.error && <p role="alert" className="font-semibold text-destructive">{draft.error}</p>}
+    </fieldset>
+  );
+}
+
+function FileInput({ multiple, camera, onFiles }: { multiple?: boolean; camera?: boolean; onFiles: (files: File[]) => void }) {
+  return (
+    <input
+      type="file"
+      accept="image/*"
+      multiple={multiple}
+      capture={camera ? "environment" : undefined}
+      className="sr-only"
+      onChange={(e) => {
+        const files = [...(e.target.files ?? [])];
+        e.target.value = ""; // so that the same photo can be chosen again
+        if (files.length > 0) onFiles(files);
+      }}
+    />
+  );
+}

@@ -112,6 +112,19 @@ it("fills in the compared face on older records only when it is certain", async 
     { worker_code: "W001", item_name: "Gloves", issued_on: null, status: "In use" },
     { worker_code: "W001", item_name: "Helmet", issued_on: null, status: "In use" },
   ]);
+
+  // Designation fills an empty trade, permits become a list, and photos are kept.
+  await old.exec(`update workers set permit_list = 'Hot Work, lifting; hot work' where worker_code = 'W001';
+    update workers set designation = 'rigger', permit_list = 'Lifting' where worker_code = 'W003';
+    update workers set designation = 'Crane Operator' where worker_code = 'W002';
+    update ppe_issues set photo_url = 'proof.jpg' where ppe_item_id = (select id from ppe_items where name = 'Gloves')`);
+  await old.exec(await read("../supabase/migrations/007_multiple_permits_photos_packages.sql"));
+  expect((await old.query("select trade, permits from workers order by worker_code")).rows).toEqual([
+    { trade: "Rigger", permits: ["Hot Work", "Lifting"] },
+    { trade: "Rigger", permits: [] },
+    { trade: "Rigger", permits: ["Lifting"] },
+  ]);
+  expect((await old.query("select photos from ppe_report order by item_name")).rows).toEqual([{ photos: ["proof.jpg"] }, { photos: [] }]);
 }, 30_000);
 
 describe("trades", () => {
@@ -148,6 +161,19 @@ describe("worker details", () => {
   it("refuses items that are not in the list, and deleting one in use", async () => {
     await expect(admin(`update workers set sites = '{Moon}' where id = '${ids.worker}'`)).rejects.toThrow(/not in the list/);
     await expect(admin("delete from sites where name = 'East Wing'")).rejects.toThrow(/in use/);
+    await expect(admin(`update workers set permits = '{Flying}' where id = '${ids.worker}'`)).rejects.toThrow(/not in the list/);
+  });
+  it("assigns permits and packages, and follows a changed package code", async () => {
+    await admin("insert into permits (name) values ('Diving')");
+    await admin("insert into packages (code, name) values ('TMP', 'Temporary')");
+    await admin(`update workers set permits = '{Diving}', packages = '{TMP,CSA}' where id = '${ids.worker}'`);
+    await admin("update packages set code = 'TMP2' where code = 'TMP'");
+    expect(await admin(`select permits, packages from workers where id = '${ids.worker}'`)).toEqual([
+      { permits: ["Diving"], packages: ["TMP2", "CSA"] },
+    ]);
+    await expect(admin("delete from packages where code = 'TMP2'")).rejects.toThrow(/in use/);
+    await expect(admin("delete from permits where name = 'Diving'")).rejects.toThrow(/in use/);
+    await expect(as("anon", "", "select * from permits")).rejects.toThrow(/permission denied/);
   });
   it("keeps each FIN to one worker, and the details to admins", async () => {
     await admin("update workers set fin = 'G0000001X', passport_no = 'P1', date_of_birth = '1990-03-15' where worker_code = 'W001'");
@@ -178,6 +204,14 @@ describe("PPE records", () => {
     await expect(
       admin("insert into ppe_sub_items (ppe_item_id, name) select id, 'wide fit' from ppe_items where name = 'Boots'"),
     ).rejects.toThrow(/duplicate/);
+  });
+  it("marks what a worker added, and an admin's own issues not", async () => {
+    await db.query(`insert into ppe_issues (worker_id, ppe_item_id, photos, added_by_worker)
+      select $1, id, '{a.jpg}', true from ppe_items where name = 'Mask'`, [ids.worker]);
+    expect(await admin("select item_name, added_by_worker from ppe_report where item_name in ('Boots', 'Mask') order by 1")).toEqual([
+      { item_name: "Boots", added_by_worker: false },
+      { item_name: "Mask", added_by_worker: true },
+    ]);
   });
   it("shows records, types and photos to admins only", async () => {
     await db.exec("insert into storage.objects (bucket_id, name) values ('ppe-photos', 'a.jpg')");
@@ -238,10 +272,31 @@ describe("attendance records", () => {
     ).rejects.toThrow(/permission denied/);
     expect(await as("authenticated", OUTSIDER, "select * from attendance_report")).toHaveLength(0);
   });
+  it("lists each clocking outside the site once, until an admin marks it seen", async () => {
+    await db.exec("update attendance_logs set clock_out_at = now() where clock_out_at is null");
+    const admin = <T,>(sql: string) => as<T>("authenticated", ADMIN, sql);
+    const alerts = () => admin("select side, distance_m, package_name from location_alerts where seen_at is null order by side");
+    const { rows } = await clockIn("now() - interval '1 hour'");
+    expect(await alerts()).toEqual([]);
+    await db.query("update attendance_logs set clock_in_within_fence = false, clock_in_distance_m = 900 where id = $1", [rows[0].id]);
+    expect(await alerts()).toMatchObject([{ side: "in", distance_m: 900 }]);
+    await admin(`update attendance_logs set clock_in_location_seen_at = now() where id = '${rows[0].id}'`);
+    expect(await alerts()).toEqual([]);
+
+    await db.query(`update attendance_logs set clock_out_at = now(), clock_out_lat = 1.4, clock_out_lng = 103.8,
+      clock_out_within_fence = false, clock_out_distance_m = 1200 where id = $1`, [rows[0].id]);
+    expect(await alerts()).toMatchObject([{ side: "out", distance_m: 1200 }]);
+    expect(await admin("select * from location_alerts")).toHaveLength(2); // seen ones stay on record
+    expect(await as("authenticated", OUTSIDER, "select * from location_alerts")).toHaveLength(0);
+    await expect(as("anon", "", "select * from location_alerts")).rejects.toThrow(/permission denied/);
+    await as("authenticated", OUTSIDER, "update attendance_logs set clock_out_location_seen_at = now()");
+    expect(await alerts()).toHaveLength(1);
+    await expect(admin("update attendance_logs set clock_in_within_fence = true")).rejects.toThrow(/permission denied/);
+  });
   it("rejects a sub-package from another package and protects used packages", async () => {
     await db.exec("update attendance_logs set clock_out_at = now() where clock_out_at is null");
     await expect(clockIn("now()", ids.liftArea)).rejects.toThrow(/foreign key/);
-    await expect(as("authenticated", ADMIN, "delete from packages where code = 'CSA'")).rejects.toThrow(/foreign key/);
+    await expect(as("authenticated", ADMIN, "delete from packages where code = 'CSA'")).rejects.toThrow(/foreign key|in use/);
     await as("authenticated", ADMIN, "delete from packages where code = 'LIFT'");
   });
 });

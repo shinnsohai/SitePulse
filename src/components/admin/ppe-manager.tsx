@@ -1,13 +1,15 @@
 "use client";
 
-import { ImageOff, Plus, TriangleAlert } from "lucide-react";
+import { Plus, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 import { deletePpeIssue, getPpePhotos, savePpeIssue, setPpeStatus } from "@/app/admin/actions";
 import { BAD, GOOD } from "@/components/admin/badge-tones";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
+import { INLINE, MultiSelect } from "@/components/admin/multi-select";
 import { NativeSelect } from "@/components/admin/native-select";
 import { useAction } from "@/components/admin/use-action";
+import { PhotoPicker, usePhotoDraft } from "@/components/photo-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -16,7 +18,6 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ListItem, PpeReportRow, PpeStatus, PpeSubItem } from "@/lib/database.types";
 import { formatDate, formatDateTime } from "@/lib/dates";
-import { preparePhoto } from "@/lib/photo-client";
 import { cn } from "@/lib/utils";
 
 type Types = { items: ListItem[]; subItems: PpeSubItem[] };
@@ -36,9 +37,9 @@ const STATUS_STYLE: Record<PpeStatus, string> = {
 const FILTERS: Record<string, { label: string; test: (r: PpeReportRow) => boolean }> = {
   current: { label: "Held now", test: (r) => r.status !== "Returned" },
   damaged: { label: "Damage reported", test: (r) => r.status === "Damaged" },
-  "no-photo": { label: "No proof photo", test: (r) => r.status !== "Returned" && !r.photo_url },
+  "no-photo": { label: "No proof photo", test: (r) => r.status !== "Returned" && r.photos.length === 0 },
+  "by-worker": { label: "Added by worker", test: (r) => r.status !== "Returned" && r.added_by_worker },
   returned: { label: "Returned", test: (r) => r.status === "Returned" },
-  all: { label: "All records", test: () => true },
 };
 const itemLabel = (r: PpeReportRow) => (r.sub_item_name ? `${r.item_name}, ${r.sub_item_name}` : r.item_name);
 
@@ -53,14 +54,16 @@ export function PpeManager(p: {
   const { pending, run } = useAction();
   const [open, setOpen] = useState<DialogState>(null);
   const [search, setSearch] = useState(p.initialSearch);
-  const [filter, setFilter] = useState(Object.hasOwn(FILTERS, p.initialFilter) ? p.initialFilter : "current");
+  const [filter, setFilter] = useState(
+    p.initialFilter === "all" ? [] : [Object.hasOwn(FILTERS, p.initialFilter) ? p.initialFilter : "current"],
+  );
   const [limit, setLimit] = useState(SHOW_STEP);
   const close = () => setOpen(null);
 
   const term = search.trim().toLowerCase();
   const found = p.records.filter(
     (r) =>
-      FILTERS[filter].test(r) &&
+      (filter.length === 0 || filter.some((key) => FILTERS[key].test(r))) &&
       [r.worker_code, r.worker_name, r.item_name, r.sub_item_name].some((v) => v?.toLowerCase().includes(term)),
   );
 
@@ -87,11 +90,11 @@ export function PpeManager(p: {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <NativeSelect aria-label="Show" className="w-48" value={filter} onChange={(e) => setFilter(e.target.value)}>
-          {Object.entries(FILTERS).map(([key, f]) => (
-            <option key={key} value={key}>{f.label}</option>
-          ))}
-        </NativeSelect>
+        <MultiSelect
+          label="Show" all="All records" className={INLINE}
+          options={Object.entries(FILTERS).map(([value, f]) => ({ value, label: f.label }))}
+          value={filter} onChange={setFilter}
+        />
       </div>
 
       <div className="rounded-xl border bg-card">
@@ -101,7 +104,7 @@ export function PpeManager(p: {
               <TableHead>Worker</TableHead>
               <TableHead>PPE</TableHead>
               <TableHead>Issued</TableHead>
-              <TableHead>Proof photo</TableHead>
+              <TableHead>Proof photos</TableHead>
               <TableHead>Status</TableHead>
               <TableHead><span className="sr-only">Actions</span></TableHead>
             </TableRow>
@@ -126,9 +129,10 @@ export function PpeManager(p: {
                 <TableCell>
                   <p>{r.item_name}</p>
                   {r.sub_item_name && <p className="text-muted-foreground">{r.sub_item_name}</p>}
+                  {r.added_by_worker && <Badge variant="outline" className="mt-1">Added by worker</Badge>}
                 </TableCell>
                 <TableCell>{r.issued_on ? formatDate(r.issued_on) : "Not recorded"}</TableCell>
-                <TableCell>{r.photo_url ? "Yes" : <span className="text-muted-foreground">None</span>}</TableCell>
+                <TableCell>{r.photos.length > 0 ? r.photos.length : <span className="text-muted-foreground">None</span>}</TableCell>
                 <TableCell>
                   <Badge variant="outline" className={STATUS_STYLE[r.status]}>
                     {r.status === "Damaged" && <TriangleAlert aria-hidden />}
@@ -181,7 +185,6 @@ export function PpeManager(p: {
           onSubmit={(form) =>
             run(
               async () => {
-                if (!(await preparePhoto(form))) return { ok: false, error: "The photo could not be read. Choose another one." };
                 if (open.name === "issue") return savePpeIssue(null, form);
                 return open.name === "edit" ? savePpeIssue(open.from.id, form) : savePpeIssue(null, form, open.from.id);
               },
@@ -219,6 +222,24 @@ function IssueDialog(p: {
 }) {
   const id = useId();
   const { from, mode } = p;
+  const draft = usePhotoDraft();
+  const saved = mode === "edit" ? from : null;
+  const [ready, setReady] = useState(!saved?.photos.length);
+  const { load } = draft;
+  const loadSaved = useEffectEvent((links: Record<string, string>) => {
+    load((saved?.photos ?? []).map((path) => ({ path, url: links[path] ?? null })));
+    setReady(true);
+  });
+  useEffect(() => {
+    if (!saved?.photos.length) return;
+    let current = true;
+    getPpePhotos(saved.id)
+      .catch(() => ({}))
+      .then((links) => current && loadSaved(links));
+    return () => {
+      current = false;
+    };
+  }, [saved]);
   const [itemId, setItemId] = useState(from?.ppe_item_id ?? "");
   const items = p.types.items.filter((i) => i.is_active || i.id === from?.ppe_item_id);
   const subItems = p.types.subItems.filter(
@@ -230,8 +251,12 @@ function IssueDialog(p: {
       description={mode === "replace" ? "The old item will be marked returned." : undefined}
       submitLabel={mode === "edit" ? "Save changes" : "Issue"}
       pending={p.pending}
+      disabled={draft.busy || !ready}
       onClose={p.onClose}
-      onSubmit={(_, form) => p.onSubmit(form)}
+      onSubmit={(_, form) => {
+        draft.appendTo(form);
+        p.onSubmit(form);
+      }}
     >
       <Field
         label="Worker"
@@ -279,17 +304,11 @@ function IssueDialog(p: {
         max={p.today}
         defaultValue={mode === "edit" ? (from?.issued_on ?? "") : p.today}
       />
-      <Field
-        label="Proof photo"
-        name="photo"
-        type="file"
-        accept="image/*"
-        hint={
-          mode === "edit" && from?.photo_url
-            ? "Leave empty to keep the current photo. The worker can see it."
-            : "The worker with the PPE, or their signed form. The worker can see it."
-        }
-      />
+      {ready ? (
+        <PhotoPicker label="Proof photos" hint="The worker with the PPE, or their signed form. The worker can see them." draft={draft} />
+      ) : (
+        <p className="text-muted-foreground">Loading photos…</p>
+      )}
     </FormDialog>
   );
 }
@@ -302,11 +321,11 @@ function RecordDialog(p: {
   onStatus: (status: "In use" | "Returned", message: string) => void;
 }) {
   const r = p.record;
-  const [photos, setPhotos] = useState<{ proof: string | null; damage: string | null } | null>(null);
+  const [photos, setPhotos] = useState<Record<string, string> | null>(null);
   useEffect(() => {
     let current = true;
     getPpePhotos(r.id)
-      .catch(() => ({ proof: null, damage: null }))
+      .catch(() => ({}))
       .then((links) => current && setPhotos(links));
     return () => {
       current = false;
@@ -320,15 +339,12 @@ function RecordDialog(p: {
           <DialogTitle className="text-xl font-semibold">{itemLabel(r)}</DialogTitle>
           <DialogDescription>
             {r.worker_name} ({r.worker_code}). {r.issued_on ? `Issued ${formatDate(r.issued_on)}.` : "Issue date not recorded."}
+            {r.added_by_worker && " Added by the worker."}
             {r.returned_at && ` Returned ${formatDateTime(r.returned_at)}.`}
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <PpePhoto caption="Proof photo" has={!!r.photo_url} src={photos && photos.proof} loading={!photos} />
-          {r.damage_reported_at && (
-            <PpePhoto caption="Damage photo" has={!!r.damage_photo_url} src={photos && photos.damage} loading={!photos} />
-          )}
-        </div>
+        <PpePhotos caption="Proof photos" paths={r.photos} links={photos} />
+        {r.damage_reported_at && <PpePhotos caption="Damage photos" paths={r.damage_photos} links={photos} />}
         {r.damage_reported_at && (
           <div className={cn("rounded-lg border p-3", r.status === "Damaged" && "border-destructive")}>
             <p className="flex items-center gap-2 font-semibold">
@@ -361,23 +377,28 @@ function RecordDialog(p: {
   );
 }
 
-function PpePhoto(p: { caption: string; has: boolean; src: string | null; loading: boolean }) {
+function PpePhotos({ caption, paths, links }: { caption: string; paths: string[]; links: Record<string, string> | null }) {
   return (
-    <figure className="space-y-1">
-      <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-muted">
-        {p.src ? (
-          // eslint-disable-next-line @next/next/no-img-element -- a private link that expires, so it cannot be optimised
-          <img src={p.src} alt={p.caption} className="size-full object-contain" />
-        ) : p.has && p.loading ? (
-          <span className="text-muted-foreground">Loading…</span>
-        ) : (
-          <ImageOff aria-hidden className="size-8 text-muted-foreground/60" />
-        )}
-      </div>
-      <figcaption className="text-xs text-muted-foreground">
-        {p.caption}
-        {!p.has ? ": none" : !p.loading && !p.src ? ": could not be loaded" : ""}
-      </figcaption>
-    </figure>
+    <section className="space-y-2">
+      <h3 className="font-semibold">
+        {caption}: {paths.length || "none"}
+      </h3>
+      {paths.length > 0 && (
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {paths.map((path, i) => (
+            <li key={path} className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-muted">
+              {links?.[path] ? (
+                <a href={links[path]} target="_blank" rel="noreferrer" className="size-full">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- a private link that expires, so it cannot be optimised */}
+                  <img src={links[path]} alt={`${caption} ${i + 1}`} className="size-full object-contain" />
+                </a>
+              ) : (
+                <span className="p-2 text-center text-muted-foreground">{links ? "Could not be loaded" : "Loading…"}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

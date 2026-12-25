@@ -13,7 +13,8 @@ const LINKS = [
   { href: "/admin/packages", label: "Packages", icon: Package },
 ];
 
-export function AdminNav() {
+/** `alerts` is the number of location alerts waiting on the overview. */
+export function AdminNav({ alerts }: { alerts: number }) {
   const pathname = usePathname();
   const links = LINKS.map((link) => ({
     ...link,
@@ -32,6 +33,12 @@ export function AdminNav() {
           )}
         >
           <Icon aria-hidden className="size-4" /> {label}
+          {href === "/admin" && alerts > 0 && (
+            <span className="min-w-5 rounded-full bg-destructive px-1.5 text-center text-xs leading-5 font-semibold text-white tabular-nums">
+              {alerts > 99 ? "99+" : alerts}
+              <span className="sr-only"> location alerts</span>
+            </span>
+          )}
         </Link>
       ))}
     </nav>

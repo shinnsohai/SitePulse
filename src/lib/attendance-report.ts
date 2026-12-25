@@ -21,11 +21,12 @@ export type SortKey = keyof typeof SORT_COLUMNS;
 export type ReportFilters = {
   from: string;
   to: string;
-  shift?: Shift;
-  packageId?: string;
-  subPackageId?: string;
-  status?: AttendanceStatus;
-  trade?: string;
+  /** An empty list means no limit. */
+  shifts: Shift[];
+  packageIds: string[];
+  subPackageIds: string[];
+  statuses: AttendanceStatus[];
+  trades: string[];
   search?: string;
   sort: SortKey;
   ascending: boolean;
@@ -35,16 +36,27 @@ export type SearchParams = Record<string, string | string[] | undefined>;
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
+/** Keeps every value of a repeated key, unlike Object.fromEntries. */
+export const toParams = (query: URLSearchParams): SearchParams =>
+  Object.fromEntries([...new Set(query.keys())].map((key) => {
+    const values = query.getAll(key);
+    return [key, values.length > 1 ? values : values[0]];
+  }));
+
+export function toQuery(params: SearchParams, keys = Object.keys(params)): URLSearchParams {
+  const query = new URLSearchParams();
+  for (const key of keys) for (const value of [params[key] ?? []].flat()) if (value) query.append(key, value);
+  return query;
+}
+
 /** Turns untrusted URL parameters into filters, dropping anything invalid. */
 export function parseFilters(params: SearchParams, today = sgDate(new Date())): ReportFilters {
   const get = (key: string) => {
     const value = params[key];
     return typeof value === "string" ? value : undefined;
   };
-  const uuid = (key: string) => {
-    const value = get(key);
-    return value && UUID.test(value) ? value : undefined;
-  };
+  const all = (key: string) => [...new Set([params[key] ?? []].flat())].slice(0, 200);
+  const uuids = (key: string) => all(key).filter((value) => UUID.test(value));
   const date = (value: string | undefined) => (value && isDate(value) ? value : undefined);
 
   const from = date(get("from")) ?? date(get("date")) ?? today;
@@ -53,11 +65,11 @@ export function parseFilters(params: SearchParams, today = sgDate(new Date())): 
   return {
     from: from <= to ? from : to,
     to: from <= to ? to : from,
-    shift: SHIFTS.find((s) => s === get("shift")),
-    packageId: uuid("package"),
-    subPackageId: uuid("sub"),
-    status: STATUSES.find((s) => s === get("status")),
-    trade: get("trade")?.slice(0, 80) || undefined,
+    shifts: SHIFTS.filter((s) => all("shift").includes(s)),
+    packageIds: uuids("package"),
+    subPackageIds: uuids("sub"),
+    statuses: STATUSES.filter((s) => all("status").includes(s)),
+    trades: all("trade").filter((t) => t && t.length <= 80),
     // These characters are syntax or wildcards in a PostgREST filter.
     search: get("q")?.replace(/[,()"\\%*_:]/g, " ").trim().slice(0, 60) || undefined,
     sort: sort && Object.hasOwn(SORT_COLUMNS, sort) ? (sort as SortKey) : "in",
@@ -75,11 +87,11 @@ export function reportQuery(
     .select("*", options)
     .gte("attendance_date", f.from)
     .lte("attendance_date", f.to);
-  if (f.shift) query = query.eq("shift", f.shift);
-  if (f.packageId) query = query.eq("package_id", f.packageId);
-  if (f.subPackageId) query = query.eq("sub_package_id", f.subPackageId);
-  if (f.status) query = query.eq("status", f.status);
-  if (f.trade) query = query.eq("trade", f.trade);
+  if (f.shifts.length) query = query.in("shift", f.shifts);
+  if (f.packageIds.length) query = query.in("package_id", f.packageIds);
+  if (f.subPackageIds.length) query = query.in("sub_package_id", f.subPackageIds);
+  if (f.statuses.length) query = query.in("status", f.statuses);
+  if (f.trades.length) query = query.in("trade", f.trades);
   if (f.search) {
     query = query.or(["worker_name", "worker_code", "trade"].map((c) => `${c}.ilike.*${f.search}*`).join(","));
   }

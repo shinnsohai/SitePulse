@@ -7,10 +7,11 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { ActionResult } from "@/lib/action-result";
 import { getAdmin, requireAdmin } from "@/lib/admin-auth";
-import type { ListTable } from "@/lib/admin-data";
-import { readPhoto, removePhoto, uploadPhoto } from "@/lib/attendance";
-import { signPpePhotos } from "@/lib/ppe-photos";
-import { PPE_BUCKET } from "@/lib/supabase/service";
+import { type ListTable, loadPpeTypes } from "@/lib/admin-data";
+import { readPhotos, removePhoto, removePhotos, uploadPhotos } from "@/lib/attendance";
+import { MAX_PHOTOS } from "@/lib/photo-limits";
+import { signPhotos } from "@/lib/photos";
+import { FACE_BUCKET, PPE_BUCKET } from "@/lib/supabase/service";
 import { createSessionClient } from "@/lib/supabase/server";
 import {
   type ImportRow,
@@ -18,6 +19,7 @@ import {
   listNameSchema,
   packageSchema,
   ppeIssueSchema, pinSchema, subPackageSchema, workerSchema, type WorkerInput } from "@/lib/validation";
+import { EMPTY_WORKER } from "@/lib/worker-csv";
 
 type DbError = { code?: string; message: string };
 
@@ -28,7 +30,7 @@ function fail(error: DbError, messages: Record<string, string> = {}): { ok: fals
 }
 const invalid = (error: z.ZodError) => ({ ok: false as const, error: error.issues[0].message });
 const id = z.uuid();
-const NOT_LISTED = "A trade, site or PPE item is not in its list any more. Refresh the page.";
+const NOT_LISTED = "Something chosen here is not in its list any more. Refresh the page.";
 const FIN_TAKEN = "Another worker already has this FIN.";
 const UNKNOWN = { ok: false as const, error: "This item no longer exists. Refresh the page." };
 
@@ -134,51 +136,151 @@ export async function resetFace(workerId: string): Promise<ActionResult> {
   return { ok: true };
 }
 
-/** Takes up to 50 rows at a time; the browser sends larger files in batches. */
+/**
+ * Adds the workers whose ID is new, and changes only the given details of the
+ * others. PPE is added where the worker does not already hold it, never removed.
+ * Takes up to 50 rows at a time; the browser sends larger files in batches.
+ */
 export async function importWorkers(
   rows: ImportRow[],
-): Promise<ActionResult<{ added: number; skipped: string[] }>> {
+): Promise<ActionResult<{ added: number; updated: number; problems: string[] }>> {
   const { supabase } = await requireAdmin();
   const parsed = z.array(importRowSchema).min(1).max(50).safeParse(rows);
   if (!parsed.success) return invalid(parsed.error);
-  const items = await supabase.from("ppe_items").select("id, name");
-  if (items.error) return fail(items.error);
-  const itemIds = new Map(items.data.map((i) => [i.name, i.id]));
-  if (parsed.data.some((w) => w.ppe_issued.some((name) => !itemIds.has(name)))) return { ok: false, error: NOT_LISTED };
 
-  const records = await Promise.all(
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- PPE goes into its own table below
-    parsed.data.map(async ({ pin, ppe_issued, ...worker }) => ({ ...worker, pass_hash: await hash(pin, 10) })),
-  );
-  const { data, error } = await supabase
-    .from("workers")
-    .upsert(records, { onConflict: "worker_code", ignoreDuplicates: true })
-    .select("id, worker_code");
-  if (error) return fail(error, {
-      "23505": "A FIN in the file already belongs to a worker with a different Worker ID.",
-      "23503": NOT_LISTED,
-    });
-  const added = new Map(data.map((w) => [w.worker_code, w.id]));
-  const issues = parsed.data.flatMap((w) => {
-    const worker_id = added.get(w.worker_code);
-    return worker_id ? w.ppe_issued.map((name) => ({ worker_id, ppe_item_id: itemIds.get(name) ?? "" })) : [];
-  });
-  if (issues.length > 0) {
-    const saved = await supabase.from("ppe_issues").insert(issues);
-    if (saved.error) {
-      console.error("Import could not save PPE", saved.error);
-      return { ok: false, error: `${added.size} workers were added, but not their PPE. Issue it on the PPE page.` };
+  const [types, found] = await Promise.all([
+    loadPpeTypes(supabase),
+    supabase.from("workers").select("id, worker_code").in("worker_code", parsed.data.map((r) => r.worker_code)),
+  ]);
+  if (found.error) return fail(found.error);
+  const ids = new Map(found.data.map((w) => [w.worker_code, w.id]));
+
+  // Everything is checked before anything is saved.
+  const held: { code: string; ppe_item_id: string; ppe_sub_item_id: string | null; issued_on: string | null }[] = [];
+  for (const row of parsed.data) {
+    for (const { item, sub } of row.ppe ?? []) {
+      const type = types.items.find((i) => i.name === item);
+      const subItem = types.subItems.find((s) => s.ppe_item_id === type?.id && s.name === sub);
+      if (!type || (sub !== null && !subItem)) return { ok: false, error: NOT_LISTED };
+      held.push({
+        code: row.worker_code,
+        ppe_item_id: type.id,
+        ppe_sub_item_id: subItem?.id ?? null,
+        issued_on: row.ppe_issued_on ?? null,
+      });
     }
   }
-  revalidatePath("/admin/workers");
+  const complete = z
+    .array(workerSchema)
+    .safeParse(rows.filter((_, i) => !ids.has(parsed.data[i].worker_code)).map((row) => ({ ...EMPTY_WORKER, ...row })));
+  if (!complete.success) return invalid(complete.error);
+
+  if (complete.data.length > 0) {
+    const records = await Promise.all(
+      complete.data.map(async ({ pin, ...worker }) => ({ ...worker, pass_hash: await hash(pin, 10) })),
+    );
+    const { data, error } = await supabase.from("workers").insert(records).select("id, worker_code");
+    if (error) {
+      return fail(error, {
+        "23505": "A FIN or Worker ID in the file already belongs to another worker.",
+        "23503": NOT_LISTED,
+      });
+    }
+    for (const w of data) ids.set(w.worker_code, w.id);
+  }
+
+  const problems: string[] = [];
+  const existing = parsed.data.filter((row) => found.data.some((w) => w.worker_code === row.worker_code));
+  let updated = 0;
+  for (let i = 0; i < existing.length; i += 10) {
+    await Promise.all(
+      existing.slice(i, i + 10).map(async (row) => {
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars -- PPE goes into its own table below
+        const { worker_code, pin, ppe, ppe_issued_on, ...details } = row;
+        const values = {
+          ...details,
+          ...(pin && { pass_hash: await hash(pin, 10), failed_attempts: 0, locked_until: null }),
+        };
+        if (Object.keys(values).length > 0) {
+          const { error } = await supabase.from("workers").update(values).eq("worker_code", worker_code);
+          if (error) {
+            const reason = fail(error, { "23505": FIN_TAKEN, "23503": NOT_LISTED }).error;
+            return void problems.push(`${worker_code}: ${reason}`);
+          }
+        }
+        updated += 1;
+      }),
+    );
+  }
+
+  if (held.length > 0) {
+    const workerIds = [...new Set(held.map((h) => ids.get(h.code) ?? ""))].filter(Boolean);
+    const current = await supabase
+      .from("ppe_issues")
+      .select("worker_id, ppe_item_id, ppe_sub_item_id")
+      .in("worker_id", workerIds)
+      .is("returned_at", null);
+    const key = (p: { ppe_item_id: string; ppe_sub_item_id: string | null }, worker = "") =>
+      `${worker} ${p.ppe_item_id} ${p.ppe_sub_item_id}`;
+    const has = new Set(current.data?.map((p) => key(p, p.worker_id)));
+    const issues = held
+      .map(({ code, ...item }) => ({ ...item, worker_id: ids.get(code) ?? "" }))
+      .filter((item) => !has.has(key(item, item.worker_id)));
+    const saved = current.error ?? (issues.length > 0 ? (await supabase.from("ppe_issues").insert(issues)).error : null);
+    if (saved) {
+      console.error("Import could not save PPE", saved);
+      problems.push("The PPE of these workers was not saved. Import the file again to add it.");
+    }
+  }
+  revalidatePath("/admin", "layout");
+  return { ok: true, data: { added: complete.data.length, updated, problems } };
+}
+
+/** Everything the side panel shows about one worker. */
+export async function getWorkerProfile(workerId: string) {
+  const { supabase } = await requireAdmin();
+  const worker_id = id.parse(workerId);
+  const [worker, ppe, records, packages] = await Promise.all([
+    supabase
+      .from("workers")
+      .select(
+        "worker_code, full_name, trade, is_active, enrolled_at, face_reference_url, fin, permits, named_employer, wp_no, nationality, sites, date_of_birth, passport_no, packages",
+      )
+      .eq("id", worker_id)
+      .maybeSingle(),
+    supabase
+      .from("ppe_report")
+      .select("id, item_name, sub_item_name, issued_on, status, photos")
+      .eq("worker_id", worker_id)
+      .is("returned_at", null)
+      .order("item_name"),
+    supabase
+      .from("attendance_report")
+      .select("id, attendance_date, shift, package_name, clock_in_at, clock_out_at, status")
+      .eq("worker_id", worker_id)
+      .order("clock_in_at", { ascending: false })
+      .limit(5),
+    supabase.from("packages").select("code, name"),
+  ]);
+  const error = worker.error ?? ppe.error ?? records.error ?? packages.error;
+  if (error || !worker.data) {
+    if (error) console.error("getWorkerProfile failed", error);
+    return null;
+  }
+  const { face_reference_url, ...details } = worker.data;
+  const [faces, photos] = await Promise.all([
+    signPhotos(supabase, FACE_BUCKET, [face_reference_url]),
+    signPhotos(supabase, PPE_BUCKET, (ppe.data ?? []).map((p) => p.photos[0])),
+  ]);
   return {
-    ok: true,
-    data: {
-      added: added.size,
-      skipped: records.map((r) => r.worker_code).filter((code) => !added.has(code)),
-    },
+    ...details,
+    packages: details.packages.map((code) => packages.data?.find((p) => p.code === code)?.name ?? code),
+    face: faces[face_reference_url ?? ""] ?? null,
+    ppe: (ppe.data ?? []).map(({ photos: paths, ...p }) => ({ ...p, photo: photos[paths[0]] ?? null })),
+    records: records.data ?? [],
   };
 }
+export type WorkerProfile = NonNullable<Awaited<ReturnType<typeof getWorkerProfile>>>;
 
 // ----------------------------------------------------------------- packages
 
@@ -217,7 +319,7 @@ export async function saveSubPackage(
 
 // ------------------------------------------------- trades, sites and PPE lists
 
-const listTable = z.enum(["trades", "sites", "ppe_items"]);
+const listTable = z.enum(["trades", "sites", "permits", "ppe_items"]);
 
 export async function saveListItem(table: ListTable, itemId: string | null, name: string): Promise<ActionResult> {
   const { supabase } = await requireAdmin();
@@ -298,31 +400,31 @@ export async function savePpeIssue(
   const record = { ...issue, worker_id: worker.data.id };
 
   const old = issueId
-    ? await supabase.from("ppe_issues").select("photo_url").eq("id", issueId).maybeSingle()
+    ? await supabase.from("ppe_issues").select("photos").eq("id", issueId).maybeSingle()
     : null;
   if (old && (old.error || !old.data)) return UNKNOWN;
+  const before = old?.data?.photos ?? [];
+  const kept = before.filter((path) => form.getAll("keep").includes(path));
 
-  let photo_url: string | undefined;
-  if (form.has("photo")) {
-    const photo = await readPhoto(form.get("photo"));
-    if (!photo) return { ok: false, error: "The photo could not be read. Choose another one." };
-    photo_url = `${worker.data.id}/${randomUUID()}.jpg`;
-    try {
-      await uploadPhoto(photo_url, photo, PPE_BUCKET);
-    } catch (e) {
-      console.error("savePpeIssue upload failed", e);
-      return { ok: false, error: "The photo could not be saved. Try again." };
-    }
+  const added = await readPhotos(form);
+  if (!added) return { ok: false, error: "A photo could not be read. Choose another one." };
+  if (kept.length + added.length > MAX_PHOTOS) return { ok: false, error: `Add at most ${MAX_PHOTOS} photos.` };
+  let uploaded: string[];
+  try {
+    uploaded = await uploadPhotos(added, () => `${record.worker_id}/${randomUUID()}.jpg`, PPE_BUCKET);
+  } catch (e) {
+    console.error("savePpeIssue upload failed", e);
+    return { ok: false, error: "The photos could not be saved. Try again." };
   }
-  const values = { ...record, ...(photo_url && { photo_url }) };
+  const values = { ...record, photos: [...kept, ...uploaded] };
   const { error } = issueId
     ? await supabase.from("ppe_issues").update(values).eq("id", issueId)
     : await supabase.from("ppe_issues").insert(values);
   if (error) {
-    if (photo_url) await removePhoto(photo_url, PPE_BUCKET);
+    await removePhotos(uploaded, PPE_BUCKET);
     return fail(error, { "23503": "This PPE type is not in the list any more. Refresh the page." });
   }
-  if (photo_url && old?.data?.photo_url) await removePhoto(old.data.photo_url, PPE_BUCKET);
+  await removePhotos(before.filter((path) => !kept.includes(path)), PPE_BUCKET);
   revalidatePath("/admin", "layout");
   if (replacesId) {
     const returned = await setPpeStatus(replacesId, "Returned");
@@ -351,22 +453,43 @@ export async function setPpeStatus(issueId: string, status: "In use" | "Returned
 export async function deletePpeIssue(issueId: string): Promise<ActionResult> {
   const { supabase } = await requireAdmin();
   if (!id.safeParse(issueId).success) return UNKNOWN;
-  const { data } = await supabase.from("ppe_issues").select("photo_url, damage_photo_url").eq("id", issueId).maybeSingle();
+  const { data } = await supabase.from("ppe_issues").select("photos, damage_photos").eq("id", issueId).maybeSingle();
   const { error } = await supabase.from("ppe_issues").delete().eq("id", issueId);
   if (error) return fail(error);
-  for (const path of [data?.photo_url, data?.damage_photo_url]) if (path) await removePhoto(path, PPE_BUCKET);
+  if (data) await removePhotos([...data.photos, ...data.damage_photos], PPE_BUCKET);
   revalidatePath("/admin", "layout");
   return { ok: true };
 }
 
-/** Links that last a few minutes, made only when an admin opens the record. */
-export async function getPpePhotos(issueId: string): Promise<{ proof: string | null; damage: string | null }> {
+/** Links by path, made only when an admin opens the record. */
+export async function getPpePhotos(issueId: string): Promise<Record<string, string>> {
   const { supabase } = await requireAdmin();
-  const { data } = await supabase
-    .from("ppe_issues")
-    .select("photo_url, damage_photo_url")
-    .eq("id", id.parse(issueId))
-    .maybeSingle();
-  const links = await signPpePhotos(supabase, [data?.photo_url, data?.damage_photo_url]);
-  return { proof: links[data?.photo_url ?? ""] ?? null, damage: links[data?.damage_photo_url ?? ""] ?? null };
+  const { data } = await supabase.from("ppe_issues").select("photos, damage_photos").eq("id", id.parse(issueId)).maybeSingle();
+  return data ? signPhotos(supabase, PPE_BUCKET, [...data.photos, ...data.damage_photos]) : {};
+}
+
+// ------------------------------------------------------------------ location alerts
+
+/** One alert, or every alert up to the newest one the admin was shown. */
+export async function markLocationSeen(which: { logId: string; side: "in" | "out" } | { upTo: string }): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const seen = new Date().toISOString();
+  const logs = () => supabase.from("attendance_logs");
+  const markIn = () =>
+    logs().update({ clock_in_location_seen_at: seen }).eq("clock_in_within_fence", false).is("clock_in_location_seen_at", null);
+  const markOut = () =>
+    logs().update({ clock_out_location_seen_at: seen }).eq("clock_out_within_fence", false).is("clock_out_location_seen_at", null);
+
+  let results;
+  if ("upTo" in which) {
+    if (typeof which.upTo !== "string" || Number.isNaN(Date.parse(which.upTo))) return UNKNOWN;
+    results = await Promise.all([markIn().lte("clock_in_at", which.upTo), markOut().lte("clock_out_at", which.upTo)]);
+  } else {
+    if (!id.safeParse(which.logId).success) return UNKNOWN;
+    results = [await (which.side === "out" ? markOut() : markIn()).eq("id", which.logId)];
+  }
+  const error = results.find((r) => r.error)?.error;
+  if (error) return fail(error);
+  revalidatePath("/admin", "layout");
+  return { ok: true };
 }

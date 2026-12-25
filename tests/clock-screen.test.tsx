@@ -34,7 +34,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const startClockOut = () => {
-  render(<ClockPanel packages={[]} subPackages={[]} openRecord={openRecord} />);
+  render(<ClockPanel packages={[]} subPackages={[]} openRecord={openRecord} alerts={[]} />);
   fireEvent.click(screen.getByRole("button", { name: /clock out/i }));
 };
 
@@ -70,4 +70,27 @@ it("reloads the worker's real status when the server refuses", async () => {
 
   await screen.findByText("This shift was already clocked out.", {}, { timeout: 3000 });
   expect(refresh).toHaveBeenCalled();
+});
+
+it("tells a worker who clocks out away from the site that it is saved and reported", async () => {
+  captureFace.mockResolvedValue(scan);
+  submitClock.mockResolvedValue({
+    state: "saved",
+    receipt: {
+      type: "out", at: "2026-01-05T10:00:00Z", shift: "Day", packageName: "Lifting", subPackageName: "L2", lat: 1.4, lng: 103.8,
+      distance: 1234, withinFence: false, faceMatched: true, faceScore: 0.3, status: "Flagged", totalHours: 10,
+    },
+  });
+  startClockOut();
+  const notice = await screen.findByRole("alert", {}, { timeout: 3000 });
+  expect(notice.textContent).toMatch(/outside the site/i);
+  expect(notice.textContent).toContain("1.2 km");
+  expect(notice.textContent).toMatch(/supervisor/i);
+  expect(screen.getByText("Clocked out")).toBeTruthy();
+});
+
+it("shows a worker their own records from outside the site", () => {
+  render(<ClockPanel packages={[]} subPackages={[]} openRecord={null}
+    alerts={[{ log_id: "a", side: "in", at: "2026-01-05T00:05:00Z", distance_m: 820, package_name: "Lifting" }]} />);
+  expect(screen.getByRole("region", { name: /outside the site/i }).textContent).toMatch(/Clock in.*820 m/);
 });

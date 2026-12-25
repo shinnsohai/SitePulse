@@ -23,26 +23,26 @@ The preset digits that prove a worker ID belongs to the person signing in.
 _Avoid_: Password, passcode, pass
 
 **Trade**:
-The kind of work a worker is employed to do, such as Rigger or Welder, chosen from a list the admin keeps. An attendance record keeps the trade the worker had at clock-in.
+The kind of work or position a worker is employed for, such as Rigger or Lifting Supervisor, chosen from a list the admin keeps. Screens call it "Trade / designation". An attendance record keeps the trade the worker had at clock-in.
 _Avoid_: Role, job, skill
 
-**Designation**:
-The worker's position as stated by their employer, such as Lifting Supervisor. Trade is what the reports count; designation is only for reference.
-_Avoid_: Role, title
+**Permit**:
+A kind of work a worker is allowed to do, such as Hot Work, chosen from a list the admin keeps. A worker can have several.
+_Avoid_: Work permit, which is the WP No
 
 **Site**:
 A place a worker is assigned to, chosen from a list the admin keeps. A worker can have several.
 _Avoid_: Location, area
 
 **PPE issued**:
-One protective item given to a worker, with its issue date and proof photo. It is In use, Damaged (reported by the worker) or Returned.
+One protective item given to a worker, or that a worker adds as already held, with its issue date and proof photos. It is In use, Damaged (reported by the worker) or Returned.
 _Avoid_: Gear, equipment
 
 **PPE type** and **Sub-category**:
 What kind of item it is, such as Safety Shoes, and its variety or size, such as Size 9. The admin keeps both lists.
 
 **Proof photo**:
-A photo the admin adds to show that the PPE was issued. The worker can see it.
+A photo that shows the PPE was issued, added by an admin or sent by the worker. An item can have several.
 _Avoid_: Evidence, which means face photos
 
 ### Work scope
@@ -58,6 +58,10 @@ _Avoid_: Location, section
 **Geofence**:
 The circle around a package's site position inside which a worker is expected to clock in and out.
 _Avoid_: Boundary, zone
+
+**Location alert**:
+Notice that a worker clocked in or out outside the geofence. It is new until an admin marks it seen, and stays on record after that.
+_Avoid_: Violation, breach
 
 ### Attendance
 

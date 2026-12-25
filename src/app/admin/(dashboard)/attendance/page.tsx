@@ -6,14 +6,14 @@ import { buttonVariants } from "@/components/ui/button";
 import { requireAdmin } from "@/lib/admin-auth";
 import { loadList, loadPackages } from "@/lib/admin-data";
 import { flagMissedClockOuts } from "@/lib/attendance";
-import { parseFilters, reportQuery, type SearchParams, SORT_COLUMNS } from "@/lib/attendance-report";
+import { parseFilters, reportQuery, type SearchParams, SORT_COLUMNS, toQuery } from "@/lib/attendance-report";
+import { signPhotos } from "@/lib/photos";
 import { FACE_BUCKET } from "@/lib/supabase/service";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Attendance" };
 
 const PAGE_SIZE = 25;
-const PHOTO_URL_SECONDS = 60 * 60;
 
 export default async function AttendancePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const { supabase } = await requireAdmin();
@@ -37,28 +37,12 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
     .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
   if (error) throw new Error(`Could not load attendance: ${error.message}`);
 
-  const paths = [
-    ...new Set(
-      rows
-        .flatMap((r) => [
-          r.clock_in_reference_url,
-          r.clock_in_photo_url,
-          r.clock_out_reference_url,
-          r.clock_out_photo_url,
-        ])
-        .filter((p) => p !== null),
-    ),
-  ];
-  const photos: Record<string, string> = {};
-  if (paths.length > 0) {
-    const signed = await supabase.storage.from(FACE_BUCKET).createSignedUrls(paths, PHOTO_URL_SECONDS);
-    for (const item of signed.data ?? []) if (item.path && item.signedUrl) photos[item.path] = item.signedUrl;
-  }
-
-  const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (typeof value === "string" && key !== "page") query.set(key, value);
-  }
+  const photos = await signPhotos(
+    supabase,
+    FACE_BUCKET,
+    rows.flatMap((r) => [r.clock_in_reference_url, r.clock_in_photo_url, r.clock_out_reference_url, r.clock_out_photo_url]),
+  );
+  const query = toQuery(params, Object.keys(params).filter((key) => key !== "page"));
 
   return (
     <>
