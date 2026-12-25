@@ -853,9 +853,9 @@ The radius scale is tightly disciplined — the brand never uses a corner soften
 
 
 
-## SitePulse SG adaptations
+## Site Pulse adaptations
 
-The analysis above is from [getdesign.md](https://getdesign.md/mintlify/design-md). SitePulse SG is an app, not a documentation site, and workers use it outdoors, often with gloves. Where the two conflict, these rules win:
+The analysis above is from [getdesign.md](https://getdesign.md/mintlify/design-md). Site Pulse is an app, not a documentation site, and workers use it outdoors, often with gloves. Where the two conflict, these rules win:
 
 - **Worker controls stay large.** Pills are at least 64px high with 20px labels, not 40px and 14px.
 - **Input borders** use `{colors.stone}`, because a hairline border is too faint to see in daylight.

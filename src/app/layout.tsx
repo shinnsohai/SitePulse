@@ -7,7 +7,7 @@ const body = Inter({ variable: "--font-body", subsets: ["latin"] });
 const code = Geist_Mono({ variable: "--font-code", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "SitePulse SG", template: "%s | SitePulse SG" },
+  title: { default: "Site Pulse by Clarity E&C", template: "%s | Site Pulse by Clarity E&C" },
   description: "Construction manpower attendance and verification",
 };
 export const viewport: Viewport = { themeColor: "#ffffff" };

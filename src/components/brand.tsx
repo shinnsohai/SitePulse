@@ -1,20 +1,30 @@
+import Image from "next/image";
+import logo from "@/assets/clarity-logo.png";
+import mark from "@/assets/clarity-mark.png";
 import { cn } from "@/lib/utils";
 
+/** The product name beside the company symbol, for page headers. The symbol has a white background. */
 export function Brand({ className }: { className?: string }) {
   return (
-    <span className={cn("inline-flex items-center gap-2.5 font-heading text-2xl font-semibold tracking-tight", className)}>
-      <svg aria-hidden viewBox="0 0 32 32" className="size-8 shrink-0">
-        <rect width="32" height="32" rx="8" className="fill-go" />
-        <path
-          d="M4 18h6l3-9 5 15 3.5-9 1.5 3h5"
-          fill="none"
-          stroke="#0a0a0a"
-          strokeWidth="3"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-      SitePulse SG
+    <span className={cn("inline-flex items-center gap-2.5", className)}>
+      <Image src={mark} alt="" loading="eager" className="size-10 shrink-0" />
+      <span className="flex flex-col leading-tight">
+        <span className="font-heading text-xl font-semibold tracking-tight">Site Pulse</span>
+        <span className="text-xs text-muted-foreground">by Clarity E&amp;C</span>
+      </span>
     </span>
+  );
+}
+
+/** The full company logo with the product name, for the start and sign-in pages. */
+export function BrandIntro() {
+  return (
+    <div className="flex flex-col items-center gap-2 rounded-2xl bg-white p-4 text-center">
+      <Image src={logo} alt="Clarity E&C Pte Ltd" preload className="h-auto w-36" />
+      <p>
+        <span className="block font-heading text-2xl font-semibold tracking-tight">Site Pulse</span>
+        <span className="block text-base text-muted-foreground">by Clarity E&amp;C</span>
+      </p>
+    </div>
   );
 }

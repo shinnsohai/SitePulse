@@ -1,4 +1,4 @@
-# SitePulse SG
+# Site Pulse by Clarity E&C
 
 Attendance for construction crews. Workers clock in and out on a phone with a preset ID, a face scan and GPS. Admins see headcount, exceptions and payroll-ready records.
 

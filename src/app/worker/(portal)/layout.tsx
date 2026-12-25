@@ -1,5 +1,6 @@
 import { LogOut } from "lucide-react";
 import { logoutWorker } from "@/app/worker/actions";
+import { Brand } from "@/components/brand";
 import { WorkerNav } from "@/components/worker/nav";
 import { requireWorker } from "@/lib/worker-session";
 
@@ -28,6 +29,9 @@ export default async function WorkerLayout({ children }: { children: React.React
         <WorkerNav />
       </header>
       <main className="mx-auto w-full max-w-md px-5 py-6">{children}</main>
+      <footer className="mt-auto flex justify-center border-t bg-card px-5 py-4">
+        <Brand />
+      </footer>
     </>
   );
 }

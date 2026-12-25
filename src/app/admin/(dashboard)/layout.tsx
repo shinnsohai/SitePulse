@@ -15,7 +15,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <>
       <header className="border-b bg-card">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5 sm:px-6">
-          <Brand className="text-xl" />
+          <Brand />
           <div className="order-last w-full min-w-0 lg:order-none lg:w-auto lg:flex-1">
             <AdminNav alerts={count ?? 0} />
           </div>

@@ -1,4 +1,4 @@
-# SitePulse SG
+# Site Pulse by Clarity E&C
 
 Records who worked on a Singapore construction site, when, where and on which scope, with enough evidence to settle payroll and client billing.
 
