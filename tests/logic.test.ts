@@ -5,6 +5,7 @@ import { fetchReport, parseFilters, summarise } from "@/lib/attendance-report";
 import type { AttendanceReportRow, Database } from "@/lib/database.types";
 import { attendanceDate, sgDate, sgTimestamp } from "@/lib/dates";
 import { faceDistance } from "@/lib/face-match";
+import { settingsProblem } from "@/lib/env";
 import { checkGeofence, distanceMeters } from "@/lib/geo";
 import { summarisePpe } from "@/lib/ppe-summary";
 import { importRowSchema, packageSchema, workerPpeSchema } from "@/lib/validation";
@@ -338,5 +339,24 @@ describe("PPE a worker adds", () => {
     expect(check({ issued_on: "2026-01-05" }).data?.issued_on).toBe("2026-01-05");
     expect(check({ issued_on: "2999-01-01" }).success).toBe(false);
     expect(check({ ppe_item_id: "Hard hat" }).success).toBe(false);
+  });
+});
+
+describe("deployment settings", () => {
+  const good = {
+    NEXT_PUBLIC_SUPABASE_URL: "https://abc.supabase.co",
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: "public",
+    SUPABASE_SERVICE_ROLE_KEY: "private",
+  };
+  it("names what is missing or wrong without showing a value", () => {
+    expect(settingsProblem(good)).toBeNull();
+    expect(settingsProblem({ ...good, NEXT_PUBLIC_SUPABASE_ANON_KEY: undefined, SUPABASE_SERVICE_ROLE_KEY: " " })).toBe(
+      "Missing: NEXT_PUBLIC_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY.",
+    );
+    for (const url of ["abc.supabase.co", "https://abc.supabase.co/rest/v1", "private-key"]) {
+      const problem = settingsProblem({ ...good, NEXT_PUBLIC_SUPABASE_URL: url });
+      expect(problem).toContain("NEXT_PUBLIC_SUPABASE_URL is not valid");
+      expect(problem).not.toContain(url + " ");
+    }
   });
 });

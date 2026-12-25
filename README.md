@@ -75,6 +75,14 @@ Browsers allow the camera and GPS only on `localhost` or HTTPS. To try it on a p
 
 Before going live, set each package's real location in **Packages**. The sample coordinates are examples.
 
+## Deploy to Vercel
+
+1. In the Vercel project, open **Settings > Environment Variables** and add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` for **Production**, with the values from **Supabase > Project Settings > API**.
+2. Run every migration on that Supabase project, and create an admin account (steps 3 and 4 above).
+3. Open **Deployments** and choose **Redeploy**. The two `NEXT_PUBLIC_` values are read when the app is built, so changing them does nothing until then.
+
+If a setting is missing, the worker and admin pages name it.
+
 ## Commands
 
 | Command | What it does |
