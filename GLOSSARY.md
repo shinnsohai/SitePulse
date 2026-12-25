@@ -31,7 +31,7 @@ A kind of work a worker is allowed to do, such as Hot Work, chosen from a list t
 _Avoid_: Work permit, which is the WP No
 
 **Site**:
-A place a worker is assigned to, chosen from a list the admin keeps. A worker can have several.
+A place where work is done, chosen from a list the admin keeps. Each package is at one site, and a worker's sites are those of their packages. A worker without a package may have a site label of their own.
 _Avoid_: Location, area
 
 **PPE issued**:
@@ -48,16 +48,23 @@ _Avoid_: Evidence, which means face photos
 ### Work scope
 
 **Package**:
-A main scope of work on the site, such as Lifting or Scaffolding. It may have a geofence.
+A main scope of work at one site, such as Lifting or Scaffolding. The same work at two sites is two packages. It may have a geofence.
 _Avoid_: Project, job, site
 
 **Sub-package**:
 A zone or level within one package, such as FAB B1 or Water Tank. Workers see it labelled "Area".
 _Avoid_: Location, section
 
+**Assigned**:
+Said of the packages and sub-packages an admin has given a worker. A worker may still clock in to another package; the record then says it was not one of theirs.
+
 **Geofence**:
-The circle around a package's site position inside which a worker is expected to clock in and out.
+The circle around a package's own position inside which a worker is expected to clock in and out.
 _Avoid_: Boundary, zone
+
+**Location uncertain**:
+Said of a clock-in or clock-out where the phone's GPS was too vague to tell inside the geofence from outside. The record is flagged, but is not counted as outside.
+_Avoid_: Outside, no GPS
 
 **Location alert**:
 Notice that a worker clocked in or out outside the geofence. It is new until an admin marks it seen, and stays on record after that.
@@ -99,6 +106,14 @@ _Avoid_: Match score, similarity, confidence (all suggest that higher is better)
 The photo taken at a clock-in or clock-out, together with the enrolled face it was compared with at that moment. It does not change when the worker enrols again.
 _Avoid_: Current face, profile photo
 
+**Phone**:
+The device and browser a worker signs in and clocks with, recognised by a hidden ID kept in that browser. A cleared browser counts as another phone.
+_Avoid_: Account, session
+
+**Phone alert**:
+Notice that a worker used a phone that is new for them, or one that another worker used in the last 30 days. It is new until an admin marks it OK.
+_Avoid_: Fraud, violation
+
 **Flagged**:
-Said of a record that was accepted but needs an admin's judgement, because of a geofence breach, a face mismatch or a missed clock-out.
+Said of a record that was accepted but needs an admin's judgement, because of a geofence breach, an uncertain location, a face mismatch or a missed clock-out.
 _Avoid_: Rejected, invalid, error

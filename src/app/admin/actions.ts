@@ -2,15 +2,15 @@
 
 import { randomUUID } from "node:crypto";
 import { hash } from "bcryptjs";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { ActionResult } from "@/lib/action-result";
 import { getAdmin, requireAdmin } from "@/lib/admin-auth";
-import { type ListTable, loadPpeTypes } from "@/lib/admin-data";
 import { readPhotos, removePhoto, removePhotos, uploadPhotos } from "@/lib/attendance";
 import { MAX_PHOTOS } from "@/lib/photo-limits";
 import { signPhotos } from "@/lib/photos";
+import { type ListTable, loadPackages, loadPpeTypes, REFERENCE } from "@/lib/reference-data";
 import { FACE_BUCKET, PPE_BUCKET } from "@/lib/supabase/service";
 import { createSessionClient } from "@/lib/supabase/server";
 import {
@@ -19,6 +19,7 @@ import {
   listNameSchema,
   packageSchema,
   ppeIssueSchema, pinSchema, subPackageSchema, workerSchema, type WorkerInput } from "@/lib/validation";
+import { workerSites } from "@/lib/work-scope";
 import { EMPTY_WORKER } from "@/lib/worker-csv";
 
 type DbError = { code?: string; message: string };
@@ -149,7 +150,7 @@ export async function importWorkers(
   if (!parsed.success) return invalid(parsed.error);
 
   const [types, found] = await Promise.all([
-    loadPpeTypes(supabase),
+    loadPpeTypes(),
     supabase.from("workers").select("id, worker_code").in("worker_code", parsed.data.map((r) => r.worker_code)),
   ]);
   if (found.error) return fail(found.error);
@@ -240,11 +241,11 @@ export async function importWorkers(
 export async function getWorkerProfile(workerId: string) {
   const { supabase } = await requireAdmin();
   const worker_id = id.parse(workerId);
-  const [worker, ppe, records, packages] = await Promise.all([
+  const [worker, ppe, records, { packages, subPackages }] = await Promise.all([
     supabase
       .from("workers")
       .select(
-        "worker_code, full_name, trade, is_active, enrolled_at, face_reference_url, fin, permits, named_employer, wp_no, nationality, sites, date_of_birth, passport_no, packages",
+        "worker_code, full_name, trade, is_active, enrolled_at, face_reference_url, fin, permits, named_employer, wp_no, nationality, sites, date_of_birth, passport_no, packages, sub_packages",
       )
       .eq("id", worker_id)
       .maybeSingle(),
@@ -260,9 +261,9 @@ export async function getWorkerProfile(workerId: string) {
       .eq("worker_id", worker_id)
       .order("clock_in_at", { ascending: false })
       .limit(5),
-    supabase.from("packages").select("code, name"),
+    loadPackages(),
   ]);
-  const error = worker.error ?? ppe.error ?? records.error ?? packages.error;
+  const error = worker.error ?? ppe.error ?? records.error;
   if (error || !worker.data) {
     if (error) console.error("getWorkerProfile failed", error);
     return null;
@@ -274,7 +275,13 @@ export async function getWorkerProfile(workerId: string) {
   ]);
   return {
     ...details,
-    packages: details.packages.map((code) => packages.data?.find((p) => p.code === code)?.name ?? code),
+    sites: workerSites(details, packages),
+    /** Each package with its site and the worker's sub-packages inside it. */
+    packages: details.packages.map((code) => {
+      const p = packages.find((found) => found.code === code);
+      const subs = subPackages.filter((s) => s.package_id === p?.id && details.sub_packages.includes(s.id));
+      return [p?.site, p?.name ?? code, subs.map((s) => s.name).join(", ")].filter(Boolean).join(" > ");
+    }),
     face: faces[face_reference_url ?? ""] ?? null,
     ppe: (ppe.data ?? []).map(({ photos: paths, ...p }) => ({ ...p, photo: photos[paths[0]] ?? null })),
     records: records.data ?? [],
@@ -295,8 +302,11 @@ export async function savePackage(
   const { error } = packageId
     ? await supabase.from("packages").update(parsed.data).eq("id", packageId)
     : await supabase.from("packages").insert(parsed.data);
-  if (error) return fail(error, { "23505": `Package code ${parsed.data.code} already exists.` });
-  revalidatePath("/admin/packages");
+  if (error) {
+    return fail(error, { "23505": `Package code ${parsed.data.code} already exists.`, "23503": NOT_LISTED });
+  }
+  updateTag(REFERENCE);
+  revalidatePath("/admin", "layout");
   return { ok: true };
 }
 
@@ -313,7 +323,8 @@ export async function saveSubPackage(
     ? await supabase.from("sub_packages").update(parsed.data).eq("id", subPackageId)
     : await supabase.from("sub_packages").insert({ ...parsed.data, package_id: packageId });
   if (error) return fail(error, { "23505": `Code ${parsed.data.code} already exists in this package.` });
-  revalidatePath("/admin/packages");
+  updateTag(REFERENCE);
+  revalidatePath("/admin", "layout");
   return { ok: true };
 }
 
@@ -331,6 +342,7 @@ export async function saveListItem(table: ListTable, itemId: string | null, name
     ? await list.update({ name: parsed.data }).eq("id", itemId)
     : await list.insert({ name: parsed.data });
   if (error) return fail(error, { "23505": `${parsed.data} is already in the list.` });
+  updateTag(REFERENCE);
   revalidatePath("/admin", "layout");
   return { ok: true };
 }
@@ -351,6 +363,7 @@ export async function setItemActive(
     .update({ is_active: isActive })
     .eq("id", rowId);
   if (error) return fail(error);
+  updateTag(REFERENCE);
   revalidatePath("/admin", "layout");
   return { ok: true };
 }
@@ -364,6 +377,7 @@ export async function deleteItem(
   const { error } = await supabase.from(itemTable.parse(table)).delete().eq("id", rowId);
   const inUse = "This is in use, so it cannot be deleted. Switch it off instead.";
   if (error) return fail(error, { "23503": inUse, "23001": inUse });
+  updateTag(REFERENCE);
   revalidatePath("/admin", "layout");
   return { ok: true };
 }
@@ -379,6 +393,7 @@ export async function savePpeSubItem(subItemId: string | null, itemId: string, n
     ? await supabase.from("ppe_sub_items").update({ name: parsed.data }).eq("id", subItemId)
     : await supabase.from("ppe_sub_items").insert({ name: parsed.data, ppe_item_id: itemId });
   if (error) return fail(error, { "23505": `${parsed.data} is already a sub-category here.` });
+  updateTag(REFERENCE);
   revalidatePath("/admin/ppe");
   return { ok: true };
 }
@@ -489,6 +504,21 @@ export async function markLocationSeen(which: { logId: string; side: "in" | "out
     results = [await (which.side === "out" ? markOut() : markIn()).eq("id", which.logId)];
   }
   const error = results.find((r) => r.error)?.error;
+  if (error) return fail(error);
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+// --------------------------------------------------------------------- phone alerts
+
+/** One phone alert, or every one up to the newest that the admin was shown. */
+export async function markDeviceSeen(which: { alertId: string } | { upTo: string }): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const update = supabase.from("device_alerts").update({ seen_at: new Date().toISOString() }).is("seen_at", null);
+  if ("upTo" in which ? typeof which.upTo !== "string" || Number.isNaN(Date.parse(which.upTo)) : !id.safeParse(which.alertId).success) {
+    return UNKNOWN;
+  }
+  const { error } = await ("upTo" in which ? update.lte("at", which.upTo) : update.eq("id", which.alertId));
   if (error) return fail(error);
   revalidatePath("/admin", "layout");
   return { ok: true };

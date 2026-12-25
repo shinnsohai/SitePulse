@@ -12,14 +12,15 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { startTransition, useRef, useState } from "react";
+import { startTransition, useEffect, useRef, useState } from "react";
 import { type ClockResult, type Receipt, submitClock } from "@/app/worker/actions";
 import { FaceCamera } from "@/components/worker/face-camera";
 import type { FlagReason } from "@/lib/clock-decision";
 import type { LocationAlert, Package, Shift, SubPackage } from "@/lib/database.types";
 import { formatDateTime } from "@/lib/dates";
-import type { Capture } from "@/lib/face-client";
-import { formatDistance, type LatLng, mapsUrl } from "@/lib/geo";
+import { readDevice } from "@/lib/device-client";
+import { type Capture, loadFaceApi } from "@/lib/face-client";
+import { formatDistance, mapsUrl, type Position } from "@/lib/geo";
 import { getPosition } from "@/lib/geo-client";
 import { cn } from "@/lib/utils";
 
@@ -31,8 +32,9 @@ export type OpenRecord = {
 };
 
 type Props = {
-  packages: Pick<Package, "id" | "name">[];
-  subPackages: Pick<SubPackage, "id" | "name" | "package_id">[];
+  /** `assigned` marks the worker's own packages and areas. */
+  packages: (Pick<Package, "id" | "name" | "site"> & { assigned: boolean })[];
+  subPackages: (Pick<SubPackage, "id" | "name" | "package_id"> & { assigned: boolean })[];
   openRecord: OpenRecord | null;
   /** The worker's own latest clockings outside the site, newest first. */
   alerts: Pick<LocationAlert, "log_id" | "side" | "at" | "distance_m" | "package_name">[];
@@ -40,6 +42,7 @@ type Props = {
 
 const WARNING: Record<FlagReason, string> = {
   "Outside Geofence": "You are not at the site.",
+  "Location Uncertain": "We are not sure where you are. Your GPS signal is weak.",
   "No Face Detected": "We could not see your face.",
   "Low Face Match": "Your face does not match the photo we have.",
 };
@@ -50,7 +53,7 @@ type Step =
   | { name: "sending" }
   /** The signal dropped, so the server may or may not have saved it. */
   | { name: "unknown" }
-  | { name: "warning"; result: Extract<ClockResult, { state: "warning" }>; capture: Capture; position: LatLng }
+  | { name: "warning"; result: Extract<ClockResult, { state: "warning" }>; capture: Capture; position: Position }
   | { name: "done"; receipt: Receipt };
 
 export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props) {
@@ -59,11 +62,22 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props)
   const [shift, setShift] = useState<Shift | null>(null);
   const [packageId, setPackageId] = useState("");
   const [subPackageId, setSubPackageId] = useState("");
-  const position = useRef<Promise<LatLng> | null>(null);
+  const [showOthers, setShowOthers] = useState(false);
+  const position = useRef<Promise<Position> | null>(null);
 
   const type = openRecord ? "out" : "in";
-  const areas = subPackages.filter((s) => s.package_id === packageId);
+  const ownFirst = <T extends { assigned: boolean }>(list: T[]) => list.toSorted((a, b) => Number(b.assigned) - Number(a.assigned));
+  const hasOwn = packages.some((p) => p.assigned);
+  const offered = hasOwn && !showOthers ? packages.filter((p) => p.assigned) : ownFirst(packages);
+  const chosen = packages.find((p) => p.id === packageId);
+  const areas = ownFirst(subPackages.filter((s) => s.package_id === packageId));
   const ready = openRecord !== null || (shift !== null && packageId !== "" && subPackageId !== "");
+
+  // Fetches the face check while the worker is still choosing. The phone keeps it after the first time.
+  useEffect(() => {
+    const timer = setTimeout(() => void loadFaceApi().catch(() => {}), 1000); // the camera screen tries again
+    return () => clearTimeout(timer);
+  }, []);
 
   function startScan() {
     // Ask for GPS now so it settles while the camera is scanning.
@@ -74,7 +88,7 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props)
 
   async function send(capture: Capture, acceptFlag: boolean) {
     setStep({ name: "sending" });
-    let where: LatLng;
+    let where: Position;
     try {
       where = await (position.current ?? getPosition());
     } catch (e) {
@@ -88,6 +102,8 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props)
     form.set("subPackageId", subPackageId);
     form.set("lat", String(where.lat));
     form.set("lng", String(where.lng));
+    form.set("accuracy", String(where.accuracy ?? ""));
+    form.set("device", await readDevice());
     form.set("photo", capture.photo, "photo.jpg");
     if (capture.descriptor) form.set("descriptor", JSON.stringify(capture.descriptor));
     if (acceptFlag) form.set("acceptFlag", "yes");
@@ -250,11 +266,19 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props)
               }}
             >
               <option value="">Choose package</option>
-              {packages.map((p) => (
+              {offered.map((p) => (
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
           </label>
+          {hasOwn && !showOthers && packages.some((p) => !p.assigned) && (
+            <button type="button" className="min-h-12 text-lg font-semibold underline underline-offset-4" onClick={() => setShowOthers(true)}>
+              Show other packages
+            </button>
+          )}
+          {hasOwn && chosen && !chosen.assigned && (
+            <p role="status" className="text-lg">This is not one of your packages. Your supervisor will see that.</p>
+          )}
           <label className="block">
             <span className="field-label">Area (sub-package)</span>
             <select
@@ -336,6 +360,12 @@ function ReceiptCard({ receipt: r, onDone }: { receipt: Receipt; onDone: () => v
           {flagged ? <TriangleAlert aria-hidden className="size-10" /> : <CircleCheck aria-hidden className="size-10" />}
           Clocked {r.type}
         </div>
+        {r.locationUncertain && (
+          <div role="alert" className="space-y-1 border-b-2 border-caution p-5 text-lg">
+            <p className="font-semibold">We are not sure where you are. Your GPS signal is weak.</p>
+            <p>Your clock-{r.type} is saved. Next time, stand in an open area.</p>
+          </div>
+        )}
         {!r.withinFence && (
           <div role="alert" className="space-y-1 border-b-2 border-caution p-5 text-lg">
             <p className="font-semibold">
@@ -364,7 +394,9 @@ function ReceiptCard({ receipt: r, onDone }: { receipt: Receipt; onDone: () => v
           <Row label="Site check">
             {r.distance === null
               ? "No site limit"
-              : `${r.withinFence ? "On site" : "Outside site"} (${formatDistance(r.distance)})`}
+              : r.locationUncertain
+                ? "Not sure (weak GPS)"
+                : `${r.withinFence ? "On site" : "Outside site"} (${formatDistance(r.distance)})`}
           </Row>
           <Row label="Face check">{r.faceMatched ? "Matched" : "Not matched"}</Row>
         </dl>

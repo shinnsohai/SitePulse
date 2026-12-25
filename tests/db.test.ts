@@ -300,3 +300,99 @@ describe("attendance records", () => {
     await as("authenticated", ADMIN, "delete from packages where code = 'LIFT'");
   });
 });
+
+describe("sites, packages and sub-packages", () => {
+  const admin = <T,>(sql: string) => as<T>("authenticated", ADMIN, sql);
+  const held = () => admin(`select packages, sub_packages from workers where id = '${ids.worker}'`);
+  it("puts a package on one site, follows a rename and keeps a site in use", async () => {
+    await admin("insert into sites (name) values ('Dock')");
+    await admin("update packages set site = 'Dock' where code = 'CSA'");
+    await admin("update sites set name = 'Dock 2' where name = 'Dock'");
+    expect(await admin("select site from packages where code = 'CSA'")).toEqual([{ site: "Dock 2" }]);
+    await expect(admin("delete from sites where name = 'Dock 2'")).rejects.toThrow(/foreign key/);
+    await expect(admin("update packages set site = 'Moon' where code = 'CSA'")).rejects.toThrow(/foreign key/);
+  });
+  it("assigns sub-packages, dropping those whose package the worker leaves", async () => {
+    await admin(`update workers set packages = '{CSA}', sub_packages = '{${ids.csaArea}}' where id = '${ids.worker}'`);
+    expect(await held()).toEqual([{ packages: ["CSA"], sub_packages: [ids.csaArea] }]);
+    await expect(admin(`delete from sub_packages where id = '${ids.csaArea}'`)).rejects.toThrow(/in use|foreign key/);
+    await expect(admin(`update workers set sub_packages = '{${OUTSIDER}}' where id = '${ids.worker}'`)).rejects.toThrow(/not in the list/);
+    await admin(`update workers set packages = '{SCAFF}' where id = '${ids.worker}'`);
+    expect(await held()).toEqual([{ packages: ["SCAFF"], sub_packages: [] }]);
+  });
+});
+
+describe("devices", () => {
+  const PHONE = "10000000-0000-4000-8000-000000000001";
+  const OTHER = "10000000-0000-4000-8000-000000000002";
+  const service = <T,>(sql: string) => as<T>("service_role", "", sql);
+  const worker = (code: string) => `(select id from workers where worker_code = '${code}')`;
+  const use = (code: string, device: string) => service(`select record_device(${worker(code)}, '${device}', 'Phone, Chrome')`);
+  const alerts = () =>
+    as<{ kind: string; worker_code: string; other_worker_code: string | null }>("authenticated", ADMIN,
+      "select kind, worker_code, other_worker_code from device_alerts_report where seen_at is null order by at, kind");
+  const markSeen = () => as("authenticated", ADMIN, "update device_alerts set seen_at = now()");
+
+  it("trusts the first phone, then reports a new one once", async () => {
+    await use("W002", PHONE);
+    await use("W002", PHONE);
+    expect(await alerts()).toEqual([]);
+    await use("W002", OTHER);
+    await use("W002", OTHER);
+    expect(await alerts()).toEqual([{ kind: "new", worker_code: "W002", other_worker_code: null }]);
+    await markSeen();
+    await use("W002", OTHER);
+    expect(await alerts()).toEqual([]);
+  });
+  it("reports one phone used by two workers, once a day for the pair", async () => {
+    await use("W003", PHONE);
+    await use("W002", PHONE);
+    await use("W003", PHONE);
+    expect(await alerts()).toEqual([{ kind: "shared", worker_code: "W003", other_worker_code: "W002" }]);
+    await markSeen();
+    await use("W003", PHONE);
+    expect(await alerts()).toEqual([]);
+    // The same thing on another day is a new alert.
+    await db.exec("update device_alerts set at = at - interval '2 days'");
+    await use("W003", PHONE);
+    expect(await alerts()).toHaveLength(1);
+    await markSeen();
+  });
+  it("lets a phone change hands after 30 days", async () => {
+    await db.exec(`update worker_devices set last_seen_at = now() - interval '31 days' where device_id = '${OTHER}'`);
+    await use("W004", OTHER);
+    expect(await alerts()).toEqual([]);
+  });
+  it("marks a clocking from a phone the worker had not clocked with before", async () => {
+    await db.exec("update attendance_logs set clock_out_at = now() where clock_out_at is null");
+    const { rows } = await clockIn("now()");
+    const clock = (side: string, device: string) =>
+      service<{ is_new: boolean }>(`insert into clock_devices (log_id, side, device_id, device_type, browser)
+        values ('${rows[0].id}', '${side}', '${device}', 'iPhone', 'Safari') returning is_new`);
+    expect(await clock("in", PHONE)).toEqual([{ is_new: false }]);
+    expect(await clock("out", OTHER)).toEqual([{ is_new: true }]);
+  });
+  it("deletes details after 12 months and keeps the attendance record", async () => {
+    await db.exec("update attendance_logs set clock_out_at = now() where clock_out_at is null");
+    const { rows } = await clockIn("now()");
+    await service(`insert into clock_devices (log_id, side, device_id, device_type, browser)
+      values ('${rows[0].id}', 'in', '${PHONE}', 'iPhone', 'Safari')`);
+    const report = () => as<{ d: { device_type: string } | null }>("authenticated", ADMIN,
+      `select clock_in_device as d from attendance_report where id = '${rows[0].id}'`);
+    expect((await report())[0].d).toMatchObject({ device_type: "iPhone" });
+    await db.exec("update clock_devices set created_at = now() - interval '13 months'");
+    await db.exec("update worker_devices set last_seen_at = now() - interval '13 months' where worker_id = " + worker("W004"));
+    await use("W002", PHONE);
+    expect(await report()).toEqual([{ d: null }]);
+    expect(await db.query(`select 1 from worker_devices where worker_id = ${worker("W004")}`)).toMatchObject({ rows: [] });
+  });
+  it("is for admins to read, and only the seen mark to change", async () => {
+    for (const table of ["worker_devices", "clock_devices", "device_alerts", "device_alerts_report"]) {
+      await expect(as("anon", "", `select * from ${table}`)).rejects.toThrow(/permission denied/);
+      expect(await as("authenticated", OUTSIDER, `select * from ${table}`)).toEqual([]);
+    }
+    await expect(as("authenticated", ADMIN, "delete from device_alerts")).rejects.toThrow(/permission denied/);
+    await expect(as("authenticated", ADMIN, "update device_alerts set kind = 'new'")).rejects.toThrow(/permission denied/);
+    await expect(as("authenticated", ADMIN, `select record_device(${worker("W002")}, '${PHONE}', 'x')`)).rejects.toThrow(/permission denied/);
+  });
+});

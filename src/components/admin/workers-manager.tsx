@@ -1,15 +1,16 @@
 "use client";
 
-import { ListChecks, Pencil, Plus, ScanFace, Upload } from "lucide-react";
+import { ChevronDown, ListChecks, Pencil, Plus, ScanFace, Upload } from "lucide-react";
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { Fragment, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createWorker, importWorkers, resetFace, saveListItem, setWorkerActive, updateWorker } from "@/app/admin/actions";
 import { GOOD } from "@/components/admin/badge-tones";
 import { ExportMenu } from "@/components/admin/export-menu";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { ChecklistField, type Lists, ListsDialog, TradeField } from "@/components/admin/lists";
-import { INLINE, MultiSelect } from "@/components/admin/multi-select";
+import { MultiSelect, named, SHORT } from "@/components/admin/multi-select";
+import { ScopeField, type ScopePackage, type ScopeSubPackage } from "@/components/admin/scope-field";
 import { useAction } from "@/components/admin/use-action";
 import { Face, WorkerPanel } from "@/components/admin/worker-panel";
 import { Badge } from "@/components/ui/badge";
@@ -18,11 +19,13 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ActionResult } from "@/lib/action-result";
-import type { ListItem, Package, PpeSubItem } from "@/lib/database.types";
+import type { ListItem, PpeSubItem } from "@/lib/database.types";
 import { formatDateTime } from "@/lib/dates";
 import type { WorkerInput } from "@/lib/validation";
 import { exportTable, type ParsedWorkers, parseWorkerCsv, workerTemplate } from "@/lib/worker-csv";
-import { maskFin, missingDetails, type WorkerDetails } from "@/lib/worker-details";
+import { maskFin, type WorkerDetails } from "@/lib/worker-details";
+import { groupWorkers, NOT_ASSIGNED, type ScopeChoice, scopeOptions, workerSites, workTree } from "@/lib/work-scope";
+import { NO_TRADE } from "@/lib/attendance-report";
 import { cn } from "@/lib/utils";
 
 type WorkerRow = WorkerDetails & {
@@ -33,20 +36,24 @@ type WorkerRow = WorkerDetails & {
   is_active: boolean;
   enrolled_at: string | null;
   packages: string[];
+  sub_packages: string[];
+  /** Names of the details not filled in yet. */
+  missing: string[];
   /** A link to the registered face. */
   face: string | null;
   ppe: { item: string; sub: string | null }[];
 };
-type PackageItem = Pick<Package, "id" | "code" | "name" | "is_active">;
 type PpeTypes = { items: ListItem[]; subItems: PpeSubItem[] };
 type DialogState = { name: "add" | "lists" | "import" } | { name: "view" | "edit" | "reset"; worker: WorkerRow } | null;
 
 const SHOW_STEP = 100;
+
 const FILTERS: Record<string, { label: string; test: (w: WorkerRow) => boolean }> = {
   enrolled: { label: "Face enrolled", test: (w) => w.enrolled_at !== null },
   pending: { label: "Face pending", test: (w) => w.enrolled_at === null },
   noPpe: { label: "No PPE issued", test: (w) => w.is_active && w.ppe_issued.length === 0 },
-  incomplete: { label: "Details missing", test: (w) => missingDetails(w).length > 0 },
+  incomplete: { label: "Details missing", test: (w) => w.missing.length > 0 },
+  active: { label: "Active", test: (w) => w.is_active },
   inactive: { label: "Inactive", test: (w) => !w.is_active },
 };
 const pinField = { name: "pin", inputMode: "numeric", pattern: "[0-9]{4,8}", maxLength: 8 } as const;
@@ -63,6 +70,7 @@ const detailsFrom = (v: Record<string, string>, form: FormData): Omit<WorkerInpu
   passport_no: v.passport_no,
   sites: form.getAll("sites").map(String),
   packages: form.getAll("packages").map(String),
+  sub_packages: form.getAll("sub_packages").map(String),
 });
 
 /** Saves a trade typed into the form first, then the worker who has it. */
@@ -76,30 +84,67 @@ export function WorkersManager({
   workers,
   lists,
   packages,
+  subPackages,
   ppeTypes,
-  initialFilter,
+  initial,
 }: {
   workers: WorkerRow[];
   lists: Lists;
-  packages: PackageItem[];
+  packages: ScopePackage[];
+  subPackages: ScopeSubPackage[];
   ppeTypes: PpeTypes;
-  initialFilter: string[];
+  /** Filters from the address, for links from the overview. */
+  initial: { show: string[]; trades: string[] };
 }) {
   const { pending, run } = useAction();
   const [open, setOpen] = useState<DialogState>(null);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState(initialFilter);
+  const [filter, setFilter] = useState(initial.show.filter((key) => Object.hasOwn(FILTERS, key)));
+  const [trades, setTrades] = useState(initial.trades);
+  const [scope, setScope] = useState<ScopeChoice>({ sites: [], packages: [], subs: [] });
+  const [closed, setClosed] = useState<string[]>([]);
   const [limit, setLimit] = useState(SHOW_STEP);
   const close = () => setOpen(null);
+
+  const options = scopeOptions({ packages, subPackages }, scope);
+  const chooseScope = (change: Partial<ScopeChoice>) => {
+    const next = { ...scope, ...change };
+    setScope({ ...next, ...scopeOptions({ packages, subPackages }, next).keep });
+  };
+  const codes = new Map(packages.map((p) => [p.id, p.code]));
+  const inScope = (w: WorkerRow) =>
+    (scope.sites.length === 0 || workerSites(w, packages).some((s) => scope.sites.includes(s))) &&
+    (scope.packages.length === 0 ||
+      scope.packages.some((id) => {
+        const subs = subPackages.filter((s) => s.package_id === id && scope.subs.includes(s.id));
+        return w.packages.includes(codes.get(id) ?? "") && (subs.length === 0 || subs.some((s) => w.sub_packages.includes(s.id)));
+      }));
 
   const term = search.trim().toLowerCase();
   const found = workers.filter(
     (w) =>
       (filter.length === 0 || filter.some((key) => FILTERS[key].test(w))) &&
-      [w.worker_code, w.full_name, w.trade, w.fin, w.named_employer, w.wp_no, w.passport_no, ...w.sites, ...w.permits].some(
+      (trades.length === 0 || trades.includes(w.trade ?? NO_TRADE)) &&
+      inScope(w) &&
+      [w.worker_code, w.full_name, w.trade, w.fin, w.named_employer, w.wp_no, w.passport_no, ...workerSites(w, packages), ...w.permits].some(
         (value) => value?.toLowerCase().includes(term),
       ),
   );
+
+  // Only the scopes that are asked for, so a filter on one package does not also show the others.
+  const tree = workTree(
+    packages.filter((p) => options.packages.some((o) => o.value === p.id) && (scope.packages.length === 0 || scope.packages.includes(p.id))),
+    subPackages,
+  );
+  const scoped = scope.sites.length + scope.packages.length > 0;
+  const groups = groupWorkers(found, tree)
+    .map((g) => ({ ...g, key: g.path.join("\0") }))
+    .filter((g) => !scoped || g.path[0] !== NOT_ASSIGNED || g.workers.some((w) => w.packages.length === 0));
+  // Rows are cut off at the limit; a closed group takes up none.
+  const sizes = groups.map((g) => (closed.includes(g.key) ? 0 : g.workers.length));
+  const before = (i: number) => sizes.slice(0, i).reduce((sum, n) => sum + n, 0);
+  const listed = before(sizes.length);
+  const shown = groups.map((g, i) => ({ ...g, rows: g.workers.slice(0, Math.max(0, Math.min(sizes[i], limit - before(i)))) }));
 
   return (
     <>
@@ -116,7 +161,7 @@ export function WorkersManager({
             name="workers"
             count={found.length}
             rows={() => {
-              const known = knownNames(lists, packages, ppeTypes);
+              const known = knownNames(lists, packages, subPackages, ppeTypes);
               // A switched-off package or PPE type keeps its column while a worker has it.
               return exportTable(found, {
                 packages: known.packages.filter((p) => p.is_active || found.some((w) => w.packages.includes(p.code))),
@@ -130,7 +175,7 @@ export function WorkersManager({
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-end gap-3">
         <Input
           type="search"
           aria-label="Search workers"
@@ -140,7 +185,25 @@ export function WorkersManager({
           onChange={(e) => setSearch(e.target.value)}
         />
         <MultiSelect
-          label="Show" all="All workers" className={INLINE}
+          label="Site" all="All sites" className={SHORT} options={options.sites.map(named)}
+          value={scope.sites} onChange={(sites) => chooseScope({ sites })}
+        />
+        <MultiSelect
+          label="Package" all="All packages" className={SHORT} options={options.packages}
+          value={scope.packages} onChange={(ids) => chooseScope({ packages: ids })}
+        />
+        <MultiSelect
+          label="Sub-package" className={SHORT} disabled={scope.packages.length === 0}
+          all={scope.packages.length ? "All sub-packages" : "Package first"} options={options.subPackages}
+          value={scope.subs} onChange={(subs) => chooseScope({ subs })}
+        />
+        <MultiSelect
+          label="Trade" all="All trades" className={SHORT}
+          options={[...lists.trades.map((t) => t.name), ...(workers.some((w) => !w.trade) ? [NO_TRADE] : [])].map(named)}
+          value={trades} onChange={setTrades}
+        />
+        <MultiSelect
+          label="Show" all="All workers" className={SHORT}
           options={Object.entries(FILTERS).map(([value, f]) => ({ value, label: f.label }))}
           value={filter} onChange={setFilter}
         />
@@ -169,7 +232,15 @@ export function WorkersManager({
                 </TableCell>
               </TableRow>
             )}
-            {found.slice(0, limit).map((w) => (
+            {shown.map((g) => (
+              <Fragment key={g.key}>
+              <GroupRow
+                path={g.path}
+                count={g.workers.length}
+                open={!closed.includes(g.key)}
+                onToggle={() => setClosed(closed.includes(g.key) ? closed.filter((k) => k !== g.key) : [...closed, g.key])}
+              />
+            {g.rows.map((w) => (
               <TableRow key={w.id} className={w.is_active ? undefined : "text-muted-foreground"}>
                 <TableCell className="font-mono font-medium">{w.worker_code}</TableCell>
                 <TableCell>
@@ -183,14 +254,14 @@ export function WorkersManager({
                       >
                         {w.full_name}
                       </button>
-                      <MissingNote missing={missingDetails(w)} />
+                      <MissingNote missing={w.missing} />
                     </div>
                   </div>
                 </TableCell>
                 <TableCell className="font-mono">{w.fin ? maskFin(w.fin) : "–"}</TableCell>
                 <TableCell>{w.trade ?? "–"}</TableCell>
                 <TableCell>{w.named_employer ?? "–"}</TableCell>
-                <TableCell className="max-w-48 whitespace-normal">{w.sites.join(", ") || "–"}</TableCell>
+                <TableCell className="max-w-48 whitespace-normal">{workerSites(w, packages).join(", ") || "–"}</TableCell>
                 <TableCell>
                   {w.enrolled_at ? (
                     <Badge
@@ -238,13 +309,16 @@ export function WorkersManager({
                 </TableCell>
               </TableRow>
             ))}
+              </Fragment>
+            ))}
           </TableBody>
         </Table>
         <div className="flex items-center justify-between gap-3 border-t px-4 py-3 text-sm">
           <p>
-            Showing {Math.min(limit, found.length)} of {found.length}
+            {found.length} {found.length === 1 ? "worker" : "workers"}
+            {listed > found.length && ". Someone in several packages or sub-packages is listed under each"}
           </p>
-          {found.length > limit && (
+          {listed > limit && (
             <Button variant="outline" size="sm" onClick={() => setLimit((n) => n + SHOW_STEP)}>
               Show more
             </Button>
@@ -276,7 +350,7 @@ export function WorkersManager({
           <div className="grid items-start gap-4 sm:grid-cols-2">
             <Field label="Worker ID" name="worker_code" required maxLength={40} hint="For signing in, such as a company pass ID" />
             <Field label="PIN" {...pinField} required hint="4 to 8 digits. You cannot view it again after saving." />
-            <DetailFields lists={lists} packages={packages} />
+            <DetailFields lists={lists} packages={packages} subPackages={subPackages} />
           </div>
         </FormDialog>
       )}
@@ -296,7 +370,7 @@ export function WorkersManager({
           }
         >
           <div className="grid items-start gap-4 sm:grid-cols-2">
-            <DetailFields lists={lists} packages={packages} worker={open.worker} />
+            <DetailFields lists={lists} packages={packages} subPackages={subPackages} worker={open.worker} />
             <Field label="New PIN" {...pinField} hint="Leave empty to keep the current PIN. A new PIN also unlocks the worker." />
           </div>
         </FormDialog>
@@ -317,6 +391,7 @@ export function WorkersManager({
         <ImportDialog
           lists={lists}
           packages={packages}
+          subPackages={subPackages}
           ppeTypes={ppeTypes}
           existing={new Set(workers.map((w) => w.worker_code))}
           onClose={close}
@@ -335,7 +410,42 @@ function MissingNote({ missing }: { missing: string[] }) {
   );
 }
 
-function DetailFields({ lists, packages, worker: w }: { lists: Lists; packages: PackageItem[]; worker?: WorkerRow }) {
+/** One Site > Package > Sub-package line above its workers. Clicking it hides or shows them. */
+function GroupRow({ path, count, open, onToggle }: { path: string[]; count: number; open: boolean; onToggle: () => void }) {
+  return (
+    <TableRow className="bg-muted hover:bg-muted">
+      <TableCell colSpan={9} className="p-0">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={onToggle}
+          className="flex min-h-11 w-full items-center gap-1.5 px-3 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset"
+        >
+          <ChevronDown aria-hidden className={cn("size-4 shrink-0 transition-transform", !open && "-rotate-90")} />
+          {path.map((name, i) => (
+            <Fragment key={i}>
+              {i > 0 && <span className="text-muted-foreground">&gt;</span>}
+              <span className={i === path.length - 1 ? "font-semibold" : undefined}>{name}</span>
+            </Fragment>
+          ))}
+          <span className="ml-1 text-muted-foreground tabular-nums">({count})</span>
+        </button>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+function DetailFields({
+  lists,
+  packages,
+  subPackages,
+  worker: w,
+}: {
+  lists: Lists;
+  packages: ScopePackage[];
+  subPackages: ScopeSubPackage[];
+  worker?: WorkerRow;
+}) {
   return (
     <>
       <Field label="Worker name" name="full_name" required maxLength={120} defaultValue={w?.full_name} />
@@ -347,13 +457,7 @@ function DetailFields({ lists, packages, worker: w }: { lists: Lists; packages: 
       <Field label="Nationality" name="nationality" maxLength={80} defaultValue={w?.nationality ?? ""} />
       <Field label="Date of birth" name="date_of_birth" type="date" defaultValue={w?.date_of_birth ?? ""} />
       <ChecklistField label="Permit list" name="permits" items={lists.permits} current={w?.permits} />
-      <ChecklistField label="Site" name="sites" items={lists.sites} current={w?.sites} />
-      <ChecklistField
-        label="Packages"
-        name="packages"
-        items={packages.map((p) => ({ ...p, value: p.code }))}
-        current={w?.packages}
-      />
+      <ScopeField packages={packages} subPackages={subPackages} sites={lists.sites} worker={w} />
       <div className="space-y-1 rounded-lg border p-3 text-sm">
         <p className="font-medium">PPE issued</p>
         <p>{w?.ppe_issued.join(", ") || "None yet"}</p>
@@ -364,13 +468,14 @@ function DetailFields({ lists, packages, worker: w }: { lists: Lists; packages: 
 }
 
 /** Everything that is set up, with switched-off entries, since some workers may still have them. */
-function knownNames(lists: Lists, packages: PackageItem[], ppeTypes: PpeTypes) {
+function knownNames(lists: Lists, packages: ScopePackage[], subPackages: ScopeSubPackage[], ppeTypes: PpeTypes) {
   const names = (items: ListItem[]) => items.map((i) => i.name);
   return {
     trades: names(lists.trades),
     sites: names(lists.sites),
     permits: names(lists.permits),
-    packages,
+    // In the same order as the Packages page.
+    packages: workTree(packages, subPackages).flatMap((s) => s.packages.map((p) => ({ ...p, subs: p.subPackages }))),
     ppe: ppeTypes.items.map((type) => ({
       name: type.name,
       is_active: type.is_active,
@@ -381,25 +486,26 @@ function knownNames(lists: Lists, packages: PackageItem[], ppeTypes: PpeTypes) {
 
 type ImportProps = {
   lists: Lists;
-  packages: PackageItem[];
+  packages: ScopePackage[];
+  subPackages: ScopeSubPackage[];
   ppeTypes: PpeTypes;
   /** Worker IDs that are already in the list. */
   existing: ReadonlySet<string>;
   onClose: () => void;
 };
 
-function ImportDialog({ lists, packages, ppeTypes, existing, onClose }: ImportProps) {
+function ImportDialog({ lists, packages, subPackages, ppeTypes, existing, onClose }: ImportProps) {
   const [parsed, setParsed] = useState<ParsedWorkers | null>(null);
   const [pending, start] = useTransition();
   const BATCH = 50;
-  const known = knownNames(lists, packages, ppeTypes);
+  const known = knownNames(lists, packages, subPackages, ppeTypes);
   const template = () => {
     const on = <T extends { is_active: boolean }>(items: T[]) => items.filter((i) => i.is_active);
     return workerTemplate({
       ...known,
       trades: on(lists.trades).map((t) => t.name),
       sites: on(lists.sites).map((s) => s.name),
-      packages: on(packages),
+      packages: on(known.packages),
       ppe: on(known.ppe),
     });
   };
@@ -446,7 +552,8 @@ function ImportDialog({ lists, packages, ppeTypes, existing, onClose }: ImportPr
           >
             Download the template
           </a>
-          . It has a column for each of your current packages and PPE types. For a package write Yes. For PPE write the
+          . It has a column for each of your current packages and PPE types. For a package write its
+          sub-packages, such as L2;L3, or Yes for the whole package. For PPE write the
           sub-category, or Yes if there is none. Separate several entries with a semicolon. New workers need a Worker ID,
           FIN, name, trade and PIN. If the Worker ID already exists, only the filled cells change. In Excel, format the
           PIN and WP No columns as Text so leading zeros stay.

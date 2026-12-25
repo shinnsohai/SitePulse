@@ -16,8 +16,11 @@ type Props = {
   className?: string;
 };
 
-/** For a filter beside a search box, where the label sits on the same line. */
-export const INLINE = "flex w-64 items-center gap-2 text-sm font-medium";
+/** For a filter beside a search box, with its label above. */
+export const SHORT = "w-40 space-y-1.5 text-sm font-medium";
+
+/** An option whose value is what people read. */
+export const named = (name: string) => ({ value: name, label: name });
 
 /** A dropdown of tick boxes. It stays open, so several can be ticked in one go. */
 export function MultiSelect({ label, all, options, value, onChange, disabled, className }: Props) {

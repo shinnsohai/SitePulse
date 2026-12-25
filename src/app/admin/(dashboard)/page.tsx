@@ -2,15 +2,30 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { HeadcountChart, StatusChart, TrendChart } from "@/components/admin/charts";
 import { Filters } from "@/components/admin/filters";
+import { DeviceAlerts } from "@/components/admin/device-alerts";
 import { LocationAlerts } from "@/components/admin/location-alerts";
 import { PpeStatus } from "@/components/admin/ppe-status";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/admin-auth";
-import { loadList, loadLocationAlerts, loadPackages, loadPpe } from "@/lib/admin-data";
+import { loadDeviceAlerts, loadLocationAlerts, loadPpe } from "@/lib/admin-data";
 import { flagMissedClockOuts } from "@/lib/attendance";
-import { fetchReport, parseFilters, reportQuery, type SearchParams, summarise, toQuery } from "@/lib/attendance-report";
+import {
+  FLAGS,
+  type FlagKey,
+  fetchReport,
+  NO_TRADE,
+  parseFilters,
+  recordsHref,
+  reportQuery,
+  type SearchParams,
+  summarise,
+  toQuery,
+  tradeCondition,
+} from "@/lib/attendance-report";
 import { addDays, formatDay, sgDate } from "@/lib/dates";
+import { loadList, loadPackages } from "@/lib/reference-data";
+import type { AttendanceStatus } from "@/lib/database.types";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Overview" };
@@ -19,18 +34,19 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const { supabase } = await requireAdmin();
   await flagMissedClockOuts();
   const params = await searchParams;
-  const parsed = parseFilters({ ...params, q: undefined });
+  const parsed = parseFilters({ ...params, q: undefined, flag: undefined });
   const filters = { ...parsed, to: parsed.from };
   const day = filters.from;
   const week = Array.from({ length: 7 }, (_, i) => addDays(day, i - 6));
 
   const activeWorkers = supabase.from("workers").select("id", { count: "exact", head: true }).eq("is_active", true);
-  const [{ packages, subPackages }, trades, active, ppe, location, rows, trend] = await Promise.all([
-    loadPackages(supabase),
-    loadList(supabase, "trades"),
-    filters.trades.length ? activeWorkers.in("trade", filters.trades) : activeWorkers,
+  const [{ packages, subPackages }, trades, active, ppe, location, devices, rows, trend] = await Promise.all([
+    loadPackages(),
+    loadList("trades"),
+    filters.trades.length ? activeWorkers.or(tradeCondition(filters.trades)) : activeWorkers,
     loadPpe(supabase, { current: true }),
     loadLocationAlerts(supabase),
+    loadDeviceAlerts(supabase),
     fetchReport(supabase, filters),
     Promise.all(
       week.map(async (date) => {
@@ -47,9 +63,14 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   if (active.error) throw new Error("Could not count workers");
   const s = summarise(rows);
 
-  const query = toQuery({ ...params, from: day, to: day }, ["from", "to", "shift", "package", "sub", "trade", "status"]);
-  const flaggedQuery = new URLSearchParams(query);
-  flaggedQuery.set("status", "Flagged");
+  // Every figure below opens the records that it counts.
+  const query = toQuery(
+    { ...params, from: day, to: day },
+    ["from", "to", "shift", "site", "package", "sub", "trade", "status"],
+  ).toString();
+  const withStatus = (status: AttendanceStatus) => recordsHref(query, { status });
+  const workersQuery = new URLSearchParams([["show", "active"], ...filters.trades.map((t) => ["trade", t])]);
+  const flagNote = (["outside", "uncertain", "face", "missed"] satisfies FlagKey[]).filter((key) => s.flags[key] > 0);
   const isToday = day === sgDate(new Date());
 
   return (
@@ -62,57 +83,81 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           View records
         </Link>
       </div>
+      <DeviceAlerts {...devices} />
       <LocationAlerts {...location} />
       <Filters mode="day" packages={packages} subPackages={subPackages} trades={trades.map((t) => t.name)} />
+      <p className="text-muted-foreground">Click any figure, bar, slice or day to see its records.</p>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Kpi label="Total active workers" value={active.count ?? 0} note={filters.trades.join(", ") || "All trades"} />
-        <Kpi label={isToday ? "Clocked in today" : "Clocked in"} value={s.headcount} note="Different workers" />
-        <Kpi label="Completed shifts" value={s.completed} note="Clocked out, nothing to check" />
-        <Link
-          href={`/admin/attendance?${flaggedQuery}`}
-          className="rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-ring"
-        >
-          <Kpi
-            label="Flagged exceptions"
-            value={s.flagged}
-            note={`${s.geofenceFlags} location, ${s.faceFlags} face, ${s.missedClockOuts} missed clock-out`}
-            alert={s.flagged > 0}
-          />
-        </Link>
+        <Kpi
+          label="Total active workers"
+          value={active.count ?? 0}
+          note={filters.trades.join(", ") || "All trades"}
+          href={`/admin/workers?${workersQuery}`}
+        />
+        <Kpi label={isToday ? "Clocked in today" : "Clocked in"} value={s.headcount} note="Different workers" href={recordsHref(query, {})} />
+        <Kpi label="Completed shifts" value={s.completed} note="Clocked out, nothing to check" href={withStatus("Completed")} />
+        <Kpi
+          label="Flagged exceptions"
+          value={s.flagged}
+          href={withStatus("Flagged")}
+          alert={s.flagged > 0}
+          note={
+            flagNote.length === 0
+              ? "Nothing to check"
+              : flagNote.map((key, i) => (
+                  <span key={key}>
+                    {i > 0 && ", "}
+                    <Link
+                      href={recordsHref(query, { flag: key })}
+                      className="relative z-10 underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring"
+                    >
+                      {s.flags[key]} {FLAGS[key].label.toLowerCase()}
+                    </Link>
+                  </span>
+                ))
+          }
+        />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-5">
         <ChartCard title="Headcount by package and shift" className="lg:col-span-3">
-          <HeadcountChart label="Package" data={s.byPackage} />
+          <HeadcountChart label="Package" data={s.byPackage} query={query} filter="package" />
         </ChartCard>
         <ChartCard title="Status breakdown" className="lg:col-span-2">
-          <StatusChart data={s.byStatus} />
+          <StatusChart data={s.byStatus} query={query} />
         </ChartCard>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <ChartCard title="Headcount by trade and shift">
-          <HeadcountChart label="Trade" data={s.byTrade} rows />
+          <HeadcountChart label="Trade" data={s.byTrade} query={query} filter="trade" rows />
         </ChartCard>
         <ChartCard title="Attendance records, last 7 days">
-          <TrendChart data={trend} />
+          <TrendChart data={trend} query={query} />
         </ChartCard>
       </div>
       <PpeStatus
-        rows={ppe.filter((r) => r.worker_is_active && (filters.trades.length === 0 || filters.trades.includes(r.trade ?? "")))}
+        rows={ppe.filter((r) => r.worker_is_active && (filters.trades.length === 0 || filters.trades.includes(r.trade ?? NO_TRADE)))}
         workers={active.count ?? 0}
+        trades={filters.trades}
       />
     </>
   );
 }
 
-function Kpi({ label, value, note, alert }: { label: string; value: number; note: string; alert?: boolean }) {
+/** The whole card opens `href`. Links inside the note lie above it. */
+function Kpi(p: { label: string; value: number; note: React.ReactNode; href: string; alert?: boolean }) {
   return (
-    <Card className={alert ? "h-full ring-2 ring-destructive" : "h-full"}>
+    <Card className={cn("relative h-full hover:bg-muted", p.alert && "ring-2 ring-destructive")}>
       <CardContent>
-        <p className="font-medium">{label}</p>
-        <p className="mt-1 font-heading text-4xl font-semibold">{value}</p>
-        <p className="mt-1 text-muted-foreground">{note}</p>
+        <Link
+          href={p.href}
+          className="font-medium outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-3 focus-visible:after:ring-ring"
+        >
+          {p.label}
+        </Link>
+        <p className="mt-1 font-heading text-4xl font-semibold">{p.value}</p>
+        <p className="mt-1 text-muted-foreground">{p.note}</p>
       </CardContent>
     </Card>
   );

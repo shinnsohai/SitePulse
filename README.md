@@ -78,7 +78,7 @@ Before going live, set each package's real location in **Packages**. The sample 
 ## Deploy to Vercel
 
 1. In the Vercel project, open **Settings > Environment Variables** and add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` for **Production**, with the values from **Supabase > Project Settings > API**.
-2. Run every migration on that Supabase project, and create an admin account (steps 3 and 4 above).
+2. Run every migration on that Supabase project before the code that needs it goes live, and create an admin account (steps 3 and 4 above).
 3. Open **Deployments** and choose **Redeploy**. The two `NEXT_PUBLIC_` values are read when the app is built, so changing them does nothing until then.
 
 If a setting is missing, the worker and admin pages name it.
@@ -100,13 +100,25 @@ If a setting is missing, the worker and admin pages name it.
 
 **Trade / designation.** One field, chosen from a list. Admins keep the list under **Workers > Lists**, or add one from the dropdown while adding a worker. Each attendance record keeps the trade the worker had at clock-in, so changing a worker's trade does not alter past records. Renaming a trade does.
 
-**Worker details.** Each worker has a FIN, named employer, WP number, nationality, date of birth, passport number, and any number of permits, sites and packages. Permits and sites come from **Workers > Lists**. Only admins can read these details. The sites and packages on a worker are for reference and do not limit where they can clock in.
+**Site > Package > Sub-package.** Each package belongs to one site. Packages from before this was added sit under **No site yet** until an admin chooses one, and keep working. Workers are assigned to packages and, if you like, sub-packages; their site follows from the package. The Workers page groups people this way, and someone with two packages is listed under both. When clocking in, workers see their own packages first. They can choose another one, and the record then says that it is not one of theirs.
 
-**Import and export.** **Workers > Import CSV** has a template with one column for each current package and PPE type. A new Worker ID adds a worker. An existing one changes only the filled cells, and PPE is added but never removed. **Export** saves the workers shown as Excel or CSV with the same columns, so the CSV can be edited and imported again. PINs are never exported.
+**Geofence map.** Each package has its own circle, set on a map under **Packages**: tap to place it, drag the pin to move it, drag the white dot or type metres to change the distance. The map is [Leaflet](https://leafletjs.com) with OneMap tiles from the Singapore Land Authority, whose credit line must stay visible. Clicking a distance on an alert or record shows that clocking beside the circle as it is set today.
+
+**Worker details.** Each worker has a FIN, named employer, WP number, nationality, date of birth, passport number, and any number of permits and packages. Permits and sites come from **Workers > Lists**. Only admins can read these details.
+
+**Import and export.** **Workers > Import CSV** has a template with one column for each current package and PPE type. In a package column, write its sub-packages separated by `;`, or Yes for the whole package. A new Worker ID adds a worker. An existing one changes only the filled cells, and PPE is added but never removed. **Export** saves the workers shown as Excel or CSV with the same columns, so the CSV can be edited and imported again. PINs are never exported.
 
 **PPE.** Admins set up PPE types and their sub-categories under **PPE > PPE types**, then issue items to a worker with a date and up to 6 proof photos of 5 MB each. Workers see their own items under **My PPE**. With **Add my PPE** they can register what they already have, choosing only from the active PPE types and sub-categories and sending at least one photo. Admins see these marked **Added by worker**. Workers can also send proof photos for an item that has none, and report damage with optional photos. They can add, change and remove photos until they send them; after that only an admin can. Photos are made smaller in the browser before they are uploaded. Reports show on the overview until an admin replaces the item, marks it returned, or marks it still usable. Photos are kept in the private `ppe-photos` bucket.
 
 **Outside the site.** A worker outside the geofence can still clock in and out. The record is saved as `Flagged` with the position and distance, and the worker is told at once and sees it under **Clock** for 30 days. Admins get a count on **Overview** and a list there until they mark each alert seen. The attendance record keeps the location for good. Alerts show only inside the app, which checks for new ones every minute while **Overview** is open.
+
+**Uncertain location.** The phone gets up to 15 seconds to improve its GPS. If the reading is still too vague to tell inside from outside, the record is `Flagged` as "Location Uncertain" and is not counted as outside.
+
+**Phones.** Each sign-in, clock-in and clock-out saves the phone type, browser, screen size, IP address and a hidden ID that stays in the browser after signing out. Admins get an alert when a worker uses a phone that is new for them, and a stronger one when two workers used the same phone within 30 days. Nobody is blocked. A worker's first phone raises no alert. Clearing the browser, a private window, another browser, or opening the app from an iPhone's home screen for the first time all count as a new phone. These details are deleted after 12 months; the attendance record stays.
+
+**Overview.** Every figure, bar, slice and day opens the records that it counts.
+
+**Speed.** Phones keep the face-check files after the first visit. Packages, sites, trades, permits and PPE types are kept on the server until an admin changes one, or for 5 minutes if they are changed directly in Supabase. Attendance is always read live. Workers can add the app to their home screen.
 
 **Face mismatch.** Nothing is saved at first. The worker can scan again or send the record as `Flagged`. A record with no GPS position cannot be sent.
 
@@ -121,5 +133,7 @@ The look follows `DESIGN.md`, the words used in the code are defined in `GLOSSAR
 ## Limits to know about
 
 - **Not proof against deliberate fraud.** There is no liveness check, so a printed photo may pass, and GPS can be faked on a modified phone. Admins should review the photos.
-- **Personal data.** FINs, passport and work permit numbers, dates of birth, face data and photos are personal data under Singapore's PDPA. Get consent and decide how long to keep them. The app does not delete old photos by itself.
+- **Shared phones raise alerts.** There is no kiosk mode yet for one phone that a whole crew uses.
+- **Phone checks can be avoided.** Someone can clear the browser, which shows as a new phone, or hand over their own phone. Compare the photos.
+- **Personal data.** FINs, passport and work permit numbers, dates of birth, IP addresses, face data and photos are personal data under Singapore's PDPA. Get consent and decide how long to keep them. The app does not delete old photos by itself.
 - **No editing of attendance.** Admins can review and export records, but not correct them in the app.

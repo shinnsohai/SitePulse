@@ -103,3 +103,22 @@
     @apply rounded-xl border-2 border-destructive bg-card p-4 text-lg font-semibold;
   }
 }
+
+/* The map's drag handles: a 28 px area to grab, larger than what is seen. */
+.map-handle {
+  display: block;
+  width: 28px;
+  height: 28px;
+  border: 6px solid transparent;
+  border-radius: 9999px;
+  background-clip: padding-box;
+}
+.map-handle-pin {
+  background-color: var(--foreground);
+  box-shadow: inset 0 0 0 3px #ffffff;
+}
+.map-handle-edge {
+  background-color: #ffffff;
+  box-shadow: inset 0 0 0 4px var(--ring);
+  cursor: ew-resize;
+}

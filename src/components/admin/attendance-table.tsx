@@ -1,19 +1,21 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, MapPin, ScanFace, TriangleAlert, UserRound } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, CircleHelp, MapPin, ScanFace, Smartphone, TriangleAlert, UserRound } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import { BAD, GOOD } from "@/components/admin/badge-tones";
+import { LocationDialog, type ShownLocation } from "@/components/admin/location-dialog";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { SortKey } from "@/lib/attendance-report";
-import type { AttendanceReportRow, AttendanceStatus } from "@/lib/database.types";
+import type { AttendanceReportRow, AttendanceStatus, ClockDevice } from "@/lib/database.types";
 import { formatDateTime, formatDay, formatTime, sgDate } from "@/lib/dates";
+import { shortDeviceId } from "@/lib/device-info";
 import { isFaceMatch, MATCH_THRESHOLD } from "@/lib/face-match";
-import { formatDistance, mapsUrl } from "@/lib/geo";
+import { formatDistance } from "@/lib/geo";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -36,6 +38,7 @@ const STATUS_STYLE: Record<AttendanceStatus, string> = {
 export function AttendanceTable({ rows, photos, total, page, pages, sort, ascending, query }: Props) {
   const [selected, setSelected] = useState<AttendanceReportRow | null>(null);
   const [open, setOpen] = useState(false);
+  const [location, setLocation] = useState<ShownLocation | null>(null);
 
   const link = (changes: Record<string, string>) => {
     const params = new URLSearchParams(query);
@@ -100,7 +103,11 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
                 <TableCell>{r.shift}</TableCell>
                 <TableCell>
                   <p>{r.package_name}</p>
-                  <p className="text-muted-foreground">{r.sub_package_name}</p>
+                  <p className="text-muted-foreground">
+                    {r.sub_package_name}
+                    {r.site && `, ${r.site}`}
+                  </p>
+                  {r.package_unassigned && <p className="text-xs text-muted-foreground">Not one of their packages</p>}
                 </TableCell>
                 <TableCell><Time iso={r.clock_in_at} date={r.attendance_date} /></TableCell>
                 <TableCell>
@@ -113,18 +120,18 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
                   <Pair>
                     <GpsBadge
                       label="In"
-                      lat={r.clock_in_lat}
-                      lng={r.clock_in_lng}
                       distance={r.clock_in_distance_m}
                       within={r.clock_in_within_fence}
+                      uncertain={r.clock_in_location_uncertain}
+                      onOpen={() => setLocation(locationOf(r))}
                     />
                     {r.clock_out_lat !== null && r.clock_out_lng !== null && (
                       <GpsBadge
                         label="Out"
-                        lat={r.clock_out_lat}
-                        lng={r.clock_out_lng}
                         distance={r.clock_out_distance_m}
                         within={r.clock_out_within_fence ?? true}
+                        uncertain={r.clock_out_location_uncertain}
+                        onOpen={() => setLocation(locationOf(r))}
                       />
                     )}
                   </Pair>
@@ -156,6 +163,9 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
                   </Badge>
                   {r.flag_reason && (
                     <p className="mt-1 max-w-48 text-xs whitespace-normal text-muted-foreground">{r.flag_reason}</p>
+                  )}
+                  {(r.clock_in_device?.is_new || r.clock_out_device?.is_new) && (
+                    <Badge variant="outline" className="mt-1"><Smartphone aria-hidden /> New phone</Badge>
                   )}
                 </TableCell>
               </TableRow>
@@ -199,6 +209,7 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
                   time={formatDateTime(selected.clock_in_at)}
                   live={photos[selected.clock_in_photo_url ?? ""]}
                   enrolled={photos[selected.clock_in_reference_url ?? ""]}
+                  device={selected.clock_in_device}
                 >
                   <FaceBadge label="Face" score={selected.clock_in_face_match_score} />
                 </Evidence>
@@ -207,6 +218,7 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
                   time={selected.clock_out_at ? formatDateTime(selected.clock_out_at) : "Not clocked out"}
                   live={photos[selected.clock_out_photo_url ?? ""]}
                   enrolled={photos[selected.clock_out_reference_url ?? ""]}
+                  device={selected.clock_out_device}
                 >
                   {selected.clock_out_at && <FaceBadge label="Face" score={selected.clock_out_face_match_score} />}
                 </Evidence>
@@ -220,8 +232,20 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
           )}
         </DialogContent>
       </Dialog>
+      {location && <LocationDialog location={location} onClose={() => setLocation(null)} />}
     </>
   );
+}
+
+function locationOf(r: AttendanceReportRow): ShownLocation {
+  const points = [
+    { lat: r.clock_in_lat, lng: r.clock_in_lng, accuracy: r.clock_in_accuracy_m, outside: !r.clock_in_within_fence, label: "Clock in" },
+  ];
+  if (r.clock_out_lat !== null && r.clock_out_lng !== null) {
+    const outside = r.clock_out_within_fence === false;
+    points.push({ lat: r.clock_out_lat, lng: r.clock_out_lng, accuracy: r.clock_out_accuracy_m, outside, label: "Clock out" });
+  }
+  return { title: `${r.worker_name}, ${formatDay(r.attendance_date)}`, packageName: r.package_name, fence: r, points };
 }
 
 const Missing = () => <span className="text-muted-foreground">–</span>;
@@ -241,22 +265,19 @@ function Time({ iso, date }: { iso: string; date: string }) {
   );
 }
 
-function GpsBadge(p: { label: string; lat: number; lng: number; distance: number | null; within: boolean }) {
-  const Icon = p.within ? MapPin : TriangleAlert;
+/** Opens the map. */
+function GpsBadge(p: { label: string; distance: number | null; within: boolean; uncertain: boolean; onOpen: () => void }) {
+  const unclear = p.distance === null || p.uncertain;
+  const Icon = p.uncertain ? CircleHelp : p.within ? MapPin : TriangleAlert;
+  const meaning = p.distance === null ? "No location set for the package" : p.uncertain ? "Location uncertain: weak GPS" : p.within ? "On site" : "Outside the site";
   return (
     <Badge
       variant="outline"
-      className={cn("h-6 hover:underline", p.distance === null ? "bg-secondary" : p.within ? GOOD : BAD)}
-      render={
-        <a
-          href={mapsUrl(p.lat, p.lng)}
-          target="_blank"
-          rel="noreferrer"
-          title={p.distance === null ? "No geofence set" : p.within ? "Inside geofence" : "Outside geofence"}
-        />
-      }
+      className={cn("h-6 cursor-pointer hover:underline", unclear ? "bg-secondary" : p.within ? GOOD : BAD)}
+      render={<button type="button" title={`${meaning}. Show on the map`} onClick={p.onOpen} />}
     >
       <Icon aria-hidden /> {p.label} {p.distance === null ? "map" : formatDistance(p.distance)}
+      {p.uncertain && " unsure"}
     </Badge>
   );
 }
@@ -293,6 +314,7 @@ function Evidence(p: {
   time: string;
   live: string | undefined;
   enrolled: string | undefined;
+  device: ClockDevice | null;
   children: React.ReactNode;
 }) {
   return (
@@ -306,6 +328,20 @@ function Evidence(p: {
         <Figure caption="Photo taken" src={p.live} alt={`${p.title}: photo taken`} />
         <Figure caption="Enrolled face" src={p.enrolled} alt={`${p.title}: enrolled face it was compared with`} />
       </div>
+      {p.device && (
+        <p className="flex items-start gap-1.5">
+          <Smartphone aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span>
+            {p.device.is_new && <strong className="font-semibold">New phone. </strong>}
+            {p.device.device_type}, {p.device.browser}
+            <span className="block text-xs text-muted-foreground">
+              {[`Phone ID ${shortDeviceId(p.device.device_id)}`, p.device.screen && `screen ${p.device.screen}`, p.device.ip && `IP ${p.device.ip}`]
+                .filter(Boolean)
+                .join(", ")}
+            </span>
+          </span>
+        </p>
+      )}
     </section>
   );
 }

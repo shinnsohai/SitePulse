@@ -3,9 +3,13 @@
 import { LoaderCircle } from "lucide-react";
 import { useActionState, useState } from "react";
 import { loginWorker } from "@/app/worker/actions";
+import { readDevice } from "@/lib/device-client";
 
 export function WorkerLoginForm() {
-  const [error, action, pending] = useActionState(loginWorker, null);
+  const [error, action, pending] = useActionState(async (last: string | null, form: FormData) => {
+    form.set("device", await readDevice());
+    return loginWorker(last, form);
+  }, null);
   // Controlled, so a wrong PIN does not make the worker retype their ID.
   const [code, setCode] = useState("");
   return (
@@ -42,6 +46,10 @@ export function WorkerLoginForm() {
         {pending && <LoaderCircle aria-hidden className="animate-spin" />} Sign in
       </button>
       <p className="text-center text-base text-muted-foreground">No ID or forgot your PIN? Ask your supervisor.</p>
+      <p className="text-center text-base text-muted-foreground">
+        We save your phone type, browser and internet address when you sign in and clock, so nobody can clock in for you.
+        We delete them after 12 months.
+      </p>
     </form>
   );
 }

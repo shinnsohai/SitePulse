@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { PpeList } from "@/components/worker/ppe-list";
-import { loadPpeTypes } from "@/lib/admin-data";
 import { sgDate } from "@/lib/dates";
 import { signPhotos } from "@/lib/photos";
+import { loadPpeTypes } from "@/lib/reference-data";
 import { createServiceClient, PPE_BUCKET } from "@/lib/supabase/service";
 import { requireWorker } from "@/lib/worker-session";
 
@@ -17,7 +17,7 @@ export default async function WorkerPpePage() {
     .eq("worker_id", worker.id)
     .is("returned_at", null)
     .order("item_name"),
-    loadPpeTypes(db),
+    loadPpeTypes(),
   ]);
   if (error) throw new Error(`Could not load PPE: ${error.message}`);
   const links = await signPhotos(db, PPE_BUCKET, data.flatMap((r) => r.photos));

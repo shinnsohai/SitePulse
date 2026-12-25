@@ -26,7 +26,7 @@ afterEach(cleanup);
 const PKG = "00000000-0000-4000-8000-000000000001";
 
 it("keeps every ticked filter when another is ticked before the page answers", async () => {
-  render(<Filters mode="range" packages={[{ id: PKG, name: "Lifting" }]} subPackages={[]} trades={["Rigger"]} />);
+  render(<Filters mode="range" packages={[{ id: PKG, name: "Lifting", site: null }]} subPackages={[]} trades={["Rigger"]} />);
   const tick = async (filter: string, option: string) => {
     fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${filter}`) }));
     fireEvent.click(await screen.findByRole("checkbox", { name: option }));

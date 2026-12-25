@@ -1,12 +1,13 @@
 import Papa from "papaparse";
 import { type ImportRow, importRowSchema, workerSchema } from "@/lib/validation";
+import { workerSites } from "@/lib/work-scope";
 
 /** What admins have set up. The template, the import and the export all follow it. */
 export type KnownNames = {
   trades: string[];
   sites: string[];
   permits: string[];
-  packages: { code: string; name: string }[];
+  packages: { code: string; name: string; site: string | null; subs: { id: string; code: string; name: string }[] }[];
   ppe: { name: string; subs: string[] }[];
 };
 export type ParsedWorkers = { rows: ImportRow[]; errors: string[] };
@@ -45,7 +46,7 @@ const HEADERS: Record<string, string> = {
 };
 const TEXT = ["full_name", "fin", "pin", "named_employer", "wp_no", "nationality", "date_of_birth", "passport_no"] as const;
 
-const packageColumn = (p: { code: string }) => `Package: ${p.code}`;
+const packageColumn = (p: { code: string; site: string | null }) => `Package: ${p.site ? `${p.site} > ` : ""}${p.code}`;
 const ppeColumn = (p: { name: string }) => `PPE: ${p.name}`;
 const DETAIL_COLUMNS = [
   "Worker ID",
@@ -61,7 +62,7 @@ const DETAIL_COLUMNS = [
   "Passport No",
 ];
 
-/** One column for each package and PPE type, so it changes whenever they do. */
+/** One column for each package and PPE type, so it changes whenever they do. A package's column also takes its sub-packages. */
 export function workerTemplate(lists: KnownNames): string {
   const columns = [
     ...DETAIL_COLUMNS,
@@ -106,7 +107,7 @@ export function parseWorkerCsv(text: string, lists: KnownNames, existing: Readon
   if (!fields.includes("worker_code")) return { rows: [], errors: ["The first row must have a Worker ID column."] };
 
   const headerErrors: string[] = [];
-  const packages: { header: string; code: string }[] = [];
+  const packages: { header: string; pkg: KnownNames["packages"][number] }[] = [];
   const ppe: { header: string; type: KnownNames["ppe"][number] }[] = [];
   for (const header of fields) {
     const [, kind, name] = header.match(/^(package|ppe)\s*:\s*(.+)$/i) ?? [];
@@ -116,8 +117,10 @@ export function parseWorkerCsv(text: string, lists: KnownNames, existing: Readon
       if (type) ppe.push({ header, type });
       else headerErrors.push(`The column ${header} is not in your PPE types.`);
     } else {
-      const found = lists.packages.find((p) => same(p.code, name) || same(p.name, name));
-      if (found) packages.push({ header, code: found.code });
+      // The site before ">" is only there for the reader: a code belongs to one package.
+      const typed = name.split(">").at(-1) ?? name;
+      const found = lists.packages.find((p) => same(p.code, typed) || same(p.name, typed));
+      if (found) packages.push({ header, pkg: found });
       else headerErrors.push(`The column ${header} is not in your packages.`);
     }
   }
@@ -162,10 +165,20 @@ export function parseWorkerCsv(text: string, lists: KnownNames, existing: Readon
     }
 
     const filled = packages.filter((p) => cell(p.header));
-    for (const { header } of filled) {
-      if (!isYes(cell(header)) && !isNo(cell(header))) return `Write Yes or leave ${header} empty.`;
+    if (filled.length > 0) {
+      row.packages = [];
+      row.sub_packages = [];
+      for (const { header, pkg } of filled) {
+        if (isNo(cell(header))) continue;
+        row.packages.push(pkg.code);
+        for (const typed of split(cell(header))) {
+          if (isYes(typed)) continue;
+          const sub = pkg.subs.find((s) => same(s.code, typed)) ?? pkg.subs.find((s) => same(s.name, typed));
+          if (!sub) return `${typed} is not a sub-package of ${pkg.code}. Write Yes, its sub-packages, or leave it empty.`;
+          row.sub_packages.push(sub.id);
+        }
+      }
     }
-    if (filled.length > 0) row.packages = filled.filter((p) => isYes(cell(p.header))).map((p) => p.code);
 
     const held: NonNullable<ImportRow["ppe"]> = [];
     const add = (type: KnownNames["ppe"][number], typed: string): string | null => {
@@ -221,6 +234,7 @@ export const EMPTY_WORKER = {
   date_of_birth: "",
   passport_no: "",
   packages: [],
+  sub_packages: [],
 };
 
 export type ExportWorker = {
@@ -236,6 +250,7 @@ export type ExportWorker = {
   date_of_birth: string | null;
   passport_no: string | null;
   packages: string[];
+  sub_packages: string[];
   ppe: { item: string; sub: string | null }[];
   is_active: boolean;
   enrolled_at: string | null;
@@ -255,10 +270,13 @@ export function exportTable(workers: ExportWorker[], lists: Pick<KnownNames, "pa
       w.named_employer ?? "",
       w.wp_no ?? "",
       w.nationality ?? "",
-      w.sites.join(";"),
+      workerSites(w, lists.packages).join(";"),
       w.date_of_birth?.split("-").reverse().join("/") ?? "",
       w.passport_no ?? "",
-      ...lists.packages.map((p) => (w.packages.includes(p.code) ? "Yes" : "")),
+      ...lists.packages.map((p) => {
+        if (!w.packages.includes(p.code)) return "";
+        return p.subs.filter((s) => w.sub_packages.includes(s.id)).map((s) => s.code).join(";") || "Yes";
+      }),
       ...lists.ppe.map((type) =>
         w.ppe
           .filter((p) => p.item === type.name)

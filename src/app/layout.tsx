@@ -9,6 +9,7 @@ const code = Geist_Mono({ variable: "--font-code", subsets: ["latin"] });
 export const metadata: Metadata = {
   title: { default: "Site Pulse by Clarity E&C", template: "%s | Site Pulse by Clarity E&C" },
   description: "Construction manpower attendance and verification",
+  appleWebApp: { title: "Site Pulse" },
 };
 export const viewport: Viewport = { themeColor: "#ffffff" };
 

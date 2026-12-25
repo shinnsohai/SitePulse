@@ -1,25 +1,24 @@
 "use client";
 
-import { LocateFixed, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
+import { Building2, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
-import { deleteItem, savePackage, saveSubPackage, setItemActive } from "@/app/admin/actions";
+import { deleteItem, saveListItem, savePackage, saveSubPackage, setItemActive } from "@/app/admin/actions";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
+import { PackageDialog } from "@/components/admin/package-dialog";
 import { useAction } from "@/components/admin/use-action";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
-import type { Package, SubPackage } from "@/lib/database.types";
-import { mapsUrl } from "@/lib/geo";
-import { getPosition } from "@/lib/geo-client";
+import type { ListItem, Package, SubPackage } from "@/lib/database.types";
+import { NO_SITE, workTree } from "@/lib/work-scope";
 
 type DialogState =
-  | { name: "package"; pkg: Package | null }
+  | { name: "package"; pkg: Package | null; site: string | null }
   | { name: "sub"; pkg: Package; sub: SubPackage | null }
   | { name: "delete"; table: "packages" | "sub_packages"; id: string; label: string }
   | null;
 
-export function PackagesManager({ packages, subPackages }: { packages: Package[]; subPackages: SubPackage[] }) {
+export function PackagesManager({ packages, subPackages, sites }: { packages: Package[]; subPackages: SubPackage[]; sites: ListItem[] }) {
   const { pending, run } = useAction();
   const [open, setOpen] = useState<DialogState>(null);
   const close = () => setOpen(null);
@@ -49,73 +48,94 @@ export function PackagesManager({ packages, subPackages }: { packages: Package[]
     </div>
   );
 
+  const card = ({ subPackages: areas, ...pkg }: Package & { subPackages: SubPackage[] }) => (
+    <Card key={pkg.id}>
+      <CardContent className="space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className={pkg.is_active ? "min-w-0" : "min-w-0 text-muted-foreground"}>
+            <h3 className="font-heading text-xl font-semibold">{pkg.name}</h3>
+            <p>{pkg.code}</p>
+          </div>
+          {controls("packages", pkg, () => setOpen({ name: "package", pkg, site: null }))}
+        </div>
+        <p className="flex items-center gap-1.5">
+          <MapPin aria-hidden className="size-4 shrink-0" />
+          {pkg.site_lat !== null && pkg.site_lng !== null ? (
+            <button
+              type="button"
+              className="rounded text-left underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring"
+              onClick={() => setOpen({ name: "package", pkg, site: null })}
+            >
+              Within {pkg.geofence_radius_m} m of {pkg.site_lat}, {pkg.site_lng}
+            </button>
+          ) : (
+            "No location set, so workers can clock in from anywhere"
+          )}
+        </p>
+        <ul className="divide-y border-y">
+          {areas.map((sub) => (
+            <li key={sub.id} className="flex items-center justify-between gap-3 py-2">
+              <div className={sub.is_active ? "min-w-0" : "min-w-0 text-muted-foreground"}>
+                <p className="font-medium">{sub.name}</p>
+                <p className="font-mono text-muted-foreground">{sub.code}</p>
+              </div>
+              {controls("sub_packages", sub, () => setOpen({ name: "sub", pkg, sub }))}
+            </li>
+          ))}
+        </ul>
+        <Button variant="outline" onClick={() => setOpen({ name: "sub", pkg, sub: null })}>
+          <Plus aria-hidden /> Add sub-package
+        </Button>
+      </CardContent>
+    </Card>
+  );
+
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-heading text-3xl font-semibold">Packages</h1>
-        <Button onClick={() => setOpen({ name: "package", pkg: null })}>
+        <Button onClick={() => setOpen({ name: "package", pkg: null, site: null })}>
           <Plus aria-hidden /> Add package
         </Button>
       </div>
       {packages.length === 0 && (
         <p className="py-16 text-center text-muted-foreground">No packages yet. Add one so workers can clock in.</p>
       )}
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        {packages.map((pkg) => (
-          <Card key={pkg.id}>
-            <CardContent className="space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className={pkg.is_active ? "min-w-0" : "min-w-0 text-muted-foreground"}>
-                  <h2 className="font-heading text-xl font-semibold">{pkg.name}</h2>
-                  <p>{pkg.code}</p>
-                </div>
-                {controls("packages", pkg, () => setOpen({ name: "package", pkg }))}
-              </div>
-              <p className="flex items-center gap-1.5">
-                <MapPin aria-hidden className="size-4 shrink-0" />
-                {pkg.site_lat !== null && pkg.site_lng !== null ? (
-                  <span>
-                    <a
-                      className="underline underline-offset-4"
-                      href={mapsUrl(pkg.site_lat, pkg.site_lng)}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {pkg.site_lat}, {pkg.site_lng}
-                    </a>
-                    , within {pkg.geofence_radius_m} m
-                  </span>
-                ) : (
-                  "No location set, so workers can clock in from anywhere"
-                )}
-              </p>
-              <ul className="divide-y border-y">
-                {subPackages
-                  .filter((s) => s.package_id === pkg.id)
-                  .map((sub) => (
-                    <li key={sub.id} className="flex items-center justify-between gap-3 py-2">
-                      <div className={sub.is_active ? "min-w-0" : "min-w-0 text-muted-foreground"}>
-                        <p className="font-medium">{sub.name}</p>
-                        <p className="font-mono text-muted-foreground">{sub.code}</p>
-                      </div>
-                      {controls("sub_packages", sub, () => setOpen({ name: "sub", pkg, sub }))}
-                    </li>
-                  ))}
-              </ul>
-              <Button variant="outline" onClick={() => setOpen({ name: "sub", pkg, sub: null })}>
-                <Plus aria-hidden /> Add sub-package
+      {workTree(packages, subPackages).map(({ site, packages: held }) => (
+        <section key={site ?? ""} aria-label={site ?? NO_SITE} className="space-y-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <h2 className="flex items-center gap-2 font-heading text-2xl font-semibold">
+              <Building2 aria-hidden className="size-5" /> {site ?? NO_SITE}
+            </h2>
+            {site === null ? (
+              <p className="text-muted-foreground">Edit each package to choose its site. Workers can still use them.</p>
+            ) : (
+              <Button variant="outline" size="sm" onClick={() => setOpen({ name: "package", pkg: null, site })}>
+                <Plus aria-hidden /> Add package here
               </Button>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+            )}
+          </div>
+          <div className="grid items-start gap-4 lg:grid-cols-2">{held.map(card)}</div>
+        </section>
+      ))}
 
       {open?.name === "package" && (
         <PackageDialog
           pkg={open.pkg}
+          site={open.site}
+          sites={sites}
           pending={pending}
           onClose={close}
-          onSubmit={(values) => run(() => savePackage(open.pkg?.id ?? null, values), "Package saved", close)}
+          onSubmit={(values, newSite) =>
+            run(
+              async () => {
+                const added = newSite === null ? null : await saveListItem("sites", null, newSite);
+                return added && !added.ok ? added : savePackage(open.pkg?.id ?? null, values);
+              },
+              "Package saved",
+              close,
+            )
+          }
         />
       )}
       {open?.name === "sub" && (
@@ -152,69 +172,5 @@ export function PackagesManager({ packages, subPackages }: { packages: Package[]
         />
       )}
     </>
-  );
-}
-
-type PackageValues = Parameters<typeof savePackage>[1];
-
-function PackageDialog(p: {
-  pkg: Package | null;
-  pending: boolean;
-  onClose: () => void;
-  onSubmit: (values: PackageValues) => void;
-}) {
-  const [lat, setLat] = useState(p.pkg?.site_lat?.toString() ?? "");
-  const [lng, setLng] = useState(p.pkg?.site_lng?.toString() ?? "");
-  const [locating, setLocating] = useState(false);
-
-  async function locate() {
-    setLocating(true);
-    try {
-      const here = await getPosition();
-      setLat(here.lat.toFixed(6));
-      setLng(here.lng.toFixed(6));
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not find your location.");
-    } finally {
-      setLocating(false);
-    }
-  }
-
-  return (
-    <FormDialog
-      title={p.pkg ? `Edit ${p.pkg.name}` : "Add package"}
-      submitLabel="Save"
-      pending={p.pending}
-      onClose={p.onClose}
-      onSubmit={(v) =>
-        p.onSubmit({
-          code: v.code,
-          name: v.name,
-          site_lat: v.site_lat,
-          site_lng: v.site_lng,
-          geofence_radius_m: v.geofence_radius_m,
-        })
-      }
-    >
-      <Field label="Name" name="name" required maxLength={120} defaultValue={p.pkg?.name} />
-      <Field label="Code" name="code" required maxLength={40} defaultValue={p.pkg?.code} hint="Short code used in charts and exports" />
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Latitude" name="site_lat" inputMode="text" value={lat} onChange={(e) => setLat(e.target.value)} />
-        <Field label="Longitude" name="site_lng" inputMode="text" value={lng} onChange={(e) => setLng(e.target.value)} />
-      </div>
-      <p className="-mt-2 text-xs text-muted-foreground">Leave both empty to allow clock-in from anywhere.</p>
-      <Button type="button" variant="outline" disabled={locating} onClick={() => void locate()}>
-        <LocateFixed aria-hidden /> {locating ? "Finding location…" : "Use my current location"}
-      </Button>
-      <Field
-        label="Allowed distance (metres)"
-        name="geofence_radius_m"
-        type="number"
-        min={10}
-        max={50000}
-        required
-        defaultValue={p.pkg?.geofence_radius_m ?? 500}
-      />
-    </FormDialog>
   );
 }

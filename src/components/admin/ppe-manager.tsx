@@ -6,7 +6,7 @@ import { useEffect, useEffectEvent, useId, useState } from "react";
 import { deletePpeIssue, getPpePhotos, savePpeIssue, setPpeStatus } from "@/app/admin/actions";
 import { BAD, GOOD } from "@/components/admin/badge-tones";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
-import { INLINE, MultiSelect } from "@/components/admin/multi-select";
+import { MultiSelect, named, SHORT } from "@/components/admin/multi-select";
 import { NativeSelect } from "@/components/admin/native-select";
 import { useAction } from "@/components/admin/use-action";
 import { PhotoPicker, usePhotoDraft } from "@/components/photo-picker";
@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { NO_TRADE } from "@/lib/attendance-report";
 import type { ListItem, PpeReportRow, PpeStatus, PpeSubItem } from "@/lib/database.types";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { cn } from "@/lib/utils";
@@ -35,6 +36,7 @@ const STATUS_STYLE: Record<PpeStatus, string> = {
   Returned: "border-transparent bg-secondary",
 };
 const FILTERS: Record<string, { label: string; test: (r: PpeReportRow) => boolean }> = {
+  "in-use": { label: "In use", test: (r) => r.status === "In use" },
   current: { label: "Held now", test: (r) => r.status !== "Returned" },
   damaged: { label: "Damage reported", test: (r) => r.status === "Damaged" },
   "no-photo": { label: "No proof photo", test: (r) => r.status !== "Returned" && r.photos.length === 0 },
@@ -48,15 +50,21 @@ export function PpeManager(p: {
   types: Types;
   workers: WorkerOption[];
   today: string;
-  initialFilter: string;
+  /** Filters from the address, for links from the overview. */
+  initial: { show: string[]; items: string[]; trades: string[]; workers: string[] };
   initialSearch: string;
 }) {
   const { pending, run } = useAction();
   const [open, setOpen] = useState<DialogState>(null);
   const [search, setSearch] = useState(p.initialSearch);
-  const [filter, setFilter] = useState(
-    p.initialFilter === "all" ? [] : [Object.hasOwn(FILTERS, p.initialFilter) ? p.initialFilter : "current"],
-  );
+  const [filter, setFilter] = useState(() => {
+    if (p.initial.show.includes("all")) return [];
+    const known = p.initial.show.filter((key) => Object.hasOwn(FILTERS, key));
+    return known.length ? known : ["current"];
+  });
+  const [items, setItems] = useState(p.initial.items);
+  const [trades, setTrades] = useState(p.initial.trades);
+  const [who, setWho] = useState(p.initial.workers);
   const [limit, setLimit] = useState(SHOW_STEP);
   const close = () => setOpen(null);
 
@@ -64,6 +72,9 @@ export function PpeManager(p: {
   const found = p.records.filter(
     (r) =>
       (filter.length === 0 || filter.some((key) => FILTERS[key].test(r))) &&
+      (items.length === 0 || items.includes(r.item_name)) &&
+      (trades.length === 0 || trades.includes(r.trade ?? NO_TRADE)) &&
+      (who.length === 0 || who.includes(r.worker_is_active ? "active" : "inactive")) &&
       [r.worker_code, r.worker_name, r.item_name, r.sub_item_name].some((v) => v?.toLowerCase().includes(term)),
   );
 
@@ -81,7 +92,7 @@ export function PpeManager(p: {
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-end gap-3">
         <Input
           type="search"
           aria-label="Search PPE"
@@ -91,9 +102,24 @@ export function PpeManager(p: {
           onChange={(e) => setSearch(e.target.value)}
         />
         <MultiSelect
-          label="Show" all="All records" className={INLINE}
+          label="Show" all="All records" className={SHORT}
           options={Object.entries(FILTERS).map(([value, f]) => ({ value, label: f.label }))}
           value={filter} onChange={setFilter}
+        />
+        <MultiSelect
+          label="PPE" all="All PPE" className={SHORT}
+          options={p.types.items.map((i) => named(i.name))}
+          value={items} onChange={setItems}
+        />
+        <MultiSelect
+          label="Trade" all="All trades" className={SHORT}
+          options={[...new Set(p.records.map((r) => r.trade ?? NO_TRADE))].sort().map(named)}
+          value={trades} onChange={setTrades}
+        />
+        <MultiSelect
+          label="Workers" all="All workers" className={SHORT}
+          options={[{ value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }]}
+          value={who} onChange={setWho}
         />
       </div>
 

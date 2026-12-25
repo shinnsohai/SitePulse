@@ -4,10 +4,10 @@ import { AttendanceTable } from "@/components/admin/attendance-table";
 import { Filters } from "@/components/admin/filters";
 import { buttonVariants } from "@/components/ui/button";
 import { requireAdmin } from "@/lib/admin-auth";
-import { loadList, loadPackages } from "@/lib/admin-data";
 import { flagMissedClockOuts } from "@/lib/attendance";
 import { parseFilters, reportQuery, type SearchParams, SORT_COLUMNS, toQuery } from "@/lib/attendance-report";
 import { signPhotos } from "@/lib/photos";
+import { loadList, loadPackages } from "@/lib/reference-data";
 import { FACE_BUCKET } from "@/lib/supabase/service";
 import { cn } from "@/lib/utils";
 
@@ -22,8 +22,8 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
   const filters = parseFilters(params);
 
   const [{ packages, subPackages }, trades, counted] = await Promise.all([
-    loadPackages(supabase),
-    loadList(supabase, "trades"),
+    loadPackages(),
+    loadList("trades"),
     reportQuery(supabase, filters, { count: "exact", head: true }),
   ]);
   if (counted.error) throw new Error(`Could not load attendance: ${counted.error.message}`);

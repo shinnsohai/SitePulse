@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import type { ListTable } from "@/lib/admin-data";
+import type { ListTable } from "@/lib/reference-data";
 import type { ListItem } from "@/lib/database.types";
 
 /** PPE types have a page of their own, since they hold sub-categories. */

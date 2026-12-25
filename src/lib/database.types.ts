@@ -21,6 +21,8 @@ export type Worker = {
   sites: string[];
   /** Codes of the packages the worker is assigned to. */
   packages: string[];
+  /** IDs of sub-packages inside those packages. */
+  sub_packages: string[];
   is_active: boolean;
   face_descriptor: number[] | null;
   face_reference_url: string | null;
@@ -42,6 +44,8 @@ export type Package = {
   id: string;
   code: string;
   name: string;
+  /** A name from the sites list. Empty until an admin picks one. */
+  site: string | null;
   site_lat: number | null;
   site_lng: number | null;
   geofence_radius_m: number;
@@ -67,9 +71,15 @@ export type AttendanceLog = {
   shift: Shift;
   package_id: string;
   sub_package_id: string;
+  /** The worker has packages, and this is not one of them. */
+  package_unassigned: boolean;
   clock_in_at: string;
   clock_in_lat: number;
   clock_in_lng: number;
+  /** Radius in metres that the phone gave for its own position. */
+  clock_in_accuracy_m: number | null;
+  /** GPS could not tell inside from outside. Then "within fence" is true, so it is not counted as outside. */
+  clock_in_location_uncertain: boolean;
   clock_in_distance_m: number | null;
   clock_in_within_fence: boolean;
   clock_in_photo_url: string | null;
@@ -79,6 +89,8 @@ export type AttendanceLog = {
   clock_out_at: string | null;
   clock_out_lat: number | null;
   clock_out_lng: number | null;
+  clock_out_accuracy_m: number | null;
+  clock_out_location_uncertain: boolean;
   clock_out_distance_m: number | null;
   clock_out_within_fence: boolean | null;
   clock_out_photo_url: string | null;
@@ -91,10 +103,47 @@ export type AttendanceLog = {
   created_at: string;
 };
 
+/** The phone or computer used for one clock-in or clock-out. Deleted after 12 months. */
+export type ClockDevice = {
+  log_id: string;
+  side: "in" | "out";
+  /** A random ID kept in the browser. */
+  device_id: string;
+  device_type: string;
+  browser: string;
+  screen: string | null;
+  ip: string | null;
+  /** The worker had clocked before, but never from this device. */
+  is_new: boolean;
+  created_at: string;
+};
+
+type DeviceAlert = {
+  id: string;
+  /** new: a phone the worker had not used. shared: one that another worker used in the last 30 days. */
+  kind: "new" | "shared";
+  worker_id: string;
+  other_worker_id: string | null;
+  device_id: string;
+  label: string;
+  at: string;
+  seen_at: string | null;
+};
+
+export type DeviceAlertRow = DeviceAlert & {
+  worker_code: string;
+  worker_name: string;
+  other_worker_code: string | null;
+  other_worker_name: string | null;
+};
+
+/** Where a package's geofence is now. */
+type Fence = Pick<Package, "site" | "site_lat" | "site_lng" | "geofence_radius_m">;
+
 export type PpeSubItem = ListItem & { ppe_item_id: string };
 
 /** One clock-in or clock-out made outside the geofence. */
-export type LocationAlert = {
+export type LocationAlert = Fence & {
   log_id: string;
   side: "in" | "out";
   worker_id: string;
@@ -104,6 +153,7 @@ export type LocationAlert = {
   at: string;
   lat: number;
   lng: number;
+  accuracy_m: number | null;
   distance_m: number | null;
   /** When an admin marked it seen. */
   seen_at: string | null;
@@ -142,14 +192,15 @@ export type PpeReportRow = PpeIssue & {
   sub_item_name: string | null;
 };
 
-export type AttendanceReportRow = AttendanceLog & {
+export type AttendanceReportRow = AttendanceLog & Fence & {
   worker_code: string;
   worker_name: string;
   package_code: string;
   package_name: string;
-  geofence_radius_m: number;
   sub_package_code: string;
   sub_package_name: string;
+  clock_in_device: ClockDevice | null;
+  clock_out_device: ClockDevice | null;
 };
 
 type Table<Row, Required extends keyof Row> = {
@@ -191,9 +242,12 @@ export type Database = {
         | "clock_in_lng"
         | "status"
       >;
+      clock_devices: Table<ClockDevice, "log_id" | "side" | "device_id" | "device_type" | "browser">;
+      device_alerts: Table<DeviceAlert, "kind" | "worker_id" | "device_id" | "label">;
     };
     Views: {
       attendance_report: { Row: AttendanceReportRow; Relationships: [] };
+      device_alerts_report: { Row: DeviceAlertRow; Relationships: [] };
       location_alerts: { Row: LocationAlert; Relationships: [] };
       ppe_report: { Row: PpeReportRow; Relationships: [] };
     };
@@ -201,6 +255,10 @@ export type Database = {
       claim_login_attempt: {
         Args: { p_worker_code: string };
         Returns: { worker_id: string; pass_hash: string | null; is_locked: boolean }[];
+      };
+      record_device: {
+        Args: { p_worker_id: string; p_device_id: string; p_label: string };
+        Returns: undefined;
       };
       flag_missed_clock_outs: {
         Args: { p_max_hours: number; p_worker_id?: string };

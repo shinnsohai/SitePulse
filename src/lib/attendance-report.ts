@@ -6,6 +6,19 @@ import type { AttendanceReportRow, AttendanceStatus, Database, Shift } from "@/l
 export const SHIFTS: Shift[] = ["Day", "Night"];
 export const STATUSES: AttendanceStatus[] = ["Clocked In", "Completed", "Flagged"];
 
+/** Records from before trades were required have none. */
+export const NO_TRADE = "No trade";
+
+/** Why a record is flagged, by the words the flag reason uses for it. */
+export const FLAGS = {
+  outside: { label: "Outside the site", words: ["Outside Geofence"] },
+  uncertain: { label: "Location uncertain", words: ["Location Uncertain"] },
+  face: { label: "Face not matched", words: ["Low Face Match", "No Face Detected"] },
+  missed: { label: "Missed clock-out", words: ["Missed Clock Out"] },
+} as const;
+export type FlagKey = keyof typeof FLAGS;
+const FLAG_KEYS = Object.keys(FLAGS) as FlagKey[];
+
 export const SORT_COLUMNS = {
   worker: "worker_name",
   date: "attendance_date",
@@ -23,10 +36,12 @@ export type ReportFilters = {
   to: string;
   /** An empty list means no limit. */
   shifts: Shift[];
+  sites: string[];
   packageIds: string[];
   subPackageIds: string[];
   statuses: AttendanceStatus[];
   trades: string[];
+  flags: FlagKey[];
   search?: string;
   sort: SortKey;
   ascending: boolean;
@@ -66,10 +81,12 @@ export function parseFilters(params: SearchParams, today = sgDate(new Date())): 
     from: from <= to ? from : to,
     to: from <= to ? to : from,
     shifts: SHIFTS.filter((s) => all("shift").includes(s)),
+    sites: all("site").filter((s) => s && s.length <= 80),
     packageIds: uuids("package"),
     subPackageIds: uuids("sub"),
     statuses: STATUSES.filter((s) => all("status").includes(s)),
     trades: all("trade").filter((t) => t && t.length <= 80),
+    flags: FLAG_KEYS.filter((key) => all("flag").includes(key)),
     // These characters are syntax or wildcards in a PostgREST filter.
     search: get("q")?.replace(/[,()"\\%*_:]/g, " ").trim().slice(0, 60) || undefined,
     sort: sort && Object.hasOwn(SORT_COLUMNS, sort) ? (sort as SortKey) : "in",
@@ -88,10 +105,14 @@ export function reportQuery(
     .gte("attendance_date", f.from)
     .lte("attendance_date", f.to);
   if (f.shifts.length) query = query.in("shift", f.shifts);
+  if (f.sites.length) query = query.in("site", f.sites);
   if (f.packageIds.length) query = query.in("package_id", f.packageIds);
   if (f.subPackageIds.length) query = query.in("sub_package_id", f.subPackageIds);
   if (f.statuses.length) query = query.in("status", f.statuses);
-  if (f.trades.length) query = query.in("trade", f.trades);
+  if (f.trades.length) query = query.or(tradeCondition(f.trades));
+  if (f.flags.length) {
+    query = query.or(f.flags.flatMap((key) => FLAGS[key].words.map((w) => `flag_reason.ilike.*${w}*`)).join(","));
+  }
   if (f.search) {
     query = query.or(["worker_name", "worker_code", "trade"].map((c) => `${c}.ilike.*${f.search}*`).join(","));
   }
@@ -117,15 +138,20 @@ export async function fetchReport(supabase: SupabaseClient<Database>, f: ReportF
 }
 
 /** Distinct workers per shift under one heading, such as a package or a trade. */
-export type Headcount = { name: string; Day: number; Night: number };
+export type Headcount = {
+  name: string;
+  /** What to filter by to see these records: a package ID or a trade. */
+  value: string;
+  Day: number;
+  Night: number;
+};
 
 export type DaySummary = {
   headcount: number;
   completed: number;
   flagged: number;
-  geofenceFlags: number;
-  faceFlags: number;
-  missedClockOuts: number;
+  /** A record can count under several. */
+  flags: Record<FlagKey, number>;
   byPackage: Headcount[];
   /** Largest first. */
   byTrade: Headcount[];
@@ -134,19 +160,19 @@ export type DaySummary = {
 
 type SummaryRow = Pick<
   AttendanceReportRow,
-  "worker_id" | "trade" | "shift" | "package_code" | "status" | "flag_reason" | "missed_clock_out"
+  "worker_id" | "trade" | "shift" | "package_id" | "package_code" | "status" | "flag_reason"
 >;
 
-function headcounts(rows: SummaryRow[], nameOf: (row: SummaryRow) => string): Headcount[] {
-  const groups = new Map<string, Record<Shift, Set<string>>>();
+function headcounts(rows: SummaryRow[], groupOf: (row: SummaryRow) => { name: string; value: string }): Headcount[] {
+  const groups = new Map<string, { name: string } & Record<Shift, Set<string>>>();
   for (const row of rows) {
-    const name = nameOf(row);
-    let group = groups.get(name);
-    if (!group) groups.set(name, (group = { Day: new Set(), Night: new Set() }));
+    const { name, value } = groupOf(row);
+    let group = groups.get(value);
+    if (!group) groups.set(value, (group = { name, Day: new Set(), Night: new Set() }));
     group[row.shift].add(row.worker_id);
   }
   return [...groups]
-    .map(([name, s]) => ({ name, Day: s.Day.size, Night: s.Night.size }))
+    .map(([value, s]) => ({ name: s.name, value, Day: s.Day.size, Night: s.Night.size }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -160,11 +186,22 @@ export function summarise(rows: SummaryRow[]): DaySummary {
     headcount: new Set(rows.map((r) => r.worker_id)).size,
     completed: count((r) => r.status === "Completed"),
     flagged: count((r) => r.status === "Flagged"),
-    geofenceFlags: count((r) => r.flag_reason?.includes("Outside Geofence")),
-    faceFlags: count((r) => /Low Face Match|No Face Detected/.test(r.flag_reason ?? "")),
-    missedClockOuts: count((r) => r.missed_clock_out),
-    byPackage: headcounts(rows, (r) => r.package_code),
-    byTrade: headcounts(rows, (r) => r.trade ?? "No trade").sort((a, b) => b.Day + b.Night - (a.Day + a.Night)),
+    flags: Object.fromEntries(
+      FLAG_KEYS.map((key) => [key, count((r) => FLAGS[key].words.some((w) => r.flag_reason?.includes(w)))]),
+    ) as DaySummary["flags"],
+    byPackage: headcounts(rows, (r) => ({ name: r.package_code, value: r.package_id })),
+    byTrade: headcounts(rows, (r) => ({ name: r.trade ?? NO_TRADE, value: r.trade ?? NO_TRADE })).sort((a, b) => b.Day + b.Night - (a.Day + a.Night)),
     byStatus: STATUSES.map((name) => ({ name, value: count((r) => r.status === name) })),
   };
+}
+
+/** For .or(). Trades may hold commas and spaces, and "No trade" is an empty column. */
+export const tradeCondition = (trades: string[]) =>
+  trades.map((t) => (t === NO_TRADE ? "trade.is.null" : `trade.eq."${t.replace(/["\\]/g, "\\$&")}"`)).join(",");
+
+/** The attendance table for the same filters with these ones replaced. */
+export function recordsHref(query: string, changes: Record<string, string>): string {
+  const params = new URLSearchParams(query);
+  for (const [key, value] of Object.entries(changes)) params.set(key, value);
+  return `/admin/attendance?${params}`;
 }

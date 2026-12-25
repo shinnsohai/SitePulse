@@ -3,14 +3,15 @@
 import { MapPin, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { markLocationSeen } from "@/app/admin/actions";
+import { LocationDialog, type ShownLocation } from "@/components/admin/location-dialog";
 import { useAction } from "@/components/admin/use-action";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { LocationAlert } from "@/lib/database.types";
 import { formatDateTime } from "@/lib/dates";
-import { formatDistance, mapsUrl } from "@/lib/geo";
+import { formatDistance } from "@/lib/geo";
 
 const REFRESH_MS = 60_000;
 
@@ -18,6 +19,7 @@ const REFRESH_MS = 60_000;
 export function LocationAlerts({ alerts, total }: { alerts: LocationAlert[]; total: number }) {
   const router = useRouter();
   const { pending, run } = useAction();
+  const [shown, setShown] = useState<ShownLocation | null>(null);
   // So that new alerts appear while the page is left open.
   useEffect(() => {
     const timer = setInterval(() => document.visibilityState === "visible" && router.refresh(), REFRESH_MS);
@@ -61,15 +63,21 @@ export function LocationAlerts({ alerts, total }: { alerts: LocationAlert[]; tot
                 </p>
               </div>
               <div className="flex items-center gap-3">
-                <a
-                  href={mapsUrl(a.lat, a.lng)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-1 font-medium underline underline-offset-4"
+                <button
+                  type="button"
+                  className="flex min-h-9 items-center gap-1 rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring"
+                  onClick={() =>
+                    setShown({
+                      title: `${a.worker_name}, clock ${a.side}`,
+                      packageName: a.package_name,
+                      fence: a,
+                      points: [{ lat: a.lat, lng: a.lng, accuracy: a.accuracy_m, outside: true, label: `Clock ${a.side}` }],
+                    })
+                  }
                 >
                   <MapPin aria-hidden className="size-4" />
                   {a.distance_m === null ? "Map" : `${formatDistance(a.distance_m)} away`}
-                </a>
+                </button>
                 <Button
                   variant="outline"
                   size="sm"
@@ -85,6 +93,7 @@ export function LocationAlerts({ alerts, total }: { alerts: LocationAlert[]; tot
         </ul>
         {total > alerts.length && <p className="pt-3 text-muted-foreground">Showing the newest {alerts.length} of {total}.</p>}
       </CardContent>
+      {shown && <LocationDialog location={shown} onClose={() => setShown(null)} />}
     </Card>
   );
 }

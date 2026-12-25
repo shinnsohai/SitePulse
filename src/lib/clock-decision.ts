@@ -1,17 +1,17 @@
 import type { AttendanceLog, AttendanceStatus, Package, Shift } from "@/lib/database.types";
 import { attendanceDate } from "@/lib/dates";
 import { faceDistance, isFaceMatch } from "@/lib/face-match";
-import { checkGeofence, type LatLng } from "@/lib/geo";
+import { checkGeofence, type Position } from "@/lib/geo";
 
 /** Why a clock-in or clock-out needs an admin's judgement. */
-export type FlagReason = "Outside Geofence" | "Low Face Match" | "No Face Detected";
+export type FlagReason = "Outside Geofence" | "Location Uncertain" | "Low Face Match" | "No Face Detected";
 
 type Clocking = {
   now: Date;
   shift: Shift;
   /** The worker's open record when clocking out, or null when clocking in. */
   openRecord: Pick<AttendanceLog, "attendance_date" | "flag_reason"> | null;
-  position: LatLng;
+  position: Position;
   site: Pick<Package, "site_lat" | "site_lng" | "geofence_radius_m">;
   enrolledFace: number[];
   liveFace: number[] | null;
@@ -27,6 +27,8 @@ export type ClockDecision = {
   attendanceDate: string;
   distance: number | null;
   withinFence: boolean;
+  /** GPS was too vague to tell inside from outside. */
+  locationUncertain: boolean;
   faceDistance: number | null;
   faceMatched: boolean;
 };
@@ -38,7 +40,8 @@ export function decideClock(c: Clocking): ClockDecision {
   const faceMatched = isFaceMatch(face);
 
   const reasons: FlagReason[] = [];
-  if (!fence.within) reasons.push("Outside Geofence");
+  if (fence.uncertain) reasons.push("Location Uncertain");
+  else if (!fence.within) reasons.push("Outside Geofence");
   if (face === null) reasons.push("No Face Detected");
   else if (!faceMatched) reasons.push("Low Face Match");
 
@@ -52,6 +55,7 @@ export function decideClock(c: Clocking): ClockDecision {
     attendanceDate: c.openRecord?.attendance_date ?? attendanceDate(c.now, c.shift),
     distance: fence.distance,
     withinFence: fence.within,
+    locationUncertain: fence.uncertain,
     faceDistance: face,
     faceMatched,
   };

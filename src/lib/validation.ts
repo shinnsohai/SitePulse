@@ -54,6 +54,7 @@ export const workerSchema = z.object({
   date_of_birth: birthDate,
   passport_no: optional("passport number", 20).transform((s) => s && s.toUpperCase()),
   packages: names,
+  sub_packages: z.array(z.uuid()).max(500).transform((list) => [...new Set(list)]),
 });
 export type WorkerInput = z.input<typeof workerSchema>;
 
@@ -99,6 +100,7 @@ export const packageSchema = z
   .object({
     code: code("package code"),
     name: text("package name", 120),
+    site: z.string().trim().max(80).transform((s) => s || null),
     site_lat: coordinate("latitude", 90),
     site_lng: coordinate("longitude", 180),
     geofence_radius_m: z.coerce

@@ -6,18 +6,18 @@ import { requireAdmin } from "@/lib/admin-auth";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const { supabase, name } = await requireAdmin();
-  const { count, error } = await supabase
-    .from("location_alerts")
-    .select("log_id", { count: "exact", head: true })
-    .is("seen_at", null);
-  if (error) console.error("Could not count location alerts", error);
+  const counts = await Promise.all([
+    supabase.from("location_alerts").select("log_id", { count: "exact", head: true }).is("seen_at", null),
+    supabase.from("device_alerts").select("id", { count: "exact", head: true }).is("seen_at", null),
+  ]);
+  for (const { error } of counts) if (error) console.error("Could not count alerts", error);
   return (
     <>
       <header className="border-b bg-card">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5 sm:px-6">
           <Brand />
           <div className="order-last w-full min-w-0 lg:order-none lg:w-auto lg:flex-1">
-            <AdminNav alerts={count ?? 0} />
+            <AdminNav alerts={counts.reduce((sum, { count }) => sum + (count ?? 0), 0)} />
           </div>
           <form action={logoutAdmin} className="ml-auto flex min-w-0 items-center gap-3">
             <span className="hidden max-w-48 truncate text-sm text-muted-foreground sm:block">{name}</span>

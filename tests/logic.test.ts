@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import Papa from "papaparse";
 import { describe, expect, it } from "vitest";
 import { attendanceCsv } from "@/lib/attendance-csv";
 import { fetchReport, parseFilters, summarise } from "@/lib/attendance-report";
@@ -6,7 +7,7 @@ import type { AttendanceReportRow, Database } from "@/lib/database.types";
 import { attendanceDate, sgDate, sgTimestamp } from "@/lib/dates";
 import { faceDistance } from "@/lib/face-match";
 import { settingsProblem } from "@/lib/env";
-import { checkGeofence, distanceMeters } from "@/lib/geo";
+import { checkGeofence, distanceMeters, parseCoordinates, pointEast } from "@/lib/geo";
 import { summarisePpe } from "@/lib/ppe-summary";
 import { importRowSchema, packageSchema, workerPpeSchema } from "@/lib/validation";
 import { exportTable, parseWorkerCsv, tableToCsv, workerTemplate } from "@/lib/worker-csv";
@@ -20,6 +21,7 @@ const row = (over: Partial<AttendanceReportRow> = {}) =>
     trade: null,
     attendance_date: "2026-01-05",
     shift: "Day",
+    package_id: "p1",
     package_code: "CSA",
     package_name: "CSA",
     sub_package_name: "L2",
@@ -48,9 +50,33 @@ describe("geofence", () => {
     expect(distanceMeters({ lat: 1, lng: 103 }, { lat: 2, lng: 103 })).toBeCloseTo(111_195, -1);
   });
   it("splits inside from outside and skips packages without a location", () => {
-    expect(checkGeofence({ lat: 1.304, lng: 103.8 }, site).within).toBe(true);
-    expect(checkGeofence({ lat: 1.305, lng: 103.8 }, site).within).toBe(false);
-    expect(checkGeofence({ lat: 50, lng: 0 }, { ...site, site_lat: null, site_lng: null })).toEqual({ distance: null, within: true });
+    expect(checkGeofence({ lat: 1.304, lng: 103.8, accuracy: 5 }, site).within).toBe(true);
+    expect(checkGeofence({ lat: 1.305, lng: 103.8, accuracy: 5 }, site).within).toBe(false);
+    expect(checkGeofence({ lat: 50, lng: 0, accuracy: 9000 }, { ...site, site_lat: null, site_lng: null })).toEqual({
+      distance: null, within: true, uncertain: false,
+    });
+  });
+  it("says so when GPS is too vague to tell inside from outside", () => {
+    const at = (lat: number, accuracy: number | null) => {
+      const { within, uncertain } = checkGeofence({ lat, lng: 103.8, accuracy }, site);
+      return uncertain ? "uncertain" : within ? "inside" : "outside";
+    };
+    // 1.305 is 556 m away from a 500 m circle.
+    expect(at(1.305, 20)).toBe("outside");
+    expect(at(1.305, null)).toBe("outside");
+    expect(at(1.305, 60)).toBe("uncertain");
+    expect(at(1.32, 1000)).toBe("outside");
+    expect(at(1.304, 60)).toBe("inside");
+    expect(at(1.3, 3000)).toBe("uncertain");
+  });
+  it("reads pasted coordinates", () => {
+    expect(parseCoordinates(" 1.4491, 103.7950 ")).toEqual({ lat: 1.4491, lng: 103.795 });
+    expect(parseCoordinates("(1.4491 103.795)")).toEqual({ lat: 1.4491, lng: 103.795 });
+    for (const bad of ["", "1.4", "103.795, 1.4491", "a, b", "1.4491, 103.795, 3"]) expect(parseCoordinates(bad)).toBeNull();
+  });
+  it("puts the circle's handle on its edge", () => {
+    const centre = { lat: 1.3, lng: 103.8 };
+    expect(distanceMeters(centre, pointEast(centre, 300))).toBeCloseTo(300, 0);
   });
 });
 
@@ -88,10 +114,15 @@ describe("report filters", () => {
       },
     });
     await fetchReport(db, parseFilters({ trade: ["Welder (6G)", "Rigger"], shift: ["Day", "Night", "Noon"], q: "rig" }));
-    expect(asked.get("trade")).toBe('in.("Welder (6G)",Rigger)');
+    expect(asked.getAll("or")).toContain('(trade.eq."Welder (6G)",trade.eq."Rigger")');
     expect(asked.get("shift")).toBe("in.(Day,Night)");
     expect(asked.has("status")).toBe(false);
-    expect(asked.get("or")).toContain("trade.ilike.*rig*");
+    expect(asked.getAll("or").join()).toContain("trade.ilike.*rig*");
+
+    // What the dashboard's cards and charts link to.
+    await fetchReport(db, parseFilters({ site: "North Yard", flag: ["face", "bogus"], trade: "No trade" }));
+    expect(asked.get("site")).toBe("in.(North Yard)");
+    expect(asked.getAll("or")).toEqual(["(trade.is.null)", "(flag_reason.ilike.*Low Face Match*,flag_reason.ilike.*No Face Detected*)"]);
   });
   it("strips filter syntax from the search", () =>
     expect(parseFilters({ q: "tan,status.eq.Flagged)*" }).search).toBe("tan status.eq.Flagged"));
@@ -143,7 +174,7 @@ it("counts a flagged clock-out as flagged, not completed", () => {
 });
 
 it("counts missed clock-outs among the flags", () => {
-  expect(summarise([row({ status: "Flagged", flag_reason: "Missed Clock Out", missed_clock_out: true })]).missedClockOuts).toBe(1);
+  expect(summarise([row({ status: "Flagged", flag_reason: "Missed Clock Out", missed_clock_out: true })]).flags.missed).toBe(1);
 });
 
 it("counts distinct workers per package and shift", () => {
@@ -152,8 +183,8 @@ it("counts distinct workers per package and shift", () => {
     row({ clock_out_at: "2026-01-05T09:00:00Z", status: "Completed" }),
     row({ worker_id: "w2", shift: "Night", status: "Flagged", flag_reason: "Clock In: Outside Geofence, Low Face Match" }),
   ]);
-  expect(s).toMatchObject({ headcount: 2, completed: 1, flagged: 1, geofenceFlags: 1, faceFlags: 1 });
-  expect(s.byPackage).toEqual([{ name: "CSA", Day: 1, Night: 1 }]);
+  expect(s).toMatchObject({ headcount: 2, completed: 1, flagged: 1, flags: { outside: 1, uncertain: 0, face: 1, missed: 0 } });
+  expect(s.byPackage).toEqual([{ name: "CSA", value: "p1", Day: 1, Night: 1 }]);
 });
 
 it("counts distinct workers per trade, largest first", () => {
@@ -165,13 +196,25 @@ it("counts distinct workers per trade, largest first", () => {
     row({ worker_id: "w4", trade: null }),
   ]);
   expect(s.byTrade).toEqual([
-    { name: "Welder", Day: 1, Night: 1 },
-    { name: "No trade", Day: 1, Night: 0 },
-    { name: "Rigger", Day: 1, Night: 0 },
+    { name: "Welder", value: "Welder", Day: 1, Night: 1 },
+    { name: "No trade", value: "No trade", Day: 1, Night: 0 },
+    { name: "Rigger", value: "Rigger", Day: 1, Night: 0 },
+  ]);
+});
+
+it("shows the site, location check and phone of each clocking in the export", () => {
+  const phone = { device_id: "3f9a0000-0000-4000-8000-000000000000", device_type: "iPhone, iOS 17", browser: "Safari 17", screen: null, ip: "10.0.0.1", is_new: true };
+  const csv = attendanceCsv([row({ site: "North Yard", clock_in_accuracy_m: 900, clock_in_location_uncertain: true, clock_in_device: phone as never })]);
+  const [head, line] = Papa.parse<string[]>(csv.replace("\uFEFF", "")).data;
+  const cell = (name: string) => line[head.indexOf(name)];
+  expect([cell("Site"), cell("In Within Fence"), cell("In GPS Accuracy (m)"), cell("In Phone ID"), cell("In New Phone")]).toEqual([
+    "North Yard", "Uncertain", "900", "3f9a0000", "Yes",
   ]);
 });
 
 describe("csv", () => {
+  const L2 = "00000000-0000-4000-8000-0000000000a2";
+  const L3 = "00000000-0000-4000-8000-0000000000a3";
   it("exports Singapore time and defuses formulas", () => {
     const csv = attendanceCsv([row({ worker_name: "=HYPERLINK(1)" })]);
     expect(csv).toContain("2026-01-05 07:58:00");
@@ -181,14 +224,17 @@ describe("csv", () => {
     trades: ["Rigger", "Welder"],
     sites: ["North Yard", "South Yard"],
     permits: ["Work at Height", "Hot Work"],
-    packages: [{ code: "CSA", name: "Civil" }, { code: "LIFT", name: "Lifting" }],
+    packages: [
+      { code: "CSA", name: "Civil", site: null, subs: [] },
+      { code: "LIFT", name: "Lifting", site: "North Yard", subs: [{ id: L2, code: "L2", name: "Level 2" }, { id: L3, code: "L3", name: "Level 3" }] },
+    ],
     ppe: [{ name: "Safety Shoes", subs: ["Size 8", "Size 9"] }, { name: "Gloves", subs: [] }],
   };
   const nobody = new Set<string>();
   it("builds the template from the current PPE types and packages", () => {
     expect(workerTemplate(lists).replace("\uFEFF", "").split("\r\n")[0]).toBe(
       "Worker ID,FIN,Worker Name,Trade / Designation,Permit List,Named Employer,WP No,Nationality,Site,DOB,Passport No," +
-        "Package: CSA,Package: LIFT,PPE: Safety Shoes,PPE: Gloves,PPE Issue Date,PIN",
+        "Package: CSA,Package: North Yard > LIFT,PPE: Safety Shoes,PPE: Gloves,PPE Issue Date,PIN",
     );
     expect(parseWorkerCsv(workerTemplate(lists), lists, nobody)).toMatchObject({ rows: [{ worker_code: "W101" }], errors: [] });
   });
@@ -225,11 +271,18 @@ describe("csv", () => {
         worker_code: "W1",
         nationality: "Thai",
         packages: ["LIFT"],
+        sub_packages: [],
         ppe: [{ item: "Safety Shoes", sub: "Size 8" }, { item: "Safety Shoes", sub: "Size 9" }, { item: "Gloves", sub: null }],
         ppe_issued_on: "01/12/2026",
       },
       { worker_code: "W2" },
     ]);
+  });
+  it("reads sub-packages from a package's column, by code or name", () => {
+    const csv = "Worker ID,Package: North Yard > LIFT,Package: Civil\nW1,l2;Level 3,no\nW2,L9,";
+    const { rows, errors } = parseWorkerCsv(csv, lists, new Set(["W1", "W2"]));
+    expect(rows).toEqual([{ worker_code: "W1", packages: ["LIFT"], sub_packages: [L2, L3] }]);
+    expect(errors).toEqual(["Row 3: L9 is not a sub-package of LIFT. Write Yes, its sub-packages, or leave it empty."]);
   });
   it("reports bad rows by line number", () => {
     const head = "Worker ID,Full Name,FIN,Trade,PIN,DOB,Site,Permit List,PPE: Safety Shoes,Package: CSA\n";
@@ -265,7 +318,7 @@ describe("csv", () => {
       "Row 10: Moon is not in your site list.",
       "Row 11: Flying is not in your permit list.",
       "Row 12: Size 99 is not a sub-category of Safety Shoes.",
-      "Row 13: Write Yes or leave Package: CSA empty.",
+      "Row 13: maybe is not a sub-package of CSA. Write Yes, its sub-packages, or leave it empty.",
     ]);
   });
   it("refuses a column for PPE or a package that is not set up", () => {
@@ -278,12 +331,12 @@ describe("csv", () => {
     const worker = {
       worker_code: "W1", full_name: "=Test()", fin: "G0000001X", trade: "Rigger", permits: ["Hot Work", "Work at Height"],
       named_employer: null, wp_no: "0 1", nationality: "Thai", sites: ["North Yard"], date_of_birth: "1990-03-05",
-      passport_no: null, packages: ["LIFT"], ppe: [{ item: "Safety Shoes", sub: "Size 9" }, { item: "Safety Shoes", sub: null }],
+      passport_no: null, packages: ["LIFT"], sub_packages: [L3], ppe: [{ item: "Safety Shoes", sub: "Size 9" }, { item: "Safety Shoes", sub: null }],
       is_active: true, enrolled_at: null,
     };
     const table = exportTable([worker], lists);
     expect(Object.fromEntries(table[0].map((h, i) => [h, table[1][i]]))).toMatchObject({
-      DOB: "05/03/1990", "Permit List": "Hot Work;Work at Height", "Package: CSA": "", "Package: LIFT": "Yes",
+      DOB: "05/03/1990", "Permit List": "Hot Work;Work at Height", "Package: CSA": "", "Package: North Yard > LIFT": "L3",
       "PPE: Safety Shoes": "Size 9;Yes", "PPE: Gloves": "", Active: "Yes", "Face Enrolled": "No",
     });
     const csv = tableToCsv(table);
@@ -291,7 +344,7 @@ describe("csv", () => {
     const { rows, errors } = parseWorkerCsv(csv, lists, new Set(["W1"]));
     expect(errors).toEqual([]);
     expect(rows[0]).toMatchObject({
-      full_name: "=Test()", trade: "Rigger", permits: worker.permits, packages: ["LIFT"], ppe: worker.ppe, date_of_birth: "05/03/1990",
+      full_name: "=Test()", trade: "Rigger", permits: worker.permits, packages: ["LIFT"], sub_packages: [L3], ppe: worker.ppe, date_of_birth: "05/03/1990",
     });
   });
 });
@@ -325,7 +378,7 @@ it("sums up PPE by type, with damaged items first", () => {
 });
 
 it("needs both package coordinates or neither", () => {
-  const base = { code: "a", name: "A", geofence_radius_m: "500" };
+  const base = { code: "a", name: "A", site: "", geofence_radius_m: "500" };
   expect(packageSchema.parse({ ...base, site_lat: "", site_lng: "" })).toMatchObject({ code: "A", site_lat: null });
   expect(packageSchema.safeParse({ ...base, site_lat: "1.3", site_lng: "" }).success).toBe(false);
   expect(packageSchema.safeParse({ ...base, site_lat: "abc", site_lng: "103" }).success).toBe(false);
