@@ -52,7 +52,7 @@ Leave out `--include-seed` for production: the sample workers have public PINs.
 
 **Or in the browser:** open the Supabase SQL Editor and run each file in `supabase/migrations` in number order, then `supabase/seed.sql`.
 
-Both ways also create the private `face-captures` storage bucket.
+Both ways also create the private storage buckets for photos.
 
 ### 4. Create your admin account
 
@@ -82,6 +82,12 @@ Before going live, set each package's real location in **Packages**. The sample 
 3. Open **Deployments** and choose **Redeploy**. The two `NEXT_PUBLIC_` values are read when the app is built, so changing them does nothing until then.
 
 If a setting is missing, the worker and admin pages name it.
+
+## Turn on reminders
+
+Once the app is live, open `supabase/schedule-reminders.sql`, put your app's address in place of `YOUR-APP`, and run it once in the Supabase SQL Editor. Every 10 minutes the database then asks the app to send the clock-out reminders that are due and to delete old leave photos. There are no keys to copy: the app makes its own and keeps them in a table that only the server can read. If the job has not finished properly for an hour, **Overview** says so.
+
+Workers turn reminders on for their own phone, under **Clock** or **My details**. On an iPhone, iOS 16.4 or later is needed, and the app must first be added to the home screen and opened from there.
 
 ## Commands
 
@@ -128,6 +134,12 @@ If a setting is missing, the worker and admin pages name it.
 
 **Corrections.** Under **My days**, a worker can ask to change the times of a record from the last 14 days, or to add a day that has no record, with a reason. Admins decide under **Overview > Corrections to decide**: they can approve other times than those asked for, and must say why when they reject. Nothing changes until then. An approved record is marked **Corrected** in the table, the dashboard and the exports, and keeps the times it had, the reason and who approved it. A day added this way has no photo or GPS.
 
+**Leave and MC.** Under **My days > Leave and MC**, a worker sends dates, a type (Leave, MC or Other), an optional note and one optional photo. The first day can be up to 30 days ago and the last day up to a year ahead, and requests cannot overlap. Admins decide on **Overview** or **Leave**, and must say why when they reject. A worker can cancel a request until it is decided; after approval only an admin can. Approved leave shows on the worker's calendar and on the attendance dashboard, and its exports have a **Leave Days** column. Every calendar day in the range counts, Sundays too. The app keeps no leave balances, and nobody on leave is blocked from clocking in.
+
+**Leave photos.** These can be medical certificates, so they are kept apart in the private `leave-photos` bucket, which even an admin account cannot read directly. Only admins and the worker who sent a photo can open it, and each opening is saved with a name and time, which admins can see on the request. Photos are deleted 12 months after the last day of the leave. The dates, type, note and answer stay.
+
+**Clock-out reminders.** A worker who turned them on gets a message 12 and 14 hours after clocking in, if they are still clocked in. It arrives up to 10 minutes late, and only if the phone is on and has signal. On a shared phone, reminders go to whoever turned them on last. **Overview** lists everyone clocked in for over 12 hours and says when each was reminded.
+
 **Speed.** Phones keep the face-check files after the first visit, and start fetching them on the sign-in page. Photos keep the same link for up to 45 minutes, so browsers do not download them again at each refresh. A page opened in the last 30 seconds shows at once when you return to it. Packages, sites, trades, permits and PPE types are kept on the server until an admin changes one, or for 5 minutes if they are changed directly in Supabase. Attendance is always read live. Workers can add the app to their home screen.
 
 **Face mismatch.** Nothing is saved at first. The worker can scan again or send the record as `Flagged`. A record with no GPS position cannot be sent.
@@ -145,5 +157,5 @@ The look follows `DESIGN.md`, the words used in the code are defined in `GLOSSAR
 - **Not proof against deliberate fraud.** There is no liveness check, so a printed photo may pass, and GPS can be faked on a modified phone. Admins should review the photos.
 - **Shared phones raise alerts.** There is no kiosk mode yet for one phone that a whole crew uses.
 - **Phone checks can be avoided.** Someone can clear the browser, which shows as a new phone, or hand over their own phone. Compare the photos.
-- **Personal data.** FINs, passport and work permit numbers, dates of birth, IP addresses, face data and photos are personal data under Singapore's PDPA. Get consent and decide how long to keep them. The app does not delete old photos by itself.
+- **Personal data.** FINs, passport and work permit numbers, dates of birth, IP addresses, face data and photos are personal data under Singapore's PDPA. Get consent and decide how long to keep them. The app deletes leave photos after 12 months, but no other photos.
 - **No free editing of attendance.** Admins can only change a record by approving a worker's correction.

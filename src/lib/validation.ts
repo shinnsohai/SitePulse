@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isDate, sgDate } from "@/lib/dates";
+import { LEAVE_KINDS } from "@/lib/leave";
 
 const text = (label: string, max: number) =>
   z.string().trim().min(1, `Enter the ${label}.`).max(max, `The ${label} is too long.`);
@@ -122,6 +123,24 @@ export const addedDaySchema = z.object({
 });
 
 export const damageNoteSchema = text("problem", 300);
+
+const leaveDay = z.string().refine(isRealDate, "Choose the first and the last day.");
+export const leaveSchema = z.object({
+  kind: z.enum(LEAVE_KINDS, "Choose the type of leave."),
+  from_date: leaveDay,
+  to_date: leaveDay,
+  note: optional("note", 300),
+});
+
+/** The companies that deliver notifications. This server sends to the address, so it must not go anywhere else. */
+const PUSH_HOSTS = /^(fcm\.googleapis\.com|jmt17\.google\.com|([a-z0-9-]+\.)+(push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com))$/;
+export const pushSubscriptionSchema = z.object({
+  endpoint: z.string().max(1000).refine((s) => {
+    const url = URL.canParse(s) ? new URL(s) : null;
+    return url?.protocol === "https:" && url.port === "" && PUSH_HOSTS.test(url.hostname);
+  }),
+  keys: z.object({ p256dh: z.string().regex(/^[\w-]{80,100}=*$/), auth: z.string().regex(/^[\w-]{16,40}=*$/) }),
+});
 
 /** What a worker writes about their own details. */
 export const detailReportSchema = damageNoteSchema;

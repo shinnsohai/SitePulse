@@ -6,7 +6,10 @@ const nextConfig: NextConfig = {
   async headers() {
     // 7 MB of face-check files that phones keep after the first visit. To change
     // the models, put them in a new folder: phones never ask for these again.
-    return [{ source: "/models/:file*", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] }];
+    return [
+      { source: "/models/:file*", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
+      { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache" }, { key: "Content-Security-Policy", value: "default-src 'self'" }] },
+    ];
   },
   experimental: {
     // Going back to a page opened in the last 30 seconds shows it at once. Saving

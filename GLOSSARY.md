@@ -108,6 +108,18 @@ _Avoid_: Expired shift, auto clock-out
 A worker's request to change the times of one of their records, or to add a day that has none. It is pending until an admin approves it, perhaps with other times, or rejects it with a note. What the record said before is kept.
 _Avoid_: Edit, amendment, dispute
 
+**Leave request**:
+A worker's request to be away for one or more whole days, as Leave, MC or Other, perhaps with a photo. It is pending until an admin approves or rejects it. An approved one can later be cancelled by an admin.
+_Avoid_: Absence, day off, holiday
+
+**Leave photo**:
+The photo sent with a leave request, such as a medical certificate. Each opening is recorded, and it is deleted 12 months after the last day.
+_Avoid_: Proof photo (that is for PPE), attachment
+
+**Reminder**:
+A message to a worker's phone, 12 and 14 hours after clocking in, that their record is still open. Workers turn it on themselves.
+_Avoid_: Alert (alerts go to admins), notice
+
 ### Verification
 
 **Enrolment**:

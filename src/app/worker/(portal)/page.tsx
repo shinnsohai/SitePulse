@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { ClockPanel, type OpenRecord } from "@/components/worker/clock-panel";
+import { ClockReminders } from "@/components/worker/clock-reminders";
 import { ExpiryWarnings } from "@/components/worker/expiry-warnings";
 import { UnreadNotices } from "@/components/worker/notices";
 import { getOpenRecord } from "@/lib/attendance";
@@ -8,6 +9,7 @@ import { addDays, sgDate } from "@/lib/dates";
 import { isUrgent, WARN_DAYS } from "@/lib/expiry";
 import { getTranslator } from "@/lib/i18n/server";
 import { loadWorkerNotices } from "@/lib/notices";
+import { loadReminderSetup } from "@/lib/push";
 import { loadPackages } from "@/lib/reference-data";
 import { createServiceClient } from "@/lib/supabase/service";
 import { clockScope } from "@/lib/work-scope";
@@ -27,7 +29,7 @@ export default async function WorkerPage() {
   const db = createServiceClient();
   const since = new Date();
   since.setDate(since.getDate() - ALERT_DAYS);
-  const [open, { packages, subPackages }, alerts, expiring, notices] = await Promise.all([
+  const [open, { packages, subPackages }, alerts, expiring, notices, reminders] = await Promise.all([
     getOpenRecord(worker.id),
     loadPackages(),
     db
@@ -44,6 +46,7 @@ export default async function WorkerPage() {
       .lte("expires_on", addDays(today, WARN_DAYS))
       .order("expires_on"),
     loadWorkerNotices(worker.id, language),
+    loadReminderSetup(worker.id),
   ]);
   if (alerts.error) throw new Error(`Could not load location alerts: ${alerts.error.message}`);
   if (expiring.error) throw new Error(`Could not load expiry dates: ${expiring.error.message}`);
@@ -63,7 +66,12 @@ export default async function WorkerPage() {
       {...clockScope(worker, packages, subPackages)}
       openRecord={openRecord}
       alerts={alerts.data}
-      below={!urgent && expiry}
+      below={
+        <>
+          {!urgent && expiry}
+          {reminders && <ClockReminders setup={reminders} offer />}
+        </>
+      }
     >
       <UnreadNotices notices={notices.filter((n) => !n.read_at)} />
       {urgent && expiry}

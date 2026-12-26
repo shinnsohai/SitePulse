@@ -9,7 +9,7 @@ import type { ActionResult } from "@/lib/action-result";
 import { getAdmin, requireAdmin } from "@/lib/admin-auth";
 import { readPhotos, removePhoto, removePhotos, uploadPhotos } from "@/lib/attendance";
 import { correctionTimes } from "@/lib/corrections";
-import type { NoticeReader } from "@/lib/database.types";
+import type { LeavePhotoView, NoticeReader } from "@/lib/database.types";
 import { sgDate } from "@/lib/dates";
 import { fetchAll } from "@/lib/fetch-all";
 import { MAX_PHOTOS } from "@/lib/photo-limits";
@@ -581,6 +581,33 @@ export async function getNoticeReaders(noticeId: string): Promise<NoticeReader[]
     const { data, error } = await (after ? query.gt("worker_id", after) : query).order("worker_id").limit(limit);
     return { data: data?.map((r) => ({ ...r, id: r.worker_id })) ?? null, error };
   });
+}
+
+// ----------------------------------------------------------------------- leave
+
+/** Decides a request, or cancels leave that was approved (approve: false). */
+export async function decideLeave(input: { id: string; approve: boolean; note: string }): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const parsed = z.object({ id, approve: z.boolean(), note: z.string().trim().max(300, "The note is too long.") }).safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const { error } = await supabase.rpc("decide_leave", { p_id: parsed.data.id, p_approve: parsed.data.approve, p_note: parsed.data.note });
+  if (error?.code === "P0001") return { ok: false, error: error.message };
+  if (error) return fail(error);
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+/** Everyone who opened the photo, latest first. */
+export async function getLeavePhotoViews(leaveId: string): Promise<LeavePhotoView[]> {
+  const { supabase } = await requireAdmin();
+  const { data, error } = await supabase
+    .from("leave_photo_views")
+    .select("*")
+    .eq("leave_id", id.parse(leaveId))
+    .order("viewed_at", { ascending: false })
+    .limit(100);
+  if (error) throw new Error(`Could not load who opened the photo: ${error.message}`);
+  return data;
 }
 
 // --------------------------------------------------------------------- corrections

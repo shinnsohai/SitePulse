@@ -1,5 +1,5 @@
 import { type SearchParams, toQuery } from "@/lib/attendance-report";
-import type { AttendanceReportRow } from "@/lib/database.types";
+import type { AttendanceReportRow, LeaveRow } from "@/lib/database.types";
 import { addDays, formatDay, formatTime, isDate, sgDate } from "@/lib/dates";
 
 export const MONTH_COLUMNS = [
@@ -33,6 +33,8 @@ export type GridWorker = {
   flagged: number;
   /** One for each day of the month. */
   cells: (Cell | null)[];
+  /** Approved leave, for each day of the month. */
+  leave: (LeaveRow["kind"] | null)[];
 };
 export type MonthGrid = {
   workers: GridWorker[];
@@ -93,6 +95,8 @@ export function viewHref(params: SearchParams, view: "normal" | "dashboard", tod
 
 const round = (hours: number) => Math.round(hours * 100) / 100;
 
+const byName = (a: GridWorker, b: GridWorker) => a.name.localeCompare(b.name, "en", { numeric: true }) || a.code.localeCompare(b.code);
+
 export function monthGrid(rows: MonthRow[], month: string): MonthGrid {
   const days = monthDays(month).length;
   const workers = new Map<string, GridWorker>();
@@ -105,7 +109,7 @@ export function monthGrid(rows: MonthRow[], month: string): MonthGrid {
     if (!worker) {
       worker = {
         id: r.worker_id, code: r.worker_code, name: r.worker_name, trade: r.trade,
-        packages: [], hours: 0, missed: 0, flagged: 0, cells: Array<Cell | null>(days).fill(null),
+        packages: [], hours: 0, missed: 0, flagged: 0, cells: Array<Cell | null>(days).fill(null), leave: Array<null>(days).fill(null),
       };
       workers.set(r.worker_id, worker);
     }
@@ -135,7 +139,7 @@ export function monthGrid(rows: MonthRow[], month: string): MonthGrid {
   }
   const worked = headcount.filter((n) => n > 0);
   return {
-    workers: [...workers.values()].sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }) || a.code.localeCompare(b.code)),
+    workers: [...workers.values()].sort(byName),
     records: rows.length,
     missed,
     headcount,
@@ -143,6 +147,32 @@ export function monthGrid(rows: MonthRow[], month: string): MonthGrid {
   };
 }
 
+/** Marks approved leave. A worker with leave but no records is added if `include` says so. */
+export function withLeave<L extends Pick<LeaveRow, "worker_id" | "worker_code" | "worker_name" | "trade" | "packages" | "kind" | "from_date" | "to_date">>(
+  workers: GridWorker[],
+  leave: L[],
+  month: string,
+  include: (leave: L) => boolean,
+): GridWorker[] {
+  const days = monthDays(month);
+  const all = new Map(workers.map((w) => [w.id, { ...w, leave: [...w.leave] }]));
+  for (const l of leave) {
+    let worker = all.get(l.worker_id);
+    if (!worker) {
+      if (!include(l)) continue;
+      worker = {
+        id: l.worker_id, code: l.worker_code, name: l.worker_name, trade: l.trade, packages: l.packages,
+        hours: 0, missed: 0, flagged: 0, cells: days.map(() => null), leave: days.map(() => null),
+      };
+      all.set(l.worker_id, worker);
+    }
+    for (const [i, day] of days.entries()) if (l.from_date <= day && day <= l.to_date) worker.leave[i] = l.kind;
+  }
+  return [...all.values()].sort(byName);
+}
+
+const LEAVE = "Leave Days";
+const leaveDays = (w: GridWorker) => w.leave.flatMap((kind, i) => (kind ? [`${i + 1} ${kind}`] : [])).join("; ");
 const CORRECTED = "Corrected Days";
 const corrected = (w: GridWorker) => w.cells.flatMap((c, i) => (c?.corrected ? [i + 1] : [])).join("; ");
 
@@ -153,13 +183,13 @@ export function gridTable(workers: GridWorker[], month: string, mode: GridMode):
   const start = (w: GridWorker) => [w.code, w.name, w.trade ?? "", w.packages.join("; ")];
   if (mode === "hours") {
     return [
-      [...about, ...days, "Total", CORRECTED],
-      ...workers.map((w) => [...start(w), ...w.cells.map((c) => c?.hours ?? ""), w.hours, corrected(w)]),
+      [...about, ...days, "Total", CORRECTED, LEAVE],
+      ...workers.map((w) => [...start(w), ...w.cells.map((c) => c?.hours ?? ""), w.hours, corrected(w), leaveDays(w)]),
     ];
   }
   const [first, last] = mode === "claim" ? [claimIn, claimOut] : [String, String];
   return [
-    [...about, ...days.flatMap((day) => [`${day} In`, `${day} Out`]), CORRECTED],
-    ...workers.map((w) => [...start(w), ...w.cells.flatMap((c) => (c ? [first(c.in), c.out ? last(c.out) : ""] : ["", ""])), corrected(w)]),
+    [...about, ...days.flatMap((day) => [`${day} In`, `${day} Out`]), CORRECTED, LEAVE],
+    ...workers.map((w) => [...start(w), ...w.cells.flatMap((c) => (c ? [first(c.in), c.out ? last(c.out) : ""] : ["", ""])), corrected(w), leaveDays(w)]),
   ];
 }

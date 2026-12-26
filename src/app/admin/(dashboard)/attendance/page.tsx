@@ -9,6 +9,7 @@ import { ViewSwitch } from "@/components/admin/view-switch";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/admin-auth";
+import { loadApprovedLeave } from "@/lib/admin-data";
 import { flagMissedClockOuts } from "@/lib/attendance";
 import {
   fetchColumns,
@@ -20,7 +21,8 @@ import {
   toQuery,
 } from "@/lib/attendance-report";
 import { sgDate } from "@/lib/dates";
-import { MONTH_COLUMNS, monthDays, monthGrid, parseMonth } from "@/lib/month-grid";
+import { leaveMatches } from "@/lib/leave";
+import { MONTH_COLUMNS, monthDays, monthGrid, parseMonth, withLeave } from "@/lib/month-grid";
 import { signPhotos } from "@/lib/photos";
 import { loadList, loadPackages } from "@/lib/reference-data";
 import { FACE_BUCKET } from "@/lib/supabase/service";
@@ -93,12 +95,14 @@ async function Dashboard({ supabase, params }: { supabase: Awaited<ReturnType<ty
   const shared = ["shift", "site", "package", "sub", "trade"];
   const range = { from: days[0], to: days[days.length - 1] };
   const filters = { ...parseFilters(Object.fromEntries(shared.map((key) => [key, params[key]]))), ...range };
-  const [{ packages, subPackages }, trades, rows] = await Promise.all([
+  const [{ packages, subPackages }, trades, rows, leave] = await Promise.all([
     loadPackages(),
     loadList("trades"),
     fetchColumns(supabase, filters, MONTH_COLUMNS),
+    loadApprovedLeave(supabase, range.from, range.to),
   ]);
   const grid = monthGrid(rows, month);
+  const workers = withLeave(grid.workers, leave, month, (l) => leaveMatches(l, filters, packages));
   // Every figure opens the records that it counts.
   const query = toQuery({ ...params, ...range }, ["from", "to", ...shared]).toString();
   const figures = [
@@ -146,7 +150,7 @@ async function Dashboard({ supabase, params }: { supabase: Awaited<ReturnType<ty
           </CardContent>
         </Card>
       </div>
-      <MonthTable workers={grid.workers} month={month} today={sgDate(new Date())} query={query} />
+      <MonthTable workers={workers} month={month} today={sgDate(new Date())} query={query} />
     </div>
   );
 }

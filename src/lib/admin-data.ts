@@ -1,9 +1,10 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { CorrectionRow, Database, DetailReportRow, DeviceAlertRow, DocumentExpiry, LocationAlert, PpeReportRow } from "@/lib/database.types";
+import type { CorrectionRow, Database, DetailReportRow, DeviceAlertRow, DocumentExpiry, LeaveRow, LocationAlert, PpeReportRow, StillClockedIn } from "@/lib/database.types";
 import { addDays } from "@/lib/dates";
 import { WARN_DAYS } from "@/lib/expiry";
 import { fetchAll } from "@/lib/fetch-all";
+import { createServiceClient } from "@/lib/supabase/service";
 
 /** Every PPE record, or only what workers hold now. */
 export function loadPpe(supabase: SupabaseClient<Database>, { current = false } = {}) {
@@ -42,6 +43,49 @@ export async function loadCorrections(
     .limit(ALERTS_SHOWN);
   if (error) throw new Error(`Could not load corrections: ${error.message}`);
   return { requests: data, total: count ?? data.length };
+}
+
+/** Leave that nobody has decided, oldest request first. */
+export async function loadPendingLeave(
+  supabase: SupabaseClient<Database>,
+): Promise<{ requests: LeaveRow[]; total: number }> {
+  const { data, count, error } = await supabase
+    .from("leave_report")
+    .select("*", { count: "exact" })
+    .eq("status", "Pending")
+    .order("created_at")
+    .limit(ALERTS_SHOWN);
+  if (error) throw new Error(`Could not load leave requests: ${error.message}`);
+  return { requests: data, total: count ?? data.length };
+}
+
+/** All approved leave that touches these days. */
+export const loadApprovedLeave = (supabase: SupabaseClient<Database>, from: string, to: string) =>
+  fetchAll<LeaveRow>((afterId, limit) => {
+    const query = supabase.from("leave_report").select("*").eq("status", "Approved").lte("from_date", to).gte("to_date", from);
+    return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
+  });
+
+const JOB_LATE_MS = 60 * 60_000;
+
+/** Who has been clocked in for over 12 hours, longest first, and whether the reminder job has stopped. Only for admins. */
+export async function loadStillClockedIn(
+  supabase: SupabaseClient<Database>,
+): Promise<{ people: StillClockedIn[]; total: number; jobRanAt: string | null; jobIsLate: boolean }> {
+  const [open, settings] = await Promise.all([
+    supabase.from("still_clocked_in").select("*", { count: "exact" }).order("clock_in_at").limit(ALERTS_SHOWN),
+    // Signed-in people cannot read this table: it also holds the keys.
+    createServiceClient().from("app_settings").select("job_ran_at").single(),
+  ]);
+  const error = open.error ?? settings.error;
+  if (error) throw new Error(`Could not load who is still clocked in: ${error.message}`);
+  const jobRanAt = settings.data?.job_ran_at ?? null;
+  return {
+    people: open.data ?? [],
+    total: open.count ?? 0,
+    jobRanAt,
+    jobIsLate: jobRanAt === null || Date.now() - Date.parse(jobRanAt) > JOB_LATE_MS,
+  };
 }
 
 /** Reports of wrong details that no admin has closed, oldest first. */

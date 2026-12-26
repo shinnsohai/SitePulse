@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 type Photo = { key: string; url: string | null; blob?: Blob; path?: string };
 
 /** Photos being put together before a form is submitted. Nothing is uploaded until then. */
-export function usePhotoDraft() {
+export function usePhotoDraft(max = MAX_PHOTOS) {
   const { t } = useTranslator();
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [busy, setBusy] = useState(false);
@@ -24,8 +24,8 @@ export function usePhotoDraft() {
 
   /** Adds the files, or puts the first one in place of `replaceKey`. */
   async function add(files: File[], replaceKey?: string) {
-    const room = replaceKey ? 1 : MAX_PHOTOS - photos.length;
-    const problems = files.length > room ? [t("You can add up to {max} photos.", { max: MAX_PHOTOS })] : [];
+    const room = replaceKey ? 1 : max - photos.length;
+    const problems = files.length > room ? [max === 1 ? t("You can add one photo.") : t("You can add up to {max} photos.", { max })] : [];
     setBusy(true);
     const made: Photo[] = [];
     // One at a time: large photos take a lot of memory on a phone.
@@ -47,6 +47,7 @@ export function usePhotoDraft() {
   }
 
   return {
+    max,
     photos,
     busy,
     error,
@@ -83,7 +84,7 @@ export function PhotoPicker({ label, draft, hint, large }: Props) {
   return (
     <fieldset className="space-y-3">
       <legend className={cn("mb-2", large ? "text-lg font-semibold" : "text-sm font-medium")}>
-        {t("{label} ({n} of {max})", { label, n: draft.photos.length, max: MAX_PHOTOS })}
+        {t("{label} ({n} of {max})", { label, n: draft.photos.length, max: draft.max })}
       </legend>
       {draft.photos.length > 0 && (
         <ul className="grid grid-cols-2 gap-3">
@@ -116,7 +117,7 @@ export function PhotoPicker({ label, draft, hint, large }: Props) {
           ))}
         </ul>
       )}
-      {draft.photos.length < MAX_PHOTOS && (
+      {draft.photos.length < draft.max && (
         <div className="space-y-3">
           {/* Some phones offer only the gallery unless the camera is asked for. */}
           {large && (
@@ -127,7 +128,7 @@ export function PhotoPicker({ label, draft, hint, large }: Props) {
           )}
           <label className={cn(control, large ? "min-h-14 text-lg" : "min-h-10 text-sm")}>
             <Images aria-hidden className="size-5" /> {t(draft.busy ? "Reading photos…" : large ? "Choose photos" : "Add photos")}
-            <FileInput multiple onFiles={(files) => draft.add(files)} />
+            <FileInput multiple={draft.max > 1} onFiles={(files) => draft.add(files)} />
           </label>
         </div>
       )}

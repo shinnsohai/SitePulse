@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { MyDetails } from "@/components/worker/my-details";
+import { ClockReminders } from "@/components/worker/clock-reminders";
 import { sgDate } from "@/lib/dates";
 import { getTranslator } from "@/lib/i18n/server";
 import { loadWorkerNotices } from "@/lib/notices";
+import { loadReminderSetup } from "@/lib/push";
 import { loadPackages } from "@/lib/reference-data";
 import { createServiceClient } from "@/lib/supabase/service";
 import { workerSites } from "@/lib/work-scope";
@@ -15,11 +17,12 @@ export default async function WorkerDetailsPage() {
   const worker = await requireWorker();
   const { language } = await getTranslator();
   const db = createServiceClient();
-  const [details, report, notices, { packages, subPackages }] = await Promise.all([
+  const [details, report, notices, { packages, subPackages }, reminders] = await Promise.all([
     db.from("workers").select("permits, permit_expiry, wp_no, wp_expires_on, sites").eq("id", worker.id).single(),
     db.from("detail_reports").select("note, created_at, resolved_at, reply").eq("worker_id", worker.id).order("created_at", { ascending: false }).limit(1),
     loadWorkerNotices(worker.id, language),
     loadPackages(),
+    loadReminderSetup(worker.id),
   ]);
   const error = details.error ?? report.error;
   if (error || !details.data) throw new Error(`Could not load your details: ${error?.message}`);
@@ -43,6 +46,8 @@ export default async function WorkerDetailsPage() {
       report={report.data?.[0] ?? null}
       notices={notices.filter((n) => n.read_at)}
       today={sgDate(new Date())}
-    />
+    >
+      {reminders && <ClockReminders setup={reminders} />}
+    </MyDetails>
   );
 }

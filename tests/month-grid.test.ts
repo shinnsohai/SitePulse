@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claimIn, claimOut, gridTable, monthDays, monthGrid, type MonthRow, parseMonth, viewHref } from "@/lib/month-grid";
+import { claimIn, claimOut, gridTable, monthDays, monthGrid, type MonthRow, parseMonth, viewHref, withLeave } from "@/lib/month-grid";
 
 const row = (r: Partial<MonthRow>): MonthRow => ({
   worker_id: "w1", worker_code: "W001", worker_name: "Tan Wei Ming", trade: "Rigger", package_code: "LIFT",
@@ -54,7 +54,7 @@ describe("month grid", () => {
   });
   it("marks corrected days in every export", () => {
     const { workers } = monthGrid([row({}), row({ attendance_date: "2026-12-03", corrected_at: "2026-12-04T01:00:00Z" })], "2026-12");
-    for (const mode of ["times", "claim", "hours"] as const) expect(gridTable(workers, "2026-12", mode)[1].at(-1)).toBe("3");
+    for (const mode of ["times", "claim", "hours"] as const) expect(gridTable(workers, "2026-12", mode)[1].at(-2)).toBe("3");
   });
   it("averages the headcount over days that had anyone", () => {
     const grid = monthGrid([row({}), row({ worker_id: "w2", worker_code: "W002" }), row({ attendance_date: "2026-12-03" })], "2026-12");
@@ -66,7 +66,24 @@ describe("month grid", () => {
     expect(claim[0].slice(4, 8)).toEqual(["1 Tue In", "1 Tue Out", "2 Wed In", "2 Wed Out"]);
     expect(claim[1].slice(0, 7)).toEqual(["W001", "Tan Wei Ming", "Rigger", "LIFT", "0800", "2100", ""]);
     const hours = gridTable(workers, "2026-12", "hours");
-    expect([hours[1][4], ...hours[1].slice(-2), ...hours[0].slice(-2)]).toEqual([13.6, 13.6, "", "Total", "Corrected Days"]);
+    expect([hours[1][4], ...hours[1].slice(-3), ...hours[0].slice(-3)]).toEqual([13.6, 13.6, "", "", "Total", "Corrected Days", "Leave Days"]);
+  });
+});
+
+describe("leave on the month grid", () => {
+  const leave = (l: object) => ({ worker_id: "w1", worker_code: "W001", worker_name: "Tan Wei Ming", trade: "Rigger", packages: ["LIFT"], kind: "MC" as const, from_date: "2026-12-02", to_date: "2026-12-03", ...l });
+  it("marks each day of it, cut off at the ends of the month, without changing the attendance", () => {
+    const grid = monthGrid([row({})], "2026-12");
+    const workers = withLeave(grid.workers, [leave({}), leave({ kind: "Leave", from_date: "2026-12-30", to_date: "2027-01-04" })], "2026-12", () => true);
+    expect(workers[0].leave.flatMap((kind, i) => (kind ? [`${i + 1} ${kind}`] : []))).toEqual(["2 MC", "3 MC", "30 Leave", "31 Leave"]);
+    expect(workers[0].cells).toEqual(grid.workers[0].cells);
+    expect(gridTable(workers, "2026-12", "claim")[1].at(-1)).toBe("2 MC; 3 MC; 30 Leave; 31 Leave");
+  });
+  it("adds someone who was away all month, in name order, unless the filters leave them out", () => {
+    const { workers } = monthGrid([row({})], "2026-12");
+    const away = leave({ worker_id: "w2", worker_code: "W002", worker_name: "Ahmad Bin Ali" });
+    expect(withLeave(workers, [away], "2026-12", () => true).map((w) => [w.name, w.hours, w.packages])).toEqual([["Ahmad Bin Ali", 0, ["LIFT"]], ["Tan Wei Ming", 13.6, ["LIFT"]]]);
+    expect(withLeave(workers, [away], "2026-12", () => false)).toHaveLength(1);
   });
 });
 

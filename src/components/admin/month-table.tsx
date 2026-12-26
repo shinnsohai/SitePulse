@@ -21,6 +21,7 @@ const MODES: { mode: GridMode; label: string }[] = [
 const SHOW = {
   all: { label: "All workers", test: () => true },
   missed: { label: "Missed clock-out", test: (w: GridWorker) => w.missed > 0 },
+  leave: { label: "On leave", test: (w: GridWorker) => w.leave.some(Boolean) },
   flagged: { label: "Anything to check", test: (w: GridWorker) => w.flagged > 0 },
   clear: { label: "Nothing to check", test: (w: GridWorker) => w.flagged === 0 },
 };
@@ -36,6 +37,7 @@ const pick = <T extends object>(options: T, value: string | null, fallback: keyo
 const DONE = "bg-[#e6faf4]";
 const MISSED = "bg-[#fbe9e9] text-[#8f2929] font-semibold";
 const OPEN = "bg-secondary";
+const LEAVE = "bg-[#e8eefc] text-[#27418c] font-semibold";
 const SUNDAY = "bg-[#fbf3e6]";
 /** A red corner, as in a spreadsheet, on a day that needs checking. */
 const CORNER = "bg-[linear-gradient(225deg,var(--destructive)_6px,transparent_0)]";
@@ -89,7 +91,8 @@ export function MonthTable({ workers, month, today, query }: Props) {
   function open(target: EventTarget) {
     const button = (target as Element).closest<HTMLButtonElement>("button[data-worker]");
     if (!button) return;
-    const { worker = "", day } = button.dataset;
+    const { worker = "", day, leave } = button.dataset;
+    if (leave) return router.push(`/admin/leave?${new URLSearchParams({ q: worker })}`);
     router.push(recordsHref(query, { q: worker, from: day ?? days[0].date, to: day ?? days[days.length - 1].date, sort: "date", dir: "asc" }));
   }
 
@@ -139,6 +142,7 @@ export function MonthTable({ workers, month, today, query }: Props) {
         <Key className={DONE}>In and out</Key>
         <Key className={MISSED}>Missed clock-out</Key>
         <Key className={OPEN}>Still on site</Key>
+        <Key className={LEAVE}>Approved leave or MC</Key>
         <Key className={SUNDAY}>Sunday</Key>
         <Key className={CORNER}>Needs checking</Key>
         <li>N: night shift</li>
@@ -194,14 +198,19 @@ const Row = memo(function Row({ worker: w, days, mode }: { worker: GridWorker; d
         </button>
       </th>
       {w.cells.map((c, i) => (
-        <td key={i} className={cn("h-11 border-r border-b p-0 text-center", days[i].sunday && !c && SUNDAY)}>
+        <td key={i} className={cn("h-11 border-r border-b p-0 text-center", days[i].sunday && !c && !w.leave[i] && SUNDAY)}>
           {/* Not a tab stop: the name before it opens the same records from a keyboard. */}
           {c && (
             <button
-              type="button" tabIndex={-1} data-worker={w.code} data-day={days[i].date} title={note(c)}
+              type="button" tabIndex={-1} data-worker={w.code} data-day={days[i].date} title={note(c, w.leave[i])}
               className={cn("h-11 w-full px-1 leading-4 hover:underline", c.state === "missed" ? MISSED : c.state === "open" ? OPEN : DONE, c.flag && CORNER)}
             >
               <CellText cell={c} mode={mode} />
+            </button>
+          )}
+          {!c && w.leave[i] && (
+            <button type="button" tabIndex={-1} data-worker={w.code} data-leave="yes" title="See the leave" className={cn("h-11 w-full px-1 hover:underline", LEAVE)}>
+              {w.leave[i]}
             </button>
           )}
         </td>
@@ -211,7 +220,7 @@ const Row = memo(function Row({ worker: w, days, mode }: { worker: GridWorker; d
   );
 });
 
-const note = (c: Cell) => [c.flag, c.corrected && "Corrected by an admin", c.count > 1 && `${c.count} records`].filter(Boolean).join(". ") || undefined;
+const note = (c: Cell, leave: string | null) => [c.flag, leave && `Also on approved leave (${leave})`, c.corrected && "Corrected by an admin", c.count > 1 && `${c.count} records`].filter(Boolean).join(". ") || undefined;
 
 function CellText({ cell: c, mode }: { cell: Cell; mode: GridMode }) {
   const waiting = c.state === "missed" ? "no out" : "on site";

@@ -23,9 +23,9 @@ import { correctionTimes } from "@/lib/corrections";
 import type { AttendanceStatus, Shift } from "@/lib/database.types";
 import { sgTimestamp } from "@/lib/dates";
 import { identifyDevice, recordDevice } from "@/lib/device";
-import { LANGUAGE_COOKIE, offeredLanguages } from "@/lib/i18n/server";
-import { createServiceClient, PPE_BUCKET } from "@/lib/supabase/service";
-import { addedDaySchema, correctionSchema, damageNoteSchema, detailReportSchema, ownPinSchema, workerPpeSchema } from "@/lib/validation";
+import { LANGUAGE_COOKIE, loadLanguage, offeredLanguages } from "@/lib/i18n/server";
+import { createServiceClient, LEAVE_BUCKET, PPE_BUCKET } from "@/lib/supabase/service";
+import { addedDaySchema, correctionSchema, damageNoteSchema, detailReportSchema, leaveSchema, ownPinSchema, pushSubscriptionSchema, workerPpeSchema } from "@/lib/validation";
 import { endWorkerSession, getWorker, startWorkerSession } from "@/lib/worker-session";
 
 const SIGNED_OUT = "You have been signed out. Please sign in again.";
@@ -45,6 +45,11 @@ export async function chooseLanguage(form: FormData) {
     path: "/worker",
     maxAge: 365 * 24 * 60 * 60,
   });
+  // Reminders on their phones follow the language they read now.
+  const worker = await getWorker();
+  if (!worker) return;
+  const { error } = await createServiceClient().from("push_subscriptions").update({ language }).eq("worker_id", worker.id);
+  if (error) console.error("Could not change the language of reminders", error);
 }
 
 /** Counts as a try, so that five wrong PINs lock the worker wherever they are typed. */
@@ -397,6 +402,88 @@ export async function reportWrongDetails(form: FormData): Promise<ActionResult> 
     return { ok: false, error: TRY_AGAIN };
   }
   revalidatePath("/worker/details");
+  return { ok: true };
+}
+
+/** Whole days away, with at most one photo. The database checks the days. */
+export async function askForLeave(form: FormData): Promise<ActionResult> {
+  const worker = await getWorker();
+  if (!worker) return { ok: false, error: SIGNED_OUT };
+  const parsed = leaveSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const photos = await readPhotos(form);
+  if (!photos) return { ok: false, error: "A photo could not be read. Remove it and try again." };
+  if (photos.length > 1) return { ok: false, error: "You can add one photo." };
+
+  try {
+    const paths = await uploadPhotos(photos, () => `${worker.id}/${randomUUID()}.jpg`, LEAVE_BUCKET);
+    const { error } = await createServiceClient()
+      .from("leave_requests")
+      .insert({ ...parsed.data, worker_id: worker.id, photo_path: paths[0] ?? null });
+    if (error) {
+      await removePhotos(paths, LEAVE_BUCKET);
+      if (error.code === "P0001") return { ok: false, error: error.message };
+      throw new Error(error.message);
+    }
+    revalidatePath("/worker/leave");
+    revalidatePath("/worker/attendance");
+    return { ok: true };
+  } catch (e) {
+    console.error("askForLeave failed", e);
+    return { ok: false, error: TRY_AGAIN };
+  }
+}
+
+/** Only while no admin has decided. The photo goes with it. */
+export async function withdrawLeave(leaveId: string): Promise<ActionResult> {
+  const worker = await getWorker();
+  if (!worker) return { ok: false, error: SIGNED_OUT };
+  if (!z.uuid().safeParse(leaveId).success) return { ok: false, error: TRY_AGAIN };
+  const { data, error } = await createServiceClient()
+    .from("leave_requests")
+    .delete()
+    .eq("id", leaveId)
+    .eq("worker_id", worker.id)
+    .eq("status", "Pending")
+    .select("photo_path");
+  if (error) {
+    console.error("withdrawLeave failed", error);
+    return { ok: false, error: TRY_AGAIN };
+  }
+  await removePhotos(data.flatMap((r) => r.photo_path ?? []), LEAVE_BUCKET);
+  revalidatePath("/worker/leave");
+  revalidatePath("/worker/attendance");
+  return data.length > 0 ? { ok: true } : { ok: false, error: "This request was already answered. Refresh the page." };
+}
+
+/** Sends this worker's clock-out reminders to this phone, and no longer those of anyone who used it before. */
+export async function saveReminderPhone(subscription: unknown): Promise<ActionResult> {
+  const worker = await getWorker();
+  if (!worker) return { ok: false, error: SIGNED_OUT };
+  const parsed = pushSubscriptionSchema.safeParse(subscription);
+  if (!parsed.success) return { ok: false, error: "This browser cannot show reminders." };
+  const { endpoint, keys } = parsed.data;
+  const { language } = await loadLanguage();
+  const { error } = await createServiceClient()
+    .from("push_subscriptions")
+    .upsert({ endpoint, ...keys, worker_id: worker.id, language }, { onConflict: "endpoint" });
+  if (error) {
+    console.error("saveReminderPhone failed", error);
+    return { ok: false, error: TRY_AGAIN };
+  }
+  revalidatePath("/worker", "layout");
+  return { ok: true };
+}
+
+export async function forgetReminderPhone(endpoint: string): Promise<ActionResult> {
+  const worker = await getWorker();
+  if (!worker) return { ok: false, error: SIGNED_OUT };
+  const { error } = await createServiceClient().from("push_subscriptions").delete().eq("endpoint", String(endpoint)).eq("worker_id", worker.id);
+  if (error) {
+    console.error("forgetReminderPhone failed", error);
+    return { ok: false, error: TRY_AGAIN };
+  }
+  revalidatePath("/worker", "layout");
   return { ok: true };
 }
 

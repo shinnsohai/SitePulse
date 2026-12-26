@@ -1,9 +1,9 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, CircleCheck, Hourglass, LoaderCircle, Pencil, TriangleAlert } from "lucide-react";
+import { CalendarOff, ChevronLeft, ChevronRight, CircleCheck, Hourglass, LoaderCircle, Pencil, TriangleAlert } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
 import { useState, useTransition } from "react";
-import type { MyRecord, MyRequest } from "@/app/worker/(portal)/attendance/page";
+import type { LeaveDays, MyRecord, MyRequest } from "@/app/worker/(portal)/attendance/page";
 import { withdrawCorrection } from "@/app/worker/actions";
 import { CorrectionForm } from "@/components/worker/correction-form";
 import { FLAGS } from "@/lib/attendance-report";
@@ -11,6 +11,7 @@ import { CORRECTION_DAYS } from "@/lib/corrections";
 import { addDays, formatTime, sgDate } from "@/lib/dates";
 import { useTranslator } from "@/lib/i18n/client";
 import type { Translator } from "@/lib/i18n/translator";
+import { leaveOn } from "@/lib/leave";
 import { type Cell, monthDays, monthGrid } from "@/lib/month-grid";
 import { cn } from "@/lib/utils";
 import type { ClockScope } from "@/lib/work-scope";
@@ -27,10 +28,14 @@ type Props = {
   /** Newest first. */
   requests: MyRequest[];
   scope: ClockScope;
+  /** Waiting or approved, for any month. */
+  leave?: LeaveDays[];
+  /** The last month to go to: this one, or a later one with leave. */
+  lastMonth?: string;
 };
 
 /** One month of the signed-in worker's own records, and what they asked to correct. */
-export function MyAttendance({ month, today, records, requests, scope }: Props) {
+export function MyAttendance({ month, today, records, requests, scope, leave = [], lastMonth = today.slice(0, 7) }: Props) {
   const translator = useTranslator();
   const { t, day: dayName, month: monthName } = translator;
   const days = monthDays(month);
@@ -41,6 +46,7 @@ export function MyAttendance({ month, today, records, requests, scope }: Props) 
   const [asking, setAsking] = useState<string | null>(null);
   const chosen = records.filter((r) => r.attendance_date === day);
   const forDay = requests.find((q) => q.attendance_date === day && q.log_id === null);
+  const away = leaveOn(leave, day);
   const canAsk = day <= today && day >= addDays(today, -CORRECTION_DAYS);
   const waiting = new Set(requests.filter((q) => q.status === "Pending").map((q) => q.attendance_date));
   const blanks = (new Date(`${days[0]}T00:00:00Z`).getUTCDay() + 6) % 7; // weeks start on Monday
@@ -52,7 +58,7 @@ export function MyAttendance({ month, today, records, requests, scope }: Props) 
       <div className="flex items-center justify-between gap-2">
         <MonthLink month={addDays(days[0], -1).slice(0, 7)} label={t("Month before")}><ChevronLeft aria-hidden className="size-7" /></MonthLink>
         <h2 className="text-xl font-semibold">{monthName(days[0])}</h2>
-        {next <= today.slice(0, 7) ? (
+        {next <= lastMonth ? (
           <MonthLink month={next} label={t("Month after")}><ChevronRight aria-hidden className="size-7" /></MonthLink>
         ) : (
           <span className="size-14" />
@@ -72,20 +78,23 @@ export function MyAttendance({ month, today, records, requests, scope }: Props) 
         {Array.from({ length: blanks }, (_, i) => <span key={i} />)}
         {days.map((date, i) => {
           const cell = mine?.cells[i] ?? null;
+          const off = leaveOn(leave, date);
+          const isWaiting = waiting.has(date) || (!cell && off?.status === "Pending");
           return (
             <button
               key={date}
               type="button"
               aria-pressed={day === date}
               aria-current={date === today ? "date" : undefined}
-              aria-label={`${dayName(date)}: ${spoken(cell, translator)}${waiting.has(date) ? `, ${t("waiting for an answer")}` : ""}`}
+              aria-label={`${dayName(date)}: ${[cell || !off ? spoken(cell, translator) : "", off && t(off.kind)].filter(Boolean).join(", ")}${isWaiting ? `, ${t("waiting for an answer")}` : ""}`}
               onClick={() => {
                 setDay(date);
                 setAsking(null);
               }}
               className={cn(
                 "flex h-16 flex-col items-center justify-center rounded-lg border text-lg leading-tight outline-offset-2 outline-ring focus-visible:outline-4",
-                !cell && "border-transparent text-muted-foreground",
+                !cell && !off && "border-transparent text-muted-foreground",
+                !cell && off && "border-dashed border-foreground/60 bg-muted font-semibold",
                 cell?.state === "done" && "border-go bg-go-soft/40 font-semibold",
                 cell?.state === "open" && "border-2 border-go font-semibold",
                 cell?.state === "missed" && "border-destructive bg-[#fbe9e9] font-semibold",
@@ -94,7 +103,7 @@ export function MyAttendance({ month, today, records, requests, scope }: Props) 
               )}
             >
               {i + 1}
-              {waiting.has(date) ? <Hourglass aria-hidden className="size-4" /> : cell && (
+              {isWaiting ? <Hourglass aria-hidden className="size-4" /> : !cell && off ? <CalendarOff aria-hidden className="size-4" /> : cell && (
                 <span className="flex items-center gap-0.5 text-sm font-medium no-underline">
                   {cell.flag && <TriangleAlert aria-hidden className="size-3.5 text-destructive" />}
                   {cell.state === "done" ? cell.hours?.toFixed(1) : cell.state === "open" ? t("Now") : !cell.flag && "?"}
@@ -107,7 +116,16 @@ export function MyAttendance({ month, today, records, requests, scope }: Props) 
 
       <section aria-live="polite" className="space-y-3">
         <h2 className="text-xl font-semibold">{dayName(day)}</h2>
-        {chosen.length === 0 && <p className="text-lg text-muted-foreground">{t("No attendance on this day.")}</p>}
+        {away && (
+          <div className="rounded-xl border bg-card p-5 text-lg">
+            <p className="flex items-center gap-2 font-semibold">
+              {away.status === "Pending" ? <Hourglass aria-hidden className="size-6 shrink-0" /> : <CalendarOff aria-hidden className="size-6 shrink-0" />}
+              {t(away.kind)}: {t(away.status === "Pending" ? "Waiting for an answer" : "Approved")}
+            </p>
+            {away.from_date !== away.to_date && <p>{t("{from} to {to}", { from: dayName(away.from_date), to: dayName(away.to_date) })}</p>}
+          </div>
+        )}
+        {chosen.length === 0 && !away && <p className="text-lg text-muted-foreground">{t("No attendance on this day.")}</p>}
         {chosen.map((r) => {
           const request = requests.find((q) => q.log_id === r.id);
           const isOpen = !r.clock_out_at && !r.missed_clock_out;
@@ -130,6 +148,9 @@ export function MyAttendance({ month, today, records, requests, scope }: Props) 
           canAsk && chosen.length === 0 && forDay?.status !== "Pending" && <AskButton onClick={() => setAsking(day)}>{t("I worked on this day")}</AskButton>
         )}
       </section>
+      <Link href="/worker/leave" className="btn-big w-full border-2 border-input bg-card">
+        <CalendarOff aria-hidden /> {t("Leave and MC")}
+      </Link>
       <p className="text-base text-muted-foreground">
         {t("Hours are from clock in to clock out. They are not your paid hours. You can ask to correct the last {days} days. For an older day, tell your supervisor.", { days: CORRECTION_DAYS })}
       </p>

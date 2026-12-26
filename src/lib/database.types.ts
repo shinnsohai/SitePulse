@@ -203,6 +203,63 @@ export type DetailReport = {
 };
 export type DetailReportRow = DetailReport & { worker_code: string; worker_name: string };
 
+/** A worker's request to be away, for whole days. */
+export type LeaveRequest = {
+  id: string;
+  worker_id: string;
+  kind: "Leave" | "MC" | "Other";
+  from_date: string;
+  to_date: string;
+  note: string | null;
+  /** Inside the private leave-photos bucket. */
+  photo_path: string | null;
+  /** Photos are deleted 12 months after the last day. */
+  photo_deleted_at: string | null;
+  /** Cancelled: an admin approved it first, and took that back later. */
+  status: "Pending" | "Approved" | "Rejected" | "Cancelled";
+  decided_at: string | null;
+  decided_by: string | null;
+  decided_by_name: string | null;
+  decision_note: string | null;
+  created_at: string;
+};
+export type LeaveRow = LeaveRequest & Pick<Worker, "worker_code" | "trade" | "packages" | "sub_packages"> & { worker_name: string };
+
+/** One opening of a leave photo. */
+export type LeavePhotoView = {
+  id: number;
+  leave_id: string;
+  viewed_at: string;
+  viewed_by: string | null;
+  viewer_name: string | null;
+  by_worker: boolean;
+};
+
+/** Someone who clocked in more than 12 hours ago and has not clocked out. */
+export type StillClockedIn = {
+  log_id: string;
+  worker_id: string;
+  worker_code: string;
+  worker_name: string;
+  attendance_date: string;
+  clock_in_at: string;
+  package_name: string;
+  sub_package_name: string;
+  /** When a reminder last reached their phone. */
+  reminded_at: string | null;
+};
+
+/** One phone to send one reminder to. */
+export type DueReminder = {
+  log_id: string;
+  hours: 12 | 14;
+  clock_in_at: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  language: string;
+};
+
 /** The phone or computer used for one clock-in or clock-out. Deleted after 12 months. */
 export type ClockDevice = {
   log_id: string;
@@ -350,6 +407,17 @@ export type Database = {
       notices: Table<Notice, "body">;
       notice_reads: Table<{ notice_id: string; worker_id: string; read_at: string }, "notice_id" | "worker_id">;
       detail_reports: Table<DetailReport, "worker_id" | "note">;
+      leave_requests: Table<LeaveRequest, "worker_id" | "kind" | "from_date" | "to_date">;
+      leave_photo_views: Table<LeavePhotoView, "leave_id">;
+      app_settings: Table<
+        { only_row: boolean; job_token: string; push_public_key: string | null; push_private_key: string | null; job_ran_at: string | null },
+        never
+      >;
+      push_subscriptions: Table<
+        { endpoint: string; worker_id: string; p256dh: string; auth: string; language: string; created_at: string },
+        "endpoint" | "worker_id" | "p256dh" | "auth"
+      >;
+      clock_reminders: Table<{ log_id: string; hours: number; sent_at: string }, "log_id" | "hours">;
       device_alerts: Table<DeviceAlert, "kind" | "worker_id" | "device_id" | "label">;
     };
     Views: {
@@ -359,6 +427,8 @@ export type Database = {
       document_expiry: { Row: DocumentExpiry; Relationships: [] };
       notice_audience: { Row: NoticeReader; Relationships: [] };
       notices_report: { Row: NoticeRow; Relationships: [] };
+      leave_report: { Row: LeaveRow; Relationships: [] };
+      still_clocked_in: { Row: StillClockedIn; Relationships: [] };
       device_alerts_report: { Row: DeviceAlertRow; Relationships: [] };
       location_alerts: { Row: LocationAlert; Relationships: [] };
       ppe_report: { Row: PpeReportRow; Relationships: [] };
@@ -372,6 +442,12 @@ export type Database = {
         Args: { p_id: string; p_approve: boolean; p_in?: string; p_out?: string; p_note?: string };
         Returns: undefined;
       };
+      decide_leave: {
+        Args: { p_id: string; p_approve: boolean; p_note?: string };
+        Returns: undefined;
+      };
+      open_leave_photo: { Args: { p_id: string }; Returns: string | null };
+      claim_clock_reminders: { Args: Record<never, never>; Returns: DueReminder[] };
       resolve_detail_report: {
         Args: { p_id: string; p_reply?: string };
         Returns: undefined;

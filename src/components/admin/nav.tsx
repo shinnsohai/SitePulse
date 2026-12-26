@@ -1,6 +1,6 @@
 "use client";
 
-import { ClipboardList, HardHat, LayoutDashboard, Megaphone, Package, Users } from "lucide-react";
+import { CalendarOff, ClipboardList, HardHat, LayoutDashboard, Megaphone, Package, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 const LINKS = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard },
   { href: "/admin/attendance", label: "Attendance", icon: ClipboardList },
+  { href: "/admin/leave", label: "Leave", icon: CalendarOff },
   { href: "/admin/workers", label: "Workers", icon: Users },
   { href: "/admin/ppe", label: "PPE", icon: HardHat },
   { href: "/admin/notices", label: "Notices", icon: Megaphone },

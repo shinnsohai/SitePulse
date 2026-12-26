@@ -28,9 +28,11 @@ type Props = {
   /** Notices that the worker has read and that still count. */
   notices: WorkerNotice[];
   today: string;
+  /** Shown after the details. */
+  children?: React.ReactNode;
 };
 
-export function MyDetails({ details: d, report, notices, today }: Props) {
+export function MyDetails({ details: d, report, notices, today, children }: Props) {
   const { t, dateTime } = useTranslator();
   const [writing, setWriting] = useState(false);
   const none = <span className="font-normal text-muted-foreground">{t("Not recorded")}</span>;
@@ -74,6 +76,8 @@ export function MyDetails({ details: d, report, notices, today }: Props) {
           </button>
         )
       )}
+
+      {children}
 
       {notices.length > 0 && (
         <section className="space-y-3">

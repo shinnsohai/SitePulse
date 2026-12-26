@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { MyAttendance } from "@/components/worker/my-attendance";
 import { flagMissedClockOuts } from "@/lib/attendance";
 import type { SearchParams } from "@/lib/attendance-report";
-import type { AttendanceReportRow, Correction } from "@/lib/database.types";
+import type { AttendanceReportRow, Correction, LeaveRequest } from "@/lib/database.types";
 import { sgDate } from "@/lib/dates";
 import { MONTH_COLUMNS, monthDays, parseMonth } from "@/lib/month-grid";
 import { loadPackages } from "@/lib/reference-data";
@@ -19,16 +19,26 @@ const REQUEST_COLUMNS = [
   "asked_in_at", "asked_out_at", "original_in_at", "original_out_at",
 ] as const;
 export type MyRequest = Pick<Correction, (typeof REQUEST_COLUMNS)[number]>;
+export type LeaveDays = Pick<LeaveRequest, "kind" | "from_date" | "to_date" | "status">;
 
 export default async function MyAttendancePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const worker = await requireWorker();
   await flagMissedClockOuts(worker.id);
   const today = sgDate(new Date());
   const asked = parseMonth(await searchParams, today);
-  const month = asked > today.slice(0, 7) ? today.slice(0, 7) : asked;
-  const days = monthDays(month);
   // This client skips row level security, so the worker's own ID is what limits it to their records.
   const db = createServiceClient();
+  const leave = await db
+    .from("leave_requests")
+    .select("kind, from_date, to_date, status")
+    .eq("worker_id", worker.id)
+    .in("status", ["Pending", "Approved"])
+    .order("to_date", { ascending: false });
+  if (leave.error) throw new Error(`Could not load the worker's leave: ${leave.error.message}`);
+  // The calendar goes on past this month only to show leave.
+  const lastMonth = [today, leave.data[0]?.to_date ?? today].sort()[1].slice(0, 7);
+  const month = asked > lastMonth ? today.slice(0, 7) : asked;
+  const days = monthDays(month);
   const [records, requests, { packages, subPackages }] = await Promise.all([
     db
       .from("attendance_report")
@@ -53,6 +63,8 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
       key={month}
       month={month}
       today={today}
+      lastMonth={lastMonth}
+      leave={leave.data}
       records={(records.data ?? []) satisfies MyRecord[]}
       requests={(requests.data ?? []) satisfies MyRequest[]}
       scope={clockScope(worker, packages, subPackages)}
