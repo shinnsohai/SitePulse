@@ -9,6 +9,9 @@ const nextConfig: NextConfig = {
     return [{ source: "/models/:file*", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] }];
   },
   experimental: {
+    // Going back to a page opened in the last 30 seconds shows it at once. Saving
+    // anything, or signing in or out, clears these. Open pages still refresh themselves.
+    staleTimes: { dynamic: 30 },
     // Six PPE photos in one request. Vercel accepts at most 4.5 MB.
     serverActions: { bodySizeLimit: "4.5mb" },
   },

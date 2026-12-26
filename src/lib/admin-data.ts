@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database, DeviceAlertRow, LocationAlert, PpeReportRow } from "@/lib/database.types";
+import type { CorrectionRow, Database, DeviceAlertRow, LocationAlert, PpeReportRow } from "@/lib/database.types";
 import { fetchAll } from "@/lib/fetch-all";
 
 /** Every PPE record, or only what workers hold now. */
@@ -26,6 +26,20 @@ export async function loadLocationAlerts(
     .limit(ALERTS_SHOWN);
   if (error) throw new Error(`Could not load location alerts: ${error.message}`);
   return { alerts: data, total: count ?? data.length };
+}
+
+/** Requests to correct attendance that nobody has decided, oldest first. */
+export async function loadCorrections(
+  supabase: SupabaseClient<Database>,
+): Promise<{ requests: CorrectionRow[]; total: number }> {
+  const { data, count, error } = await supabase
+    .from("corrections_report")
+    .select("*", { count: "exact" })
+    .eq("status", "Pending")
+    .order("created_at")
+    .limit(ALERTS_SHOWN);
+  if (error) throw new Error(`Could not load corrections: ${error.message}`);
+  return { requests: data, total: count ?? data.length };
 }
 
 /** The newest phone alerts that no admin has marked OK, shared phones first. */

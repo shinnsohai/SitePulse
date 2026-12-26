@@ -92,6 +92,10 @@ _Avoid_: Clock-in date
 A record left open too long to be a single shift. It is flagged and has no hours.
 _Avoid_: Expired shift, auto clock-out
 
+**Correction**:
+A worker's request to change the times of one of their records, or to add a day that has none. It is pending until an admin approves it, perhaps with other times, or rejects it with a note. What the record said before is kept.
+_Avoid_: Edit, amendment, dispute
+
 ### Verification
 
 **Enrolment**:

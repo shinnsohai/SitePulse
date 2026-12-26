@@ -8,6 +8,7 @@ import { z } from "zod";
 import type { ActionResult } from "@/lib/action-result";
 import { getAdmin, requireAdmin } from "@/lib/admin-auth";
 import { readPhotos, removePhoto, removePhotos, uploadPhotos } from "@/lib/attendance";
+import { correctionTimes } from "@/lib/corrections";
 import { MAX_PHOTOS } from "@/lib/photo-limits";
 import { signPhotos } from "@/lib/photos";
 import { type ListTable, loadPackages, loadPpeTypes, REFERENCE } from "@/lib/reference-data";
@@ -519,6 +520,48 @@ export async function markDeviceSeen(which: { alertId: string } | { upTo: string
     return UNKNOWN;
   }
   const { error } = await ("upTo" in which ? update.lte("at", which.upTo) : update.eq("id", which.alertId));
+  if (error) return fail(error);
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+// --------------------------------------------------------------------- corrections
+
+/** Approves the given times, which may differ from what the worker asked for, or rejects with a note. */
+export async function decideCorrection(input: {
+  id: string;
+  approve: boolean;
+  from: string;
+  to: string;
+  note: string;
+}): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const parsed = z
+    .object({ id, approve: z.boolean(), from: z.string(), to: z.string(), note: z.string().trim().max(300, "The note is too long.") })
+    .safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const { data: request, error: loadError } = await supabase
+    .from("attendance_corrections")
+    .select("attendance_date, shift, asked_in_at, asked_out_at")
+    .eq("id", parsed.data.id)
+    .maybeSingle();
+  if (loadError) return fail(loadError);
+  if (!request) return { ok: false, error: "The worker cancelled this request. Refresh the page." };
+
+  const { approve, from, to, note } = parsed.data;
+  const times = correctionTimes({
+    date: request.attendance_date, shift: request.shift, from, to,
+    originalIn: request.asked_in_at, originalOut: request.asked_out_at,
+  });
+  if (approve && !times) return { ok: false, error: "Enter the start and the finish." };
+  const { error } = await supabase.rpc("decide_correction", {
+    p_id: parsed.data.id,
+    p_approve: approve,
+    p_note: note,
+    ...(approve && times && { p_in: times.inAt, p_out: times.outAt }),
+  });
+  // The database words these for people.
+  if (error?.code === "P0001") return { ok: false, error: error.message };
   if (error) return fail(error);
   revalidatePath("/admin", "layout");
   return { ok: true };

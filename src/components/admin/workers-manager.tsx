@@ -349,7 +349,7 @@ export function WorkersManager({
         >
           <div className="grid items-start gap-4 sm:grid-cols-2">
             <Field label="Worker ID" name="worker_code" required maxLength={40} hint="For signing in, such as a company pass ID" />
-            <Field label="PIN" {...pinField} required hint="4 to 8 digits. You cannot view it again after saving." />
+            <Field label="PIN" {...pinField} required hint="4 to 8 digits. The worker chooses their own at the first sign-in." />
             <DetailFields lists={lists} packages={packages} subPackages={subPackages} />
           </div>
         </FormDialog>
@@ -371,7 +371,7 @@ export function WorkersManager({
         >
           <div className="grid items-start gap-4 sm:grid-cols-2">
             <DetailFields lists={lists} packages={packages} subPackages={subPackages} worker={open.worker} />
-            <Field label="New PIN" {...pinField} hint="Leave empty to keep the current PIN. A new PIN also unlocks the worker." />
+            <Field label="New PIN" {...pinField} hint="Leave empty to keep the current PIN. A new PIN also unlocks the worker, who then chooses their own." />
           </div>
         </FormDialog>
       )}

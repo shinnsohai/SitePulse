@@ -50,7 +50,7 @@ export const getWorker = cache(async () => {
   if (!workerId) return null;
   const { data, error } = await createServiceClient()
     .from("workers")
-    .select("id, worker_code, full_name, trade, packages, sub_packages, face_descriptor, face_reference_url")
+    .select("id, worker_code, full_name, trade, packages, sub_packages, face_descriptor, face_reference_url, must_change_pin, pin_changed_at")
     .eq("id", workerId)
     .eq("is_active", true)
     .maybeSingle();
@@ -61,5 +61,6 @@ export const getWorker = cache(async () => {
 export async function requireWorker() {
   const worker = await getWorker();
   if (!worker) redirect("/worker/login");
+  if (worker.must_change_pin) redirect("/worker/pin");
   return worker;
 }

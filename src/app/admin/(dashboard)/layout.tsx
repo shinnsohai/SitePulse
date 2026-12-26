@@ -2,6 +2,7 @@ import { LogOut } from "lucide-react";
 import { logoutAdmin } from "@/app/admin/actions";
 import { AdminNav } from "@/components/admin/nav";
 import { Brand } from "@/components/brand";
+import { PrefetchLoadingLogo } from "@/components/page-loading";
 import { requireAdmin } from "@/lib/admin-auth";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -9,10 +10,12 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const counts = await Promise.all([
     supabase.from("location_alerts").select("log_id", { count: "exact", head: true }).is("seen_at", null),
     supabase.from("device_alerts").select("id", { count: "exact", head: true }).is("seen_at", null),
+    supabase.from("attendance_corrections").select("id", { count: "exact", head: true }).eq("status", "Pending"),
   ]);
   for (const { error } of counts) if (error) console.error("Could not count alerts", error);
   return (
     <>
+      <PrefetchLoadingLogo />
       <header className="border-b bg-card">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5 sm:px-6">
           <Brand />

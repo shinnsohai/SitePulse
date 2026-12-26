@@ -4,6 +4,7 @@ import { ClockPanel, type OpenRecord } from "@/components/worker/clock-panel";
 import { getOpenRecord } from "@/lib/attendance";
 import { loadPackages } from "@/lib/reference-data";
 import { createServiceClient } from "@/lib/supabase/service";
+import { clockScope } from "@/lib/work-scope";
 import { requireWorker } from "@/lib/worker-session";
 
 export const metadata: Metadata = { title: "Clock in or out" };
@@ -40,12 +41,7 @@ export default async function WorkerPage() {
   };
   return (
     <ClockPanel
-      packages={packages
-        .filter((p) => p.is_active)
-        .map(({ id, name, site, code }) => ({ id, name, site, assigned: worker.packages.includes(code) }))}
-      subPackages={subPackages
-        .filter((s) => s.is_active)
-        .map(({ id, name, package_id }) => ({ id, name, package_id, assigned: worker.sub_packages.includes(id) }))}
+      {...clockScope(worker, packages, subPackages)}
       openRecord={openRecord}
       alerts={alerts.data}
     />

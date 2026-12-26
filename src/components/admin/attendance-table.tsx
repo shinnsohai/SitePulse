@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, CircleHelp, MapPin, ScanFace, Smartphone, TriangleAlert, UserRound } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, CircleHelp, MapPin, Pencil, ScanFace, Smartphone, TriangleAlert, UserRound } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
@@ -11,7 +11,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { SortKey } from "@/lib/attendance-report";
-import type { AttendanceReportRow, AttendanceStatus, ClockDevice } from "@/lib/database.types";
+import type { AttendanceReportRow, AttendanceStatus, ClockDevice, Correction } from "@/lib/database.types";
 import { formatDateTime, formatDay, formatTime, sgDate } from "@/lib/dates";
 import { shortDeviceId } from "@/lib/device-info";
 import { isFaceMatch, MATCH_THRESHOLD } from "@/lib/face-match";
@@ -118,13 +118,15 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
                 </TableCell>
                 <TableCell>
                   <Pair>
-                    <GpsBadge
-                      label="In"
-                      distance={r.clock_in_distance_m}
-                      within={r.clock_in_within_fence}
-                      uncertain={r.clock_in_location_uncertain}
-                      onOpen={() => setLocation(locationOf(r))}
-                    />
+                    {r.clock_in_lat === null ? <Missing /> : (
+                      <GpsBadge
+                        label="In"
+                        distance={r.clock_in_distance_m}
+                        within={r.clock_in_within_fence}
+                        uncertain={r.clock_in_location_uncertain}
+                        onOpen={() => setLocation(locationOf(r))}
+                      />
+                    )}
                     {r.clock_out_lat !== null && r.clock_out_lng !== null && (
                       <GpsBadge
                         label="Out"
@@ -138,8 +140,8 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
                 </TableCell>
                 <TableCell>
                   <Pair>
-                    <FaceBadge label="In" score={r.clock_in_face_match_score} />
-                    {r.clock_out_at && <FaceBadge label="Out" score={r.clock_out_face_match_score} />}
+                    {r.clock_in_lat === null ? <Missing /> : <FaceBadge label="In" score={r.clock_in_face_match_score} />}
+                    {r.clock_out_lat !== null && <FaceBadge label="Out" score={r.clock_out_face_match_score} />}
                   </Pair>
                 </TableCell>
                 <TableCell>
@@ -164,8 +166,11 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
                   {r.flag_reason && (
                     <p className="mt-1 max-w-48 text-xs whitespace-normal text-muted-foreground">{r.flag_reason}</p>
                   )}
+                  {r.corrected_at && (
+                    <p className="mt-1"><Badge variant="outline"><Pencil aria-hidden /> Corrected</Badge></p>
+                  )}
                   {(r.clock_in_device?.is_new || r.clock_out_device?.is_new) && (
-                    <Badge variant="outline" className="mt-1"><Smartphone aria-hidden /> New phone</Badge>
+                    <p className="mt-1"><Badge variant="outline"><Smartphone aria-hidden /> New phone</Badge></p>
                   )}
                 </TableCell>
               </TableRow>
@@ -211,7 +216,7 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
                   enrolled={photos[selected.clock_in_reference_url ?? ""]}
                   device={selected.clock_in_device}
                 >
-                  <FaceBadge label="Face" score={selected.clock_in_face_match_score} />
+                  {selected.clock_in_lat !== null && <FaceBadge label="Face" score={selected.clock_in_face_match_score} />}
                 </Evidence>
                 <Evidence
                   title="Clock out"
@@ -220,9 +225,10 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
                   enrolled={photos[selected.clock_out_reference_url ?? ""]}
                   device={selected.clock_out_device}
                 >
-                  {selected.clock_out_at && <FaceBadge label="Face" score={selected.clock_out_face_match_score} />}
+                  {selected.clock_out_lat !== null && <FaceBadge label="Face" score={selected.clock_out_face_match_score} />}
                 </Evidence>
               </div>
+              {selected.correction && <CorrectionNote correction={selected.correction} />}
               {selected.flag_reason && (
                 <p className="flex items-center gap-2 font-medium">
                   <TriangleAlert aria-hidden className="size-4 text-destructive" /> {selected.flag_reason}
@@ -238,14 +244,31 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
 }
 
 function locationOf(r: AttendanceReportRow): ShownLocation {
-  const points = [
-    { lat: r.clock_in_lat, lng: r.clock_in_lng, accuracy: r.clock_in_accuracy_m, outside: !r.clock_in_within_fence, label: "Clock in" },
-  ];
+  const points: ShownLocation["points"] = [];
+  if (r.clock_in_lat !== null && r.clock_in_lng !== null) {
+    points.push({ lat: r.clock_in_lat, lng: r.clock_in_lng, accuracy: r.clock_in_accuracy_m, outside: !r.clock_in_within_fence, label: "Clock in" });
+  }
   if (r.clock_out_lat !== null && r.clock_out_lng !== null) {
     const outside = r.clock_out_within_fence === false;
     points.push({ lat: r.clock_out_lat, lng: r.clock_out_lng, accuracy: r.clock_out_accuracy_m, outside, label: "Clock out" });
   }
   return { title: `${r.worker_name}, ${formatDay(r.attendance_date)}`, packageName: r.package_name, fence: r, points };
+}
+
+/** What the record said before, and who changed it. */
+function CorrectionNote({ correction: c }: { correction: Correction }) {
+  const time = (iso: string | null) => (iso ? formatDateTime(iso) : "none");
+  return (
+    <section aria-label="Correction" className="space-y-1 rounded-lg border p-3">
+      <h3 className="flex items-center gap-2 font-semibold"><Pencil aria-hidden className="size-4" /> Corrected</h3>
+      <p>{c.adds_day ? "The worker had no record on this day. No face photo or GPS." : `Before: in ${time(c.original_in_at)}, out ${time(c.original_out_at)}.`}</p>
+      {c.original_flag_reason && <p>Flagged before as: {c.original_flag_reason}</p>}
+      <p>Asked for {formatTime(c.asked_in_at)} to {formatTime(c.asked_out_at)}: {c.reason}</p>
+      <p className="text-muted-foreground">
+        Approved by {c.decided_by_name ?? "an admin"}{c.decided_at && `, ${formatDateTime(c.decided_at)}`}.{c.decision_note && ` ${c.decision_note}`}
+      </p>
+    </section>
+  );
 }
 
 const Missing = () => <span className="text-muted-foreground">–</span>;

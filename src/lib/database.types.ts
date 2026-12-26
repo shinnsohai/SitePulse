@@ -29,6 +29,10 @@ export type Worker = {
   enrolled_at: string | null;
   failed_attempts: number;
   locked_until: string | null;
+  /** They still use a PIN that an admin set. */
+  must_change_pin: boolean;
+  /** When the worker last chose their own PIN. */
+  pin_changed_at: string | null;
   created_at: string;
 };
 
@@ -74,8 +78,9 @@ export type AttendanceLog = {
   /** The worker has packages, and this is not one of them. */
   package_unassigned: boolean;
   clock_in_at: string;
-  clock_in_lat: number;
-  clock_in_lng: number;
+  /** Empty for a day that an admin added from a worker's request. */
+  clock_in_lat: number | null;
+  clock_in_lng: number | null;
   /** Radius in metres that the phone gave for its own position. */
   clock_in_accuracy_m: number | null;
   /** GPS could not tell inside from outside. Then "within fence" is true, so it is not counted as outside. */
@@ -100,7 +105,42 @@ export type AttendanceLog = {
   status: AttendanceStatus;
   flag_reason: string | null;
   missed_clock_out: boolean;
+  /** When an admin last approved other times than the clocked ones. */
+  corrected_at: string | null;
   created_at: string;
+};
+
+/** A worker's request to change a record's times, or to add a day with no record. */
+export type Correction = {
+  id: string;
+  worker_id: string;
+  /** Empty for a day with no record, until an admin approves it. */
+  log_id: string | null;
+  adds_day: boolean;
+  attendance_date: string;
+  shift: Shift;
+  package_id: string;
+  sub_package_id: string;
+  asked_in_at: string;
+  asked_out_at: string;
+  reason: string;
+  original_in_at: string | null;
+  original_out_at: string | null;
+  original_flag_reason: string | null;
+  status: "Pending" | "Approved" | "Rejected";
+  final_in_at: string | null;
+  final_out_at: string | null;
+  decided_at: string | null;
+  decided_by: string | null;
+  decided_by_name: string | null;
+  decision_note: string | null;
+  created_at: string;
+};
+export type CorrectionRow = Correction & {
+  worker_code: string;
+  worker_name: string;
+  package_name: string;
+  sub_package_name: string;
 };
 
 /** The phone or computer used for one clock-in or clock-out. Deleted after 12 months. */
@@ -201,6 +241,8 @@ export type AttendanceReportRow = AttendanceLog & Fence & {
   sub_package_name: string;
   clock_in_device: ClockDevice | null;
   clock_out_device: ClockDevice | null;
+  /** The latest approved correction. */
+  correction: Correction | null;
 };
 
 type Table<Row, Required extends keyof Row> = {
@@ -238,15 +280,18 @@ export type Database = {
         | "package_id"
         | "sub_package_id"
         | "clock_in_at"
-        | "clock_in_lat"
-        | "clock_in_lng"
         | "status"
       >;
       clock_devices: Table<ClockDevice, "log_id" | "side" | "device_id" | "device_type" | "browser">;
+      attendance_corrections: Table<
+        Correction,
+        "worker_id" | "attendance_date" | "shift" | "package_id" | "sub_package_id" | "asked_in_at" | "asked_out_at" | "reason"
+      >;
       device_alerts: Table<DeviceAlert, "kind" | "worker_id" | "device_id" | "label">;
     };
     Views: {
       attendance_report: { Row: AttendanceReportRow; Relationships: [] };
+      corrections_report: { Row: CorrectionRow; Relationships: [] };
       device_alerts_report: { Row: DeviceAlertRow; Relationships: [] };
       location_alerts: { Row: LocationAlert; Relationships: [] };
       ppe_report: { Row: PpeReportRow; Relationships: [] };
@@ -255,6 +300,10 @@ export type Database = {
       claim_login_attempt: {
         Args: { p_worker_code: string };
         Returns: { worker_id: string; pass_hash: string | null; is_locked: boolean }[];
+      };
+      decide_correction: {
+        Args: { p_id: string; p_approve: boolean; p_in?: string; p_out?: string; p_note?: string };
+        Returns: undefined;
       };
       record_device: {
         Args: { p_worker_id: string; p_device_id: string; p_label: string };

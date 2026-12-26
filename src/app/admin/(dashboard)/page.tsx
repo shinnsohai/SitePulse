@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { HeadcountChart, StatusChart, TrendChart } from "@/components/admin/charts";
 import { Filters } from "@/components/admin/filters";
+import { Corrections } from "@/components/admin/corrections";
 import { DeviceAlerts } from "@/components/admin/device-alerts";
 import { LocationAlerts } from "@/components/admin/location-alerts";
 import { PpeStatus } from "@/components/admin/ppe-status";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/admin-auth";
-import { loadDeviceAlerts, loadLocationAlerts, loadPpe } from "@/lib/admin-data";
+import { loadCorrections, loadDeviceAlerts, loadLocationAlerts, loadPpe } from "@/lib/admin-data";
 import { flagMissedClockOuts } from "@/lib/attendance";
 import {
   FLAGS,
@@ -40,13 +41,14 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const week = Array.from({ length: 7 }, (_, i) => addDays(day, i - 6));
 
   const activeWorkers = supabase.from("workers").select("id", { count: "exact", head: true }).eq("is_active", true);
-  const [{ packages, subPackages }, trades, active, ppe, location, devices, rows, trend] = await Promise.all([
+  const [{ packages, subPackages }, trades, active, ppe, location, devices, corrections, rows, trend] = await Promise.all([
     loadPackages(),
     loadList("trades"),
     filters.trades.length ? activeWorkers.or(tradeCondition(filters.trades)) : activeWorkers,
     loadPpe(supabase, { current: true }),
     loadLocationAlerts(supabase),
     loadDeviceAlerts(supabase),
+    loadCorrections(supabase),
     fetchReport(supabase, filters),
     Promise.all(
       week.map(async (date) => {
@@ -83,6 +85,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           View records
         </Link>
       </div>
+      <Corrections {...corrections} />
       <DeviceAlerts {...devices} />
       <LocationAlerts {...location} />
       <Filters mode="day" packages={packages} subPackages={subPackages} trades={trades.map((t) => t.name)} />

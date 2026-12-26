@@ -122,3 +122,22 @@
   box-shadow: inset 0 0 0 4px var(--ring);
   cursor: ew-resize;
 }
+
+/* The loading logo. It starts unseen, so a page that opens quickly does not flash it. */
+.logo-fade {
+  animation: logo-fade 2s ease-in-out infinite;
+}
+@keyframes logo-fade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .logo-fade {
+    animation: none;
+  }
+}

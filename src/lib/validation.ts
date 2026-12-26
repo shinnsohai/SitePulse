@@ -10,6 +10,12 @@ export const pinSchema = z
   .trim()
   .regex(/^\d{4,8}$/, "The PIN must be 4 to 8 digits.");
 
+/** One digit repeated, or digits in a row such as 1234 and 9876. */
+const isSimplePin = (pin: string) => /^(\d)\1+$/.test(pin) || "01234567890".includes(pin) || "09876543210".includes(pin);
+
+/** A PIN that a worker chooses. One from an admin lasts only until the next sign-in, so it may be simple. */
+export const ownPinSchema = pinSchema.refine((pin) => !isSimplePin(pin), "This PIN is too easy to guess. Choose another.");
+
 const optional = (label: string, max = 80) =>
   z
     .string()
@@ -82,6 +88,21 @@ export const ppeIssueSchema = z.object({
 /** PPE that a worker adds. They may not remember the date. */
 export const workerPpeSchema = ppeIssueSchema.omit({ worker_code: true }).extend({
   issued_on: z.union([z.literal("").transform(() => null), issueDate]),
+});
+
+export const correctionSchema = z.object({
+  date: z.string().refine(isRealDate, "Choose the day again."),
+  /** Empty when the day has no record. */
+  log_id: z.union([z.literal("").transform(() => null), z.uuid()]),
+  from: z.string(),
+  to: z.string(),
+  reason: text("reason", 300),
+});
+/** Also needed for a day that has no record. */
+export const addedDaySchema = z.object({
+  shift: z.enum(["Day", "Night"], "Choose Day or Night shift."),
+  package_id: z.uuid("Choose the package."),
+  sub_package_id: z.uuid("Choose the area."),
 });
 
 export const damageNoteSchema = text("problem", 300);

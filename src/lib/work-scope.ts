@@ -89,3 +89,26 @@ export function scopeOptions(
     },
   };
 }
+
+/** What a worker can choose from, with their own packages and areas marked and first. */
+export type ClockScope = {
+  packages: (Pick<Package, "id" | "name" | "site"> & { assigned: boolean })[];
+  subPackages: (Pick<SubPackage, "id" | "name" | "package_id"> & { assigned: boolean })[];
+};
+export function clockScope(
+  worker: Pick<Worker, "packages" | "sub_packages">,
+  packages: Package[],
+  subPackages: SubPackage[],
+): ClockScope {
+  const ownFirst = (a: { assigned: boolean }, b: { assigned: boolean }) => Number(b.assigned) - Number(a.assigned);
+  return {
+    packages: packages
+      .filter((p) => p.is_active)
+      .map(({ id, name, site, code }) => ({ id, name, site, assigned: worker.packages.includes(code) }))
+      .sort(ownFirst),
+    subPackages: subPackages
+      .filter((s) => s.is_active)
+      .map(({ id, name, package_id }) => ({ id, name, package_id, assigned: worker.sub_packages.includes(id) }))
+      .sort(ownFirst),
+  };
+}

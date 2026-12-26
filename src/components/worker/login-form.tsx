@@ -1,9 +1,10 @@
 "use client";
 
 import { LoaderCircle } from "lucide-react";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { loginWorker } from "@/app/worker/actions";
 import { readDevice } from "@/lib/device-client";
+import { fetchFaceFilesEarly } from "@/lib/face-client";
 
 export function WorkerLoginForm() {
   const [error, action, pending] = useActionState(async (last: string | null, form: FormData) => {
@@ -12,6 +13,10 @@ export function WorkerLoginForm() {
   }, null);
   // Controlled, so a wrong PIN does not make the worker retype their ID.
   const [code, setCode] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(fetchFaceFilesEarly, 1000);
+    return () => clearTimeout(timer);
+  }, []);
   return (
     <form action={action} className="space-y-5">
       <label className="block">

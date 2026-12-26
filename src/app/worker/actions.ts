@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { compare } from "bcryptjs";
+import { compare, hash } from "bcryptjs";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
@@ -18,11 +18,12 @@ import {
   uploadPhotos,
 } from "@/lib/attendance";
 import { decideClock, type FlagReason } from "@/lib/clock-decision";
+import { correctionTimes } from "@/lib/corrections";
 import type { AttendanceStatus, Shift } from "@/lib/database.types";
 import { sgTimestamp } from "@/lib/dates";
 import { identifyDevice, recordDevice } from "@/lib/device";
 import { createServiceClient, PPE_BUCKET } from "@/lib/supabase/service";
-import { damageNoteSchema, workerPpeSchema } from "@/lib/validation";
+import { addedDaySchema, correctionSchema, damageNoteSchema, ownPinSchema, workerPpeSchema } from "@/lib/validation";
 import { endWorkerSession, getWorker, startWorkerSession } from "@/lib/worker-session";
 
 const SIGNED_OUT = "You have been signed out. Please sign in again.";
@@ -31,36 +32,65 @@ const TRY_AGAIN = "Could not save. Check your connection and try again.";
 // Compared against when the ID is unknown, so both cases take equally long.
 const DUMMY_HASH = "$2b$10$m72tsWu66j.VPD8kakEfFe3jOQaLeOJwi7K.6Wj9.idHO4hvSfVOW";
 
+/** Counts as a try, so that five wrong PINs lock the worker wherever they are typed. */
+async function checkPin(code: string, pin: string): Promise<{ workerId: string } | { error: string }> {
+  const { data, error } = await createServiceClient().rpc("claim_login_attempt", { p_worker_code: code });
+  if (error) {
+    console.error("claim_login_attempt failed", error);
+    return { error: "Sign-in is not available right now. Try again." };
+  }
+  const attempt = data[0];
+  if (attempt?.is_locked) return { error: "Too many wrong PINs. Wait 15 minutes or ask your supervisor." };
+  const matches = await compare(pin, attempt?.pass_hash ?? DUMMY_HASH);
+  return attempt && matches ? { workerId: attempt.worker_id } : { error: "Wrong Worker ID or PIN." };
+}
+
 export async function loginWorker(_: string | null, form: FormData): Promise<string | null> {
   const code = String(form.get("code") ?? "").trim().toUpperCase();
   const pin = String(form.get("pin") ?? "");
   if (!code || !pin) return "Enter your Worker ID and PIN.";
   if (code.length > 40 || pin.length > 72) return "Wrong Worker ID or PIN.";
 
-  const db = createServiceClient();
-  const { data, error } = await db.rpc("claim_login_attempt", { p_worker_code: code });
-  if (error) {
-    console.error("claim_login_attempt failed", error);
-    return "Sign-in is not available right now. Try again.";
-  }
-  const attempt = data[0];
-  if (attempt?.is_locked) return "Too many wrong PINs. Wait 15 minutes or ask your supervisor.";
-
-  const matches = await compare(pin, attempt?.pass_hash ?? DUMMY_HASH);
-  if (!attempt || !matches) return "Wrong Worker ID or PIN.";
-
-  await db
+  const checked = await checkPin(code, pin);
+  if ("error" in checked) return checked.error;
+  await createServiceClient()
     .from("workers")
     .update({ failed_attempts: 0, locked_until: null })
-    .eq("id", attempt.worker_id);
-  await startWorkerSession(attempt.worker_id);
-  await recordDevice(attempt.worker_id, await identifyDevice(form.get("device")));
+    .eq("id", checked.workerId);
+  await startWorkerSession(checked.workerId);
+  await recordDevice(checked.workerId, await identifyDevice(form.get("device")));
   redirect("/worker");
 }
 
 export async function logoutWorker() {
   await endWorkerSession();
   redirect("/worker/login");
+}
+
+export async function changePin(form: FormData): Promise<ActionResult> {
+  const worker = await getWorker();
+  if (!worker) return { ok: false, error: SIGNED_OUT };
+  const current = String(form.get("current") ?? "").trim();
+  const pin = ownPinSchema.safeParse(form.get("pin"));
+  if (!pin.success) return { ok: false, error: pin.error.issues[0].message };
+  if (pin.data !== String(form.get("again") ?? "").trim()) return { ok: false, error: "The two new PINs are not the same." };
+  if (pin.data === current) return { ok: false, error: "Choose a PIN that is not the one you use now." };
+  if (current.length > 72) return { ok: false, error: "The PIN you use now is wrong." };
+
+  const checked = await checkPin(worker.worker_code, current);
+  if ("error" in checked) {
+    return { ok: false, error: checked.error.startsWith("Wrong") ? "The PIN you use now is wrong." : checked.error };
+  }
+  const { error } = await createServiceClient()
+    .from("workers")
+    .update({ pass_hash: await hash(pin.data, 10), pin_changed_at: new Date().toISOString(), failed_attempts: 0, locked_until: null })
+    .eq("id", worker.id);
+  if (error) {
+    console.error("changePin failed", error);
+    return { ok: false, error: TRY_AGAIN };
+  }
+  revalidatePath("/worker", "layout");
+  return { ok: true };
 }
 
 export async function enrollFace(form: FormData): Promise<ActionResult> {
@@ -269,6 +299,74 @@ export async function submitClock(form: FormData): Promise<ClockResult> {
     if (uploaded) await removePhoto(path).catch(() => {});
     return fail(TRY_AGAIN);
   }
+}
+
+/** Asks an admin to correct one of the worker's own records, or to add a day that has none. */
+export async function requestCorrection(form: FormData): Promise<ActionResult> {
+  const worker = await getWorker();
+  if (!worker) return { ok: false, error: SIGNED_OUT };
+  const parsed = correctionSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const { log_id, from, to, reason } = parsed.data;
+  const db = createServiceClient();
+
+  let about: { attendance_date: string; shift: Shift; package_id: string; sub_package_id: string };
+  let original: { originalIn?: string; originalOut?: string | null } = {};
+  if (log_id) {
+    const { data, error } = await db
+      .from("attendance_logs")
+      .select("attendance_date, shift, package_id, sub_package_id, clock_in_at, clock_out_at")
+      .eq("id", log_id)
+      .eq("worker_id", worker.id)
+      .maybeSingle();
+    if (error) console.error("requestCorrection failed", error);
+    if (!data) return { ok: false, error: error ? TRY_AGAIN : "This record no longer exists." };
+    const { clock_in_at, clock_out_at, ...rest } = data;
+    about = rest;
+    original = { originalIn: clock_in_at, originalOut: clock_out_at };
+  } else {
+    const day = addedDaySchema.safeParse(Object.fromEntries(form));
+    if (!day.success) return { ok: false, error: day.error.issues[0].message };
+    about = { attendance_date: parsed.data.date, ...day.data };
+  }
+
+  const times = correctionTimes({ date: about.attendance_date, shift: about.shift, from, to, ...original });
+  if (!times) return { ok: false, error: "Enter when you started and when you left." };
+  if (times.inAt === original.originalIn && times.outAt === original.originalOut) {
+    return { ok: false, error: "These are the times we already have." };
+  }
+  // The database checks the day, the times and overlaps, and copies what the record says now.
+  const { error } = await db.from("attendance_corrections").insert({
+    ...about, worker_id: worker.id, log_id, asked_in_at: times.inAt, asked_out_at: times.outAt, reason,
+  });
+  if (error?.code === "P0001") return { ok: false, error: error.message };
+  if (error?.code === "23505") return { ok: false, error: "You already asked about this. Wait for the answer." };
+  if (error?.code === "23503") return { ok: false, error: "Choose your package and area again." };
+  if (error) {
+    console.error("requestCorrection failed", error);
+    return { ok: false, error: TRY_AGAIN };
+  }
+  revalidatePath("/worker/attendance");
+  return { ok: true };
+}
+
+/** Only while no admin has decided. */
+export async function withdrawCorrection(correctionId: string): Promise<ActionResult> {
+  const worker = await getWorker();
+  if (!worker) return { ok: false, error: SIGNED_OUT };
+  if (!z.uuid().safeParse(correctionId).success) return { ok: false, error: TRY_AGAIN };
+  const { error } = await createServiceClient()
+    .from("attendance_corrections")
+    .delete()
+    .eq("id", correctionId)
+    .eq("worker_id", worker.id)
+    .eq("status", "Pending");
+  if (error) {
+    console.error("withdrawCorrection failed", error);
+    return { ok: false, error: TRY_AGAIN };
+  }
+  revalidatePath("/worker/attendance");
+  return { ok: true };
 }
 
 /** A worker can only report PPE that is theirs and in use. */

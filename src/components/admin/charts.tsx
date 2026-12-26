@@ -177,6 +177,30 @@ export function StatusChart({ data, query }: { data: DaySummary["byStatus"]; que
   );
 }
 
+/** Different workers on each day of a month, with Sundays lighter. */
+export function MonthChart({ data, query }: { data: { date: string; count: number }[]; query: string }) {
+  const router = useRouter();
+  const points = data.map((d) => ({ ...d, day: Number(d.date.slice(8)), label: formatDay(d.date) }));
+  return (
+    <div className="h-48">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={points} margin={{ top: 8, right: 8, left: -20, bottom: 0 }} accessibilityLayer>
+          <CartesianGrid vertical={false} stroke={GRID} />
+          <XAxis dataKey="day" tick={tick} tickLine={false} axisLine={{ stroke: GRID }} minTickGap={12} />
+          <YAxis allowDecimals={false} tick={tick} tickLine={false} axisLine={false} />
+          <Tooltip cursor={{ fill: "#f7f7f7" }} labelFormatter={(_, items) => items?.[0]?.payload.label} {...tooltip} />
+          <Bar
+            isAnimationActive={false} dataKey="count" name="Workers" maxBarSize={24} radius={[4, 4, 0, 0]} className="cursor-pointer"
+            onClick={(bar: { payload?: { date: string } }) => bar.payload && router.push(recordsHref(query, { from: bar.payload.date, to: bar.payload.date }))}
+          >
+            {points.map((d) => <Cell key={d.date} fill={d.label.startsWith("Sun") ? "#a8a8aa" : TREND} />)}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
 export function TrendChart({ data, query }: { data: { date: string; count: number }[]; query: string }) {
   const router = useRouter();
   const href = (date: string) => recordsHref(query, { from: date, to: date });

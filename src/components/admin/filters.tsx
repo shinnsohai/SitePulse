@@ -7,17 +7,20 @@ import { MultiSelect, named } from "@/components/admin/multi-select";
 import { Input } from "@/components/ui/input";
 import { FLAGS, NO_TRADE, parseFilters, SHIFTS, STATUSES, toParams } from "@/lib/attendance-report";
 import type { Package, SubPackage } from "@/lib/database.types";
+import { parseMonth } from "@/lib/month-grid";
 import { scopeOptions } from "@/lib/work-scope";
 
 type Props = {
   packages: Pick<Package, "id" | "name" | "site">[];
   subPackages: Pick<SubPackage, "id" | "name" | "package_id">[];
   trades: string[];
-  /** The overview shows one day; the attendance table takes a range and search. */
-  mode: "day" | "range";
+  /** The overview shows one day; the attendance table takes a range and search; its dashboard shows a month. */
+  mode: "day" | "range" | "month";
 };
 
 const REFRESH_MS = 60_000;
+/** A month is far more to load, and mostly past days. */
+const MONTH_REFRESH_MS = 5 * 60_000;
 
 export function Filters({ packages, subPackages, trades, mode }: Props) {
   const router = useRouter();
@@ -39,9 +42,9 @@ export function Filters({ packages, subPackages, trades, mode }: Props) {
   useEffect(() => {
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") router.refresh();
-    }, REFRESH_MS);
+    }, mode === "month" ? MONTH_REFRESH_MS : REFRESH_MS);
     return () => clearInterval(timer);
-  }, [router]);
+  }, [router, mode]);
 
   function set(changes: Record<string, string | string[]>) {
     const params = new URLSearchParams(latestQuery.current);
@@ -66,7 +69,16 @@ export function Filters({ packages, subPackages, trades, mode }: Props) {
   const field = "min-w-36 flex-1 space-y-1.5 text-sm font-medium [&>span]:block";
   return (
     <div className="relative flex flex-wrap items-end gap-3 rounded-xl border bg-card p-4">
-      {mode === "day" ? (
+      {mode === "month" ? (
+        <label className={field}>
+          <span>Month</span>
+          <Input
+            type="month" className="px-2 text-sm"
+            value={parseMonth(toParams(current))}
+            onChange={(e) => e.target.value && set({ month: e.target.value })}
+          />
+        </label>
+      ) : mode === "day" ? (
         <label className={field}>
           <span>Date</span>
           <Input
@@ -128,11 +140,13 @@ export function Filters({ packages, subPackages, trades, mode }: Props) {
         options={[...trades, NO_TRADE].map(named)}
         value={chosen("trade")} onChange={(trade) => set({ trade })}
       />
-      <MultiSelect
-        label="Status" all="All statuses" className={field}
-        options={STATUSES.map(named)}
-        value={chosen("status")} onChange={(status) => set({ status })}
-      />
+      {mode !== "month" && (
+        <MultiSelect
+          label="Status" all="All statuses" className={field}
+          options={STATUSES.map(named)}
+          value={chosen("status")} onChange={(status) => set({ status })}
+        />
+      )}
       {mode === "range" && (
         <MultiSelect
           label="To check" all="Any reason" className={field}

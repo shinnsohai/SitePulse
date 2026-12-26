@@ -94,7 +94,7 @@ If a setting is missing, the worker and admin pages name it.
 
 ## How it works
 
-**Sign-in.** PINs are 4 to 8 digits and stored as bcrypt hashes, so nobody can read them back. Five wrong PINs lock a worker for 15 minutes. Setting a new PIN unlocks them.
+**Sign-in.** PINs are 4 to 8 digits and stored as bcrypt hashes, so nobody can read them back. Five wrong PINs lock a worker for 15 minutes. Setting a new PIN unlocks them. A PIN set by an admin lasts until the next sign-in, when the worker must choose their own; simple ones such as 1234 are refused. Workers from before this was added are invited to change theirs, but not forced.
 
 **Face match.** The browser reads a 128-number descriptor from the photo. The server compares it with the enrolled one, so the enrolled face is never sent to a phone and the score cannot simply be typed in. A distance below 0.55 is a match (`src/lib/face-match.ts`).
 
@@ -118,7 +118,13 @@ If a setting is missing, the worker and admin pages name it.
 
 **Overview.** Every figure, bar, slice and day opens the records that it counts.
 
-**Speed.** Phones keep the face-check files after the first visit. Packages, sites, trades, permits and PPE types are kept on the server until an admin changes one, or for 5 minutes if they are changed directly in Supabase. Attendance is always read live. Workers can add the app to their home screen.
+**Attendance dashboard.** On the Attendance page, **Dashboard view** shows a whole month: every worker's first in and last out for each day, missed clock-outs in red, and the daily headcount. Switch each day between times, claim times and hours. Claim times (HHMM) round the start up to the next hour and the finish to the nearest hour, so 07:04 to 19:30 becomes 0800 to 2000. **Copy claim HHMM** and **Export** give one row for each worker shown. Click a name or a day for its records and photos. It refreshes every 5 minutes; the normal view refreshes every minute.
+
+**My attendance.** Under **My days**, workers see a calendar of their own records, month by month: days, hours, and anything to check. Tapping a day shows its times, package and area. Hours are from clock in to clock out, not paid hours. Workers can only see their own records.
+
+**Corrections.** Under **My days**, a worker can ask to change the times of a record from the last 14 days, or to add a day that has no record, with a reason. Admins decide under **Overview > Corrections to decide**: they can approve other times than those asked for, and must say why when they reject. Nothing changes until then. An approved record is marked **Corrected** in the table, the dashboard and the exports, and keeps the times it had, the reason and who approved it. A day added this way has no photo or GPS.
+
+**Speed.** Phones keep the face-check files after the first visit, and start fetching them on the sign-in page. Photos keep the same link for up to 45 minutes, so browsers do not download them again at each refresh. A page opened in the last 30 seconds shows at once when you return to it. Packages, sites, trades, permits and PPE types are kept on the server until an admin changes one, or for 5 minutes if they are changed directly in Supabase. Attendance is always read live. Workers can add the app to their home screen.
 
 **Face mismatch.** Nothing is saved at first. The worker can scan again or send the record as `Flagged`. A record with no GPS position cannot be sent.
 

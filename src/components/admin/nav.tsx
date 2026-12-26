@@ -13,7 +13,7 @@ const LINKS = [
   { href: "/admin/packages", label: "Packages", icon: Package },
 ];
 
-/** `alerts` is the number of location and phone alerts waiting on the overview. */
+/** `alerts` is the number of location alerts, phone alerts and corrections waiting on the overview. */
 export function AdminNav({ alerts }: { alerts: number }) {
   const pathname = usePathname();
   const links = LINKS.map((link) => ({
@@ -36,7 +36,7 @@ export function AdminNav({ alerts }: { alerts: number }) {
           {href === "/admin" && alerts > 0 && (
             <span className="min-w-5 rounded-full bg-destructive px-1.5 text-center text-xs leading-5 font-semibold text-white tabular-nums">
               {alerts > 99 ? "99+" : alerts}
-              <span className="sr-only"> alerts</span>
+              <span className="sr-only"> to look at</span>
             </span>
           )}
         </Link>

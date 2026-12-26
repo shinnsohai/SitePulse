@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isDate, sgDate } from "@/lib/dates";
+import { addDays, isDate, sgDate } from "@/lib/dates";
 import { fetchAll } from "@/lib/fetch-all";
 import type { AttendanceReportRow, AttendanceStatus, Database, Shift } from "@/lib/database.types";
 
@@ -98,10 +98,12 @@ export function reportQuery(
   supabase: SupabaseClient<Database>,
   f: ReportFilters,
   options?: { count?: "exact"; head?: boolean },
+  /** Fewer columns load faster. The type still lists them all, so narrow the result. */
+  columns = "*",
 ) {
   let query = supabase
     .from("attendance_report")
-    .select("*", options)
+    .select(columns as "*", options)
     .gte("attendance_date", f.from)
     .lte("attendance_date", f.to);
   if (f.shifts.length) query = query.in("shift", f.shifts);
@@ -135,6 +137,29 @@ export async function fetchReport(supabase: SupabaseClient<Database>, f: ReportF
     if (b === null) return -1;
     return (a < b ? -1 : 1) * direction;
   });
+}
+
+/** The month's records with only the given columns. Read in slices at once, since a month can be thousands. */
+export async function fetchColumns<K extends keyof AttendanceReportRow>(
+  supabase: SupabaseClient<Database>,
+  f: ReportFilters,
+  columns: readonly K[],
+  daysPerSlice = 6,
+): Promise<Pick<AttendanceReportRow, K>[]> {
+  const slices: ReportFilters[] = [];
+  for (let from = f.from; from <= f.to; from = addDays(from, daysPerSlice)) {
+    const to = addDays(from, daysPerSlice - 1);
+    slices.push({ ...f, from, to: to < f.to ? to : f.to });
+  }
+  const parts = await Promise.all(
+    slices.map((slice) =>
+      fetchAll<AttendanceReportRow>((afterId, limit) => {
+        const query = reportQuery(supabase, slice, undefined, ["id", ...columns].join(","));
+        return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
+      }),
+    ),
+  );
+  return parts.flat();
 }
 
 /** Distinct workers per shift under one heading, such as a package or a trade. */

@@ -8,8 +8,10 @@ import { Button } from "@/components/ui/button";
 import { sgDate } from "@/lib/dates";
 import { tableToCsv } from "@/lib/worker-csv";
 
+type Props = { name: string; count: number; rows: () => (string | number)[][]; sheet?: string };
+
 /** Downloads a table, header row first, as Excel or CSV. `rows` is only called when needed. */
-export function ExportMenu({ name, count, rows }: { name: string; count: number; rows: () => string[][] }) {
+export function ExportMenu({ name, count, rows, sheet = "Workers" }: Props) {
   const [open, setOpen] = useState(false);
   const file = `${name}-${sgDate(new Date())}`;
 
@@ -17,17 +19,17 @@ export function ExportMenu({ name, count, rows }: { name: string; count: number;
     const { default: writeExcelFile } = await import("write-excel-file/browser");
     const [head, ...body] = rows();
     await writeExcelFile(
-      // Every cell is text, so that Excel keeps leading zeros and runs nothing.
+      // Text stays text, so that Excel keeps leading zeros and runs nothing.
       [
-        head.map((value) => ({ value, type: String, fontWeight: "bold" as const })),
-        ...body.map((row) => row.map((value) => (value ? { value, type: String } : null))),
+        head.map((value) => ({ value: String(value), type: String, fontWeight: "bold" as const })),
+        ...body.map((row) => row.map((value) => (typeof value === "number" ? { value, type: Number } : value ? { value, type: String } : null))),
       ],
-      { sheet: "Workers", columns: head.map((h) => ({ width: Math.max(14, h.length + 2) })), stickyRowsCount: 1 },
+      { sheet, columns: head.map((h) => ({ width: Math.max(head.length > 40 ? 9 : 14, String(h).length + 2) })), stickyRowsCount: 1 },
     ).toFile(`${file}.xlsx`);
   }
   function csv() {
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([tableToCsv(rows())], { type: "text/csv;charset=utf-8" }));
+    link.href = URL.createObjectURL(new Blob([tableToCsv(rows().map((row) => row.map(String)))], { type: "text/csv;charset=utf-8" }));
     link.download = `${file}.csv`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 10_000);

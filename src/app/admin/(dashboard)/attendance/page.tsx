@@ -1,11 +1,26 @@
 import { Download } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { AttendanceTable } from "@/components/admin/attendance-table";
+import { MonthChart } from "@/components/admin/charts";
 import { Filters } from "@/components/admin/filters";
+import { MonthTable } from "@/components/admin/month-table";
+import { ViewSwitch } from "@/components/admin/view-switch";
 import { buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/admin-auth";
 import { flagMissedClockOuts } from "@/lib/attendance";
-import { parseFilters, reportQuery, type SearchParams, SORT_COLUMNS, toQuery } from "@/lib/attendance-report";
+import {
+  fetchColumns,
+  parseFilters,
+  recordsHref,
+  reportQuery,
+  type SearchParams,
+  SORT_COLUMNS,
+  toQuery,
+} from "@/lib/attendance-report";
+import { sgDate } from "@/lib/dates";
+import { MONTH_COLUMNS, monthDays, monthGrid, parseMonth } from "@/lib/month-grid";
 import { signPhotos } from "@/lib/photos";
 import { loadList, loadPackages } from "@/lib/reference-data";
 import { FACE_BUCKET } from "@/lib/supabase/service";
@@ -19,23 +34,24 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
   const { supabase } = await requireAdmin();
   await flagMissedClockOuts();
   const params = await searchParams;
+  if (params.view === "dashboard") return <Dashboard supabase={supabase} params={params} />;
   const filters = parseFilters(params);
 
-  const [{ packages, subPackages }, trades, counted] = await Promise.all([
-    loadPackages(),
-    loadList("trades"),
-    reportQuery(supabase, filters, { count: "exact", head: true }),
-  ]);
-  if (counted.error) throw new Error(`Could not load attendance: ${counted.error.message}`);
-  const total = counted.count ?? 0;
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const page = Math.min(pages, Math.max(1, Math.trunc(Number(params.page)) || 1));
-
-  const { data: rows, error } = await reportQuery(supabase, filters)
-    .order(SORT_COLUMNS[filters.sort], { ascending: filters.ascending, nullsFirst: false })
-    .order("id")
-    .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
+  const load = (page: number) =>
+    reportQuery(supabase, filters, { count: "exact" })
+      .order(SORT_COLUMNS[filters.sort], { ascending: filters.ascending, nullsFirst: false })
+      .order("id")
+      .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
+  let page = Math.min(100_000, Math.max(1, Math.trunc(Number(params.page)) || 1));
+  const lists = Promise.all([loadPackages(), loadList("trades")]);
+  let result = await load(page);
+  // A page past the last one, as when records have since dropped out of the filters.
+  if (page > 1 && (result.error?.code === "PGRST103" || result.data?.length === 0)) result = await load((page = 1));
+  const [{ packages, subPackages }, trades] = await lists;
+  const { data: rows, error, count } = result;
   if (error) throw new Error(`Could not load attendance: ${error.message}`);
+  const total = count ?? 0;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const photos = await signPhotos(
     supabase,
@@ -48,9 +64,12 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-heading text-3xl font-semibold">Attendance records</h1>
-        <a href={`/admin/attendance/export?${query}`} className={cn(buttonVariants())}>
-          <Download aria-hidden /> Export CSV
-        </a>
+        <div className="flex flex-wrap items-center gap-3">
+          <ViewSwitch current="normal" />
+          <a href={`/admin/attendance/export?${query}`} className={cn(buttonVariants())}>
+            <Download aria-hidden /> Export CSV
+          </a>
+        </div>
       </div>
       <Filters mode="range" packages={packages} subPackages={subPackages} trades={trades.map((t) => t.name)} />
       <AttendanceTable
@@ -64,5 +83,70 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
         query={query.toString()}
       />
     </>
+  );
+}
+
+/** A month at a glance: every worker's days, with what is missing. */
+async function Dashboard({ supabase, params }: { supabase: Awaited<ReturnType<typeof requireAdmin>>["supabase"]; params: SearchParams }) {
+  const month = parseMonth(params);
+  const days = monthDays(month);
+  const shared = ["shift", "site", "package", "sub", "trade"];
+  const range = { from: days[0], to: days[days.length - 1] };
+  const filters = { ...parseFilters(Object.fromEntries(shared.map((key) => [key, params[key]]))), ...range };
+  const [{ packages, subPackages }, trades, rows] = await Promise.all([
+    loadPackages(),
+    loadList("trades"),
+    fetchColumns(supabase, filters, MONTH_COLUMNS),
+  ]);
+  const grid = monthGrid(rows, month);
+  // Every figure opens the records that it counts.
+  const query = toQuery({ ...params, ...range }, ["from", "to", ...shared]).toString();
+  const figures = [
+    { label: "Workers", value: grid.workers.length.toLocaleString("en-SG"), href: recordsHref(query, { sort: "worker", dir: "asc" }) },
+    { label: "Records", value: grid.records.toLocaleString("en-SG"), href: recordsHref(query, {}) },
+    { label: "Average daily headcount", value: Math.round(grid.average).toLocaleString("en-SG") },
+    { label: "Missed clock-outs", value: grid.missed.toLocaleString("en-SG"), href: recordsHref(query, { flag: "missed" }), alert: grid.missed > 0 },
+  ];
+
+  return (
+    // Wider than other pages, so that a large screen shows the whole month.
+    <div className="space-y-5 xl:relative xl:left-1/2 xl:w-[min(100vw-4rem,108rem)] xl:-translate-x-1/2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-heading text-3xl font-semibold">Attendance dashboard</h1>
+        <ViewSwitch current="dashboard" />
+      </div>
+      <Filters mode="month" packages={packages} subPackages={subPackages} trades={trades.map((t) => t.name)} />
+      <div className="grid gap-4 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-4 lg:col-span-2">
+          {figures.map((f) => (
+            <Card key={f.label} className={cn("relative", f.href && "hover:bg-muted")}>
+              <CardContent>
+                {f.href ? (
+                  <Link
+                    href={f.href}
+                    className="font-medium outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-3 focus-visible:after:ring-ring"
+                  >
+                    {f.label}
+                  </Link>
+                ) : (
+                  <p className="font-medium">{f.label}</p>
+                )}
+                <p className={cn("mt-1 font-heading text-3xl font-semibold", f.alert && "text-destructive")}>{f.value}</p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+        <Card className="lg:col-span-3">
+          <CardHeader>
+            <CardTitle className="text-lg font-semibold">Daily headcount</CardTitle>
+            <p className="text-muted-foreground">Different workers each day. Sundays are lighter.</p>
+          </CardHeader>
+          <CardContent>
+            <MonthChart data={days.map((date, i) => ({ date, count: grid.headcount[i] }))} query={query} />
+          </CardContent>
+        </Card>
+      </div>
+      <MonthTable workers={grid.workers} month={month} today={sgDate(new Date())} query={query} />
+    </div>
   );
 }

@@ -8,6 +8,22 @@ const MODEL_SOURCES = [
 
 let loading: Promise<FaceApi> | null = null;
 
+const MODEL_FILES = [
+  "tiny_face_detector_model-weights_manifest.json",
+  "tiny_face_detector_model-shard1",
+  "face_landmark_68_model-weights_manifest.json",
+  "face_landmark_68_model-shard1",
+  "face_recognition_model-weights_manifest.json",
+  "face_recognition_model-shard1",
+  "face_recognition_model-shard2",
+];
+
+/** Downloads the face check into the browser's own store while the worker types. It starts nothing yet. */
+export function fetchFaceFilesEarly() {
+  void import("face-api.js").catch(() => {});
+  for (const file of MODEL_FILES) void fetch(`${MODEL_SOURCES[0]}/${file}`, { priority: "low" }).then((r) => r.arrayBuffer()).catch(() => {});
+}
+
 export function loadFaceApi(): Promise<FaceApi> {
   loading ??= (async () => {
     const faceapi = await import("face-api.js");

@@ -5,6 +5,8 @@ import { shortDeviceId } from "@/lib/device-info";
 import { mapsUrl } from "@/lib/geo";
 
 const yesNo = (value: boolean | null) => (value === null ? "" : value ? "Yes" : "No");
+const time = (iso: string | null | undefined) => (iso ? sgTimestamp(iso) : "");
+const place = (lat: number | null, lng: number | null) => (lat !== null && lng !== null ? mapsUrl(lat, lng) : "");
 const fence = (within: boolean | null, uncertain: boolean) => (uncertain ? "Uncertain" : yesNo(within));
 
 const deviceColumns = (side: "In" | "Out", d: ClockDevice | null) => ({
@@ -27,21 +29,25 @@ export function attendanceCsv(rows: AttendanceReportRow[]): string {
     "Sub-Package": r.sub_package_name,
     "Assigned Package": yesNo(!r.package_unassigned),
     "Clock In (SGT)": sgTimestamp(r.clock_in_at),
-    "Clock Out (SGT)": r.clock_out_at ? sgTimestamp(r.clock_out_at) : "",
+    "Clock Out (SGT)": time(r.clock_out_at),
     "Total Hours": r.total_hours ?? "",
     Status: r.status,
     "Flag Reason": r.flag_reason ?? "",
+    Corrected: yesNo(r.corrected_at !== null),
+    "In Before Correction (SGT)": time(r.correction?.original_in_at),
+    "Out Before Correction (SGT)": time(r.correction?.original_out_at),
+    "Correction Reason": r.correction?.reason ?? "",
+    "Corrected By": r.correction?.decided_by_name ?? "",
     "In Distance (m)": r.clock_in_distance_m ?? "",
-    "In Within Fence": fence(r.clock_in_within_fence, r.clock_in_location_uncertain),
+    "In Within Fence": r.clock_in_lat === null ? "" : fence(r.clock_in_within_fence, r.clock_in_location_uncertain),
     "In GPS Accuracy (m)": r.clock_in_accuracy_m ?? "",
     "In Face Distance": r.clock_in_face_match_score ?? "",
-    "In Location": mapsUrl(r.clock_in_lat, r.clock_in_lng),
+    "In Location": place(r.clock_in_lat, r.clock_in_lng),
     "Out Distance (m)": r.clock_out_distance_m ?? "",
     "Out Within Fence": fence(r.clock_out_within_fence, r.clock_out_location_uncertain),
     "Out GPS Accuracy (m)": r.clock_out_accuracy_m ?? "",
     "Out Face Distance": r.clock_out_face_match_score ?? "",
-    "Out Location":
-      r.clock_out_lat !== null && r.clock_out_lng !== null ? mapsUrl(r.clock_out_lat, r.clock_out_lng) : "",
+    "Out Location": place(r.clock_out_lat, r.clock_out_lng),
     ...deviceColumns("In", r.clock_in_device),
     ...deviceColumns("Out", r.clock_out_device),
   }));
