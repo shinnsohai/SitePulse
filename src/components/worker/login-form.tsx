@@ -5,8 +5,10 @@ import { useActionState, useEffect, useState } from "react";
 import { loginWorker } from "@/app/worker/actions";
 import { readDevice } from "@/lib/device-client";
 import { fetchFaceFilesEarly } from "@/lib/face-client";
+import { useTranslator } from "@/lib/i18n/client";
 
 export function WorkerLoginForm() {
+  const { t, say } = useTranslator();
   const [error, action, pending] = useActionState(async (last: string | null, form: FormData) => {
     form.set("device", await readDevice());
     return loginWorker(last, form);
@@ -20,7 +22,7 @@ export function WorkerLoginForm() {
   return (
     <form action={action} className="space-y-5">
       <label className="block">
-        <span className="field-label">Worker ID</span>
+        <span className="field-label">{t("Worker ID")}</span>
         <input
           name="code"
           value={code}
@@ -35,7 +37,7 @@ export function WorkerLoginForm() {
         />
       </label>
       <label className="block">
-        <span className="field-label">PIN</span>
+        <span className="field-label">{t("PIN")}</span>
         <input
           name="pin"
           type="password"
@@ -46,14 +48,13 @@ export function WorkerLoginForm() {
           className="input-big tracking-[0.4em]"
         />
       </label>
-      {error && <p role="alert" className="notice-bad">{error}</p>}
+      {error && <p role="alert" className="notice-bad">{say(error)}</p>}
       <button type="submit" disabled={pending} className="btn-big h-20 w-full bg-primary text-2xl text-primary-foreground">
-        {pending && <LoaderCircle aria-hidden className="animate-spin" />} Sign in
+        {pending && <LoaderCircle aria-hidden className="animate-spin" />} {t("Sign in")}
       </button>
-      <p className="text-center text-base text-muted-foreground">No ID or forgot your PIN? Ask your supervisor.</p>
+      <p className="text-center text-base text-muted-foreground">{t("No ID or forgot your PIN? Ask your supervisor.")}</p>
       <p className="text-center text-base text-muted-foreground">
-        We save your phone type, browser and internet address when you sign in and clock, so nobody can clock in for you.
-        We delete them after 12 months.
+        {t("We save your phone type, browser and internet address when you sign in and clock, so nobody can clock in for you. We delete them after 12 months.")}
       </p>
     </form>
   );

@@ -43,3 +43,6 @@ next-env.d.ts
 !.env.local.example
 /supabase/.temp
 /supabase/.branches
+
+# Sent to native speakers, made from src/lib/i18n/phrases.ts
+/Translation review.xlsx

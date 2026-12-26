@@ -86,6 +86,10 @@
     letter-spacing: -0.02em;
   }
 }
+/* Bengali and Tamil have signs above and below the letters. Outside a layer, so that text sizes do not undo it. */
+:is(h1, h2):is(:lang(bn), :lang(ta)) {
+  line-height: 1.4;
+}
 /* Worker portal controls: sized for gloves, high contrast for daylight. */
 @layer components {
   .btn-big {

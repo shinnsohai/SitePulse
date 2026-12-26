@@ -1,6 +1,7 @@
 import { HardHat, LayoutDashboard } from "lucide-react";
 import Link from "next/link";
 import { BrandIntro } from "@/components/brand";
+import { offeredLanguages } from "@/lib/i18n/server";
 
 export default function Home() {
   return (
@@ -9,7 +10,13 @@ export default function Home() {
         <BrandIntro />
         <h1 className="text-center mb-3 font-heading text-4xl font-semibold">Site attendance</h1>
         <Link href="/worker" className="btn-big h-24 w-full bg-go text-2xl text-go-foreground">
-          <HardHat aria-hidden className="size-9!" /> I am a worker
+          <HardHat aria-hidden className="size-9!" />
+          <span>
+            I am a worker
+            {offeredLanguages().length > 1 && (
+              <span className="block text-base font-medium"><span lang="bn">কর্মী</span> · <span lang="ta">பணியாளர்</span> · <span lang="zh">工人</span></span>
+            )}
+          </span>
         </Link>
         <Link href="/admin" className="btn-big w-full border border-input bg-card">
           <LayoutDashboard aria-hidden /> Admin dashboard

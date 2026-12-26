@@ -1,3 +1,4 @@
+import type { Phrase } from "@/lib/i18n/phrases";
 import { MAX_PHOTO_MB } from "@/lib/photo-limits";
 
 const MAX_SIDE = 1280;
@@ -5,8 +6,8 @@ const MAX_SIDE = 1280;
 const MAX_BYTES = 650_000;
 
 /** Turns a chosen picture into a small JPEG, or says what is wrong with it. */
-export async function shrinkPhoto(file: File): Promise<{ blob: Blob } | { error: string }> {
-  if (file.size > MAX_PHOTO_MB * 1024 * 1024) return { error: `${file.name} is larger than ${MAX_PHOTO_MB} MB.` };
+export async function shrinkPhoto(file: File): Promise<{ blob: Blob } | { error: Phrase }> {
+  if (file.size > MAX_PHOTO_MB * 1024 * 1024) return { error: "{name} is larger than {mb} MB." };
   try {
     const image = await createImageBitmap(file, { imageOrientation: "from-image" });
     const scale = Math.min(1, MAX_SIDE / Math.max(image.width, image.height));
@@ -22,5 +23,5 @@ export async function shrinkPhoto(file: File): Promise<{ blob: Blob } | { error:
   } catch {
     // Not a picture this browser can read.
   }
-  return { error: `${file.name} could not be read. Choose another photo.` };
+  return { error: "{name} could not be read. Choose another photo." };
 }

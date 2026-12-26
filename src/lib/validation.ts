@@ -81,19 +81,23 @@ export type ImportRow = z.input<typeof importRowSchema>;
 export const ppeIssueSchema = z.object({
   worker_code: code("Worker ID"),
   ppe_item_id: z.uuid("Choose the PPE."),
-  ppe_sub_item_id: z.union([z.literal("").transform(() => null), z.uuid("Choose the sub-category.")]),
+  ppe_sub_item_id: z.union([z.literal("").transform(() => null), z.uuid("Choose the sub-category.")], "Choose the sub-category."),
   issued_on: issueDate,
 });
 
 /** PPE that a worker adds. They may not remember the date. */
 export const workerPpeSchema = ppeIssueSchema.omit({ worker_code: true }).extend({
-  issued_on: z.union([z.literal("").transform(() => null), issueDate]),
+  issued_on: z
+    .string()
+    .transform((s) => toIsoDate(s) || null)
+    .refine((s) => s === null || isRealDate(s), { error: "Enter the PPE issue date as DD/MM/YYYY.", abort: true })
+    .refine((s) => s === null || s <= sgDate(new Date()), "The PPE issue date is in the future."),
 });
 
 export const correctionSchema = z.object({
   date: z.string().refine(isRealDate, "Choose the day again."),
   /** Empty when the day has no record. */
-  log_id: z.union([z.literal("").transform(() => null), z.uuid()]),
+  log_id: z.union([z.literal("").transform(() => null), z.uuid("Choose the day again.")], "Choose the day again."),
   from: z.string(),
   to: z.string(),
   reason: text("reason", 300),

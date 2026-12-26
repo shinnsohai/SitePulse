@@ -3,11 +3,14 @@ import Link from "next/link";
 import { logoutWorker } from "@/app/worker/actions";
 import { Brand } from "@/components/brand";
 import { PrefetchLoadingLogo } from "@/components/page-loading";
+import { LanguagePicker } from "@/components/worker/language";
 import { WorkerNav } from "@/components/worker/nav";
+import { getTranslator, offeredLanguages } from "@/lib/i18n/server";
 import { requireWorker } from "@/lib/worker-session";
 
 export default async function WorkerLayout({ children }: { children: React.ReactNode }) {
   const worker = await requireWorker();
+  const { t } = await getTranslator();
   return (
     <>
       <PrefetchLoadingLogo />
@@ -25,7 +28,7 @@ export default async function WorkerLayout({ children }: { children: React.React
               type="submit"
               className="flex h-14 items-center gap-2 rounded-full border border-input px-5 text-lg font-semibold"
             >
-              <LogOut aria-hidden className="size-5" /> Exit
+              <LogOut aria-hidden className="size-5" /> {t("Exit")}
             </button>
           </form>
         </div>
@@ -33,9 +36,10 @@ export default async function WorkerLayout({ children }: { children: React.React
       </header>
       <main className="mx-auto w-full max-w-md px-5 py-6">{children}</main>
       <footer className="mt-auto flex flex-col items-center gap-2 border-t bg-card px-5 py-4">
-        {!worker.pin_changed_at && <p className="text-center text-base">Choose your own PIN, so nobody can clock in for you.</p>}
+        <div className="w-full max-w-md"><LanguagePicker offered={offeredLanguages()} /></div>
+        {!worker.pin_changed_at && <p className="text-center text-base">{t("Choose your own PIN, so nobody can clock in for you.")}</p>}
         <Link href="/worker/pin" className="flex min-h-12 items-center gap-2 text-lg font-semibold underline underline-offset-4">
-          <KeyRound aria-hidden className="size-5" /> Change PIN
+          <KeyRound aria-hidden className="size-5" /> {t("Change PIN")}
         </Link>
         <Brand />
       </footer>

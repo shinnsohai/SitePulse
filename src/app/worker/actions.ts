@@ -2,6 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import { compare, hash } from "bcryptjs";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
@@ -22,6 +23,7 @@ import { correctionTimes } from "@/lib/corrections";
 import type { AttendanceStatus, Shift } from "@/lib/database.types";
 import { sgTimestamp } from "@/lib/dates";
 import { identifyDevice, recordDevice } from "@/lib/device";
+import { LANGUAGE_COOKIE, offeredLanguages } from "@/lib/i18n/server";
 import { createServiceClient, PPE_BUCKET } from "@/lib/supabase/service";
 import { addedDaySchema, correctionSchema, damageNoteSchema, ownPinSchema, workerPpeSchema } from "@/lib/validation";
 import { endWorkerSession, getWorker, startWorkerSession } from "@/lib/worker-session";
@@ -31,6 +33,19 @@ const TRY_AGAIN = "Could not save. Check your connection and try again.";
 
 // Compared against when the ID is unknown, so both cases take equally long.
 const DUMMY_HASH = "$2b$10$m72tsWu66j.VPD8kakEfFe3jOQaLeOJwi7K.6Wj9.idHO4hvSfVOW";
+
+/** Kept on this phone for a year. Set here, because iPhones delete cookies that a page sets itself after 7 days. */
+export async function chooseLanguage(form: FormData) {
+  const language = offeredLanguages().find((l) => l === form.get("language"));
+  if (!language) return;
+  (await cookies()).set(LANGUAGE_COOKIE, language, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/worker",
+    maxAge: 365 * 24 * 60 * 60,
+  });
+}
 
 /** Counts as a try, so that five wrong PINs lock the worker wherever they are typed. */
 async function checkPin(code: string, pin: string): Promise<{ workerId: string } | { error: string }> {

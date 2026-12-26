@@ -3,6 +3,8 @@
 import { Camera, LoaderCircle, RefreshCw } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { type Capture, captureFace, type FaceCount, loadFaceApi, lookForFace } from "@/lib/face-client";
+import { useTranslator } from "@/lib/i18n/client";
+import type { Phrase } from "@/lib/i18n/phrases";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -13,7 +15,7 @@ type Props = {
 
 type Status = "starting" | FaceCount | "capturing" | "no-models" | "error";
 
-const HINT: Record<Exclude<Status, "error">, string> = {
+const HINT: Record<Exclude<Status, "error">, Phrase> = {
   starting: "Starting camera…",
   none: "Put your face in the circle",
   "too-far": "Move closer",
@@ -26,7 +28,7 @@ const HINT: Record<Exclude<Status, "error">, string> = {
 const STEADY_FRAMES = 3;
 const MANUAL_AFTER_MS = 10_000;
 
-function cameraError(e: unknown): string {
+function cameraError(e: unknown): Phrase {
   const name = e instanceof DOMException ? e.name : "";
   if (name === "NotAllowedError")
     return "Camera is blocked. Allow the camera for this site in your browser settings, then try again.";
@@ -37,12 +39,13 @@ function cameraError(e: unknown): string {
 }
 
 export function FaceCamera({ mode, onCapture }: Props) {
+  const { t } = useTranslator();
   const videoRef = useRef<HTMLVideoElement>(null);
   const busy = useRef(false);
   const mounted = useRef(true);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<Status>("starting");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Phrase>("The camera could not start. Try again.");
   const [allowManual, setAllowManual] = useState(false);
 
   async function capture() {
@@ -134,7 +137,7 @@ export function FaceCamera({ mode, onCapture }: Props) {
   if (status === "error") {
     return (
       <div className="space-y-4 rounded-xl border-2 border-destructive bg-card p-5 text-center">
-        <p role="alert" className="text-lg font-semibold">{error}</p>
+        <p role="alert" className="text-lg font-semibold">{t(error)}</p>
         <button
           type="button"
           className="btn-big w-full bg-primary text-primary-foreground"
@@ -144,7 +147,7 @@ export function FaceCamera({ mode, onCapture }: Props) {
             setAttempt((n) => n + 1);
           }}
         >
-          <RefreshCw aria-hidden /> Try again
+          <RefreshCw aria-hidden /> {t("Try again")}
         </button>
       </div>
     );
@@ -167,7 +170,7 @@ export function FaceCamera({ mode, onCapture }: Props) {
         )}
       </div>
       <p aria-live="polite" className="text-center font-heading text-2xl font-semibold">
-        {mode === "enroll" && status === "one" ? "Good. Take the photo" : HINT[status]}
+        {t(mode === "enroll" && status === "one" ? "Good. Take the photo" : HINT[status])}
       </p>
       {showButton && (
         <button
@@ -178,7 +181,7 @@ export function FaceCamera({ mode, onCapture }: Props) {
           className="btn-big w-full bg-primary text-primary-foreground"
           onClick={() => void capture()}
         >
-          <Camera aria-hidden /> {mode === "enroll" ? "Take photo" : "Take photo anyway"}
+          <Camera aria-hidden /> {t(mode === "enroll" ? "Take photo" : "Take photo anyway")}
         </button>
       )}
     </div>

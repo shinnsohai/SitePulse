@@ -6,8 +6,10 @@ import { useEffect, useState, useTransition } from "react";
 import { enrollFace } from "@/app/worker/actions";
 import { FaceCamera } from "@/components/worker/face-camera";
 import type { Capture } from "@/lib/face-client";
+import { useTranslator } from "@/lib/i18n/client";
 
 export function EnrollFace() {
+  const { t, say } = useTranslator();
   const router = useRouter();
   const [shot, setShot] = useState<{ capture: Capture; url: string } | null>(null);
   const [error, setError] = useState("");
@@ -48,11 +50,11 @@ export function EnrollFace() {
       {/* eslint-disable-next-line @next/next/no-img-element -- local blob preview */}
       <img
         src={shot.url}
-        alt="Your photo"
+        alt={t("Your photo")}
         className="mx-auto aspect-square w-full max-w-sm -scale-x-100 rounded-3xl object-cover"
       />
-      <p className="text-center font-heading text-2xl font-semibold">Is your face clear?</p>
-      {error && <p role="alert" className="notice-bad">{error}</p>}
+      <p className="text-center font-heading text-2xl font-semibold">{t("Is your face clear?")}</p>
+      {error && <p role="alert" className="notice-bad">{say(error)}</p>}
       <button
         type="button"
         disabled={saving}
@@ -60,7 +62,7 @@ export function EnrollFace() {
         onClick={save}
       >
         {saving && <LoaderCircle aria-hidden className="animate-spin" />}
-        {saving ? "Saving…" : "Yes, save it"}
+        {t(saving ? "Saving…" : "Yes, save it")}
       </button>
       <button
         type="button"
@@ -68,7 +70,7 @@ export function EnrollFace() {
         className="btn-big w-full border border-input bg-card"
         onClick={() => setShot(null)}
       >
-        Take it again
+        {t("Take it again")}
       </button>
     </div>
   );

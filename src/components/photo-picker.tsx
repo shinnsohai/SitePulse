@@ -2,6 +2,7 @@
 
 import { Camera, ImageOff, Images, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useTranslator } from "@/lib/i18n/client";
 import { shrinkPhoto } from "@/lib/photo-client";
 import { MAX_PHOTO_MB, MAX_PHOTOS } from "@/lib/photo-limits";
 import { cn } from "@/lib/utils";
@@ -11,6 +12,7 @@ type Photo = { key: string; url: string | null; blob?: Blob; path?: string };
 
 /** Photos being put together before a form is submitted. Nothing is uploaded until then. */
 export function usePhotoDraft() {
+  const { t } = useTranslator();
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -23,14 +25,14 @@ export function usePhotoDraft() {
   /** Adds the files, or puts the first one in place of `replaceKey`. */
   async function add(files: File[], replaceKey?: string) {
     const room = replaceKey ? 1 : MAX_PHOTOS - photos.length;
-    const problems = files.length > room ? [`You can add up to ${MAX_PHOTOS} photos.`] : [];
+    const problems = files.length > room ? [t("You can add up to {max} photos.", { max: MAX_PHOTOS })] : [];
     setBusy(true);
     const made: Photo[] = [];
     // One at a time: large photos take a lot of memory on a phone.
     for (const file of files.slice(0, room)) {
       const result = await shrinkPhoto(file);
       if ("error" in result) {
-        problems.push(result.error);
+        problems.push(t(result.error, { name: file.name, mb: MAX_PHOTO_MB }));
         continue;
       }
       const url = URL.createObjectURL(result.blob);
@@ -72,6 +74,7 @@ type Props = {
 };
 
 export function PhotoPicker({ label, draft, hint, large }: Props) {
+  const { t } = useTranslator();
   const control = cn(
     "flex cursor-pointer items-center justify-center gap-2 rounded-full border border-input font-semibold focus-within:ring-3 focus-within:ring-ring",
     draft.busy && "pointer-events-none opacity-50",
@@ -80,7 +83,7 @@ export function PhotoPicker({ label, draft, hint, large }: Props) {
   return (
     <fieldset className="space-y-3">
       <legend className={cn("mb-2", large ? "text-lg font-semibold" : "text-sm font-medium")}>
-        {label} ({draft.photos.length} of {MAX_PHOTOS})
+        {t("{label} ({n} of {max})", { label, n: draft.photos.length, max: MAX_PHOTOS })}
       </legend>
       {draft.photos.length > 0 && (
         <ul className="grid grid-cols-2 gap-3">
@@ -89,7 +92,7 @@ export function PhotoPicker({ label, draft, hint, large }: Props) {
               <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-muted">
                 {p.url ? (
                   // eslint-disable-next-line @next/next/no-img-element -- a local preview or a private link
-                  <img src={p.url} alt={`Photo ${i + 1}`} className="size-full object-contain" />
+                  <img src={p.url} alt={t("Photo {n}", { n: i + 1 })} className="size-full object-contain" />
                 ) : (
                   <ImageOff aria-hidden className="size-8 text-muted-foreground/60" />
                 )}
@@ -97,12 +100,12 @@ export function PhotoPicker({ label, draft, hint, large }: Props) {
               <div className="flex gap-2">
                 <label className={small}>
                   <RefreshCw aria-hidden className="size-4" />
-                  <span className="sr-only">Change photo {i + 1}</span>
+                  <span className="sr-only">{t("Change photo {n}", { n: i + 1 })}</span>
                   <FileInput onFiles={(files) => draft.add(files, p.key)} />
                 </label>
                 <button
                   type="button"
-                  aria-label={`Remove photo ${i + 1}`}
+                  aria-label={t("Remove photo {n}", { n: i + 1 })}
                   className={cn(small, "text-destructive outline-none focus-visible:ring-3 focus-visible:ring-ring")}
                   onClick={() => draft.remove(p.key)}
                 >
@@ -118,18 +121,18 @@ export function PhotoPicker({ label, draft, hint, large }: Props) {
           {/* Some phones offer only the gallery unless the camera is asked for. */}
           {large && (
             <label className={cn(control, "min-h-14 text-lg")}>
-              <Camera aria-hidden className="size-5" /> Take photo
+              <Camera aria-hidden className="size-5" /> {t("Take photo")}
               <FileInput camera onFiles={(files) => draft.add(files)} />
             </label>
           )}
           <label className={cn(control, large ? "min-h-14 text-lg" : "min-h-10 text-sm")}>
-            <Images aria-hidden className="size-5" /> {draft.busy ? "Reading photos…" : large ? "Choose photos" : "Add photos"}
+            <Images aria-hidden className="size-5" /> {t(draft.busy ? "Reading photos…" : large ? "Choose photos" : "Add photos")}
             <FileInput multiple onFiles={(files) => draft.add(files)} />
           </label>
         </div>
       )}
       <p className={cn("text-muted-foreground", large ? "text-base" : "text-xs")}>
-        {hint} Up to {MAX_PHOTO_MB} MB each.
+        {hint} {t("Up to {mb} MB each.", { mb: MAX_PHOTO_MB })}
       </p>
       {draft.error && <p role="alert" className="font-semibold text-destructive">{draft.error}</p>}
     </fieldset>

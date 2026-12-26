@@ -17,11 +17,12 @@ import { type ClockResult, type Receipt, submitClock } from "@/app/worker/action
 import { FaceCamera } from "@/components/worker/face-camera";
 import type { FlagReason } from "@/lib/clock-decision";
 import type { LocationAlert, Package, Shift, SubPackage } from "@/lib/database.types";
-import { formatDateTime } from "@/lib/dates";
 import { readDevice } from "@/lib/device-client";
 import { type Capture, loadFaceApi } from "@/lib/face-client";
 import { formatDistance, mapsUrl, type Position } from "@/lib/geo";
 import { getPosition } from "@/lib/geo-client";
+import { useTranslator } from "@/lib/i18n/client";
+import type { Phrase } from "@/lib/i18n/phrases";
 import { cn } from "@/lib/utils";
 
 export type OpenRecord = {
@@ -40,7 +41,7 @@ type Props = {
   alerts: Pick<LocationAlert, "log_id" | "side" | "at" | "distance_m" | "package_name">[];
 };
 
-const WARNING: Record<FlagReason, string> = {
+const WARNING: Record<FlagReason, Phrase> = {
   "Outside Geofence": "You are not at the site.",
   "Location Uncertain": "We are not sure where you are. Your GPS signal is weak.",
   "No Face Detected": "We could not see your face.",
@@ -57,6 +58,7 @@ type Step =
   | { name: "done"; receipt: Receipt };
 
 export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props) {
+  const { t, say, dateTime } = useTranslator();
   const router = useRouter();
   const [step, setStep] = useState<Step>({ name: "form" });
   const [shift, setShift] = useState<Shift | null>(null);
@@ -128,14 +130,14 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props)
   if (step.name === "scan") {
     return (
       <div className="space-y-4">
-        <h1 className="font-heading text-3xl font-semibold">Clock {type}: scan your face</h1>
+        <h1 className="font-heading text-3xl font-semibold">{t(openRecord ? "Clock out: scan your face" : "Clock in: scan your face")}</h1>
         <FaceCamera mode="verify" onCapture={(capture) => void send(capture, false)} />
         <button
           type="button"
           className="btn-big w-full border border-input bg-card"
           onClick={() => setStep({ name: "form" })}
         >
-          Cancel
+          {t("Cancel")}
         </button>
       </div>
     );
@@ -145,7 +147,7 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props)
     return (
       <div role="status" className="flex flex-col items-center gap-4 py-20">
         <LoaderCircle aria-hidden className="size-16 animate-spin" />
-        <p className="font-heading text-2xl font-semibold">Checking location and face…</p>
+        <p className="font-heading text-2xl font-semibold">{t("Checking location and face…")}</p>
       </div>
     );
   }
@@ -154,15 +156,15 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props)
     return (
       <div className="space-y-4">
         <div role="alert" className="space-y-3 rounded-xl border-2 border-caution bg-card p-5">
-          <h1 className="font-heading text-2xl font-semibold">Signal lost</h1>
-          <p className="text-lg">We do not know yet if you are clocked {type}. Move to a place with signal, then check.</p>
+          <h1 className="font-heading text-2xl font-semibold">{t("Signal lost")}</h1>
+          <p className="text-lg">{t(openRecord ? "We do not know yet if you are clocked out. Move to a place with signal, then check." : "We do not know yet if you are clocked in. Move to a place with signal, then check.")}</p>
         </div>
         <button
           type="button"
           className="btn-big w-full bg-primary text-primary-foreground"
           onClick={() => backToForm()}
         >
-          Check now
+          {t("Check now")}
         </button>
       </div>
     );
@@ -174,20 +176,20 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props)
       <div className="space-y-4">
         <div role="alert" className="space-y-4 rounded-xl border-2 border-caution bg-card p-5">
           <h1 className="flex items-center gap-3 font-heading text-2xl font-semibold">
-            <TriangleAlert aria-hidden className="size-9 shrink-0" /> Not clocked {type} yet
+            <TriangleAlert aria-hidden className="size-9 shrink-0" /> {t(openRecord ? "Not clocked out yet" : "Not clocked in yet")}
           </h1>
           <ul className="space-y-2 text-lg">
             {reasons.map((reason) => (
               <li key={reason}>
-                {WARNING[reason]}
-                {reason === "Outside Geofence" && distance !== null && ` You are ${formatDistance(distance)} away.`}
+                {t(WARNING[reason])}
+                {reason === "Outside Geofence" && distance !== null && ` ${t("You are {distance} away.", { distance: formatDistance(distance) })}`}
               </li>
             ))}
           </ul>
-          <p className="text-base">Try again, or send it for your supervisor to check.</p>
+          <p className="text-base">{t("Try again, or send it for your supervisor to check.")}</p>
         </div>
         <button type="button" className="btn-big w-full bg-primary text-primary-foreground" onClick={startScan}>
-          <ScanFace aria-hidden /> Try again
+          <ScanFace aria-hidden /> {t("Try again")}
         </button>
         <button
           type="button"
@@ -197,7 +199,7 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props)
             void send(step.capture, true);
           }}
         >
-          Send for checking
+          {t("Send for checking")}
         </button>
       </div>
     );
@@ -219,20 +221,20 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props)
 
   return (
     <div className="space-y-6">
-      <h1 className="font-heading text-3xl font-semibold">{openRecord ? "You are at work" : "Start your shift"}</h1>
-      {step.error && <p role="alert" className="notice-bad">{step.error}</p>}
+      <h1 className="font-heading text-3xl font-semibold">{t(openRecord ? "You are at work" : "Start your shift")}</h1>
+      {step.error && <p role="alert" className="notice-bad">{say(step.error)}</p>}
 
       {openRecord ? (
         <dl className="space-y-3 rounded-xl border-2 border-go bg-card p-5 text-lg">
-          <Row label="Clocked in">{formatDateTime(openRecord.clockInAt)}</Row>
-          <Row label="Shift">{openRecord.shift}</Row>
-          <Row label="Package">{openRecord.packageName}</Row>
-          <Row label="Area">{openRecord.subPackageName}</Row>
+          <Row label={t("Clocked in")}>{dateTime(openRecord.clockInAt)}</Row>
+          <Row label={t("Shift")}>{t(openRecord.shift)}</Row>
+          <Row label={t("Package")}>{openRecord.packageName}</Row>
+          <Row label={t("Area")}>{openRecord.subPackageName}</Row>
         </dl>
       ) : (
         <>
           <fieldset>
-            <legend className="field-label">Shift</legend>
+            <legend className="field-label">{t("Shift")}</legend>
             <div className="grid grid-cols-2 gap-3">
               {(["Day", "Night"] as const).map((option) => {
                 const Icon = option === "Day" ? Sun : Moon;
@@ -249,14 +251,14 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props)
                         : "border-input bg-card",
                     )}
                   >
-                    <Icon aria-hidden className="size-8" /> {option}
+                    <Icon aria-hidden className="size-8" /> {t(option)}
                   </button>
                 );
               })}
             </div>
           </fieldset>
           <label className="block">
-            <span className="field-label">Package</span>
+            <span className="field-label">{t("Package")}</span>
             <select
               className="select-big"
               value={packageId}
@@ -265,7 +267,7 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props)
                 setSubPackageId("");
               }}
             >
-              <option value="">Choose package</option>
+              <option value="">{t("Choose package")}</option>
               {offered.map((p) => (
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
@@ -273,14 +275,14 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props)
           </label>
           {hasOwn && !showOthers && packages.some((p) => !p.assigned) && (
             <button type="button" className="min-h-12 text-lg font-semibold underline underline-offset-4" onClick={() => setShowOthers(true)}>
-              Show other packages
+              {t("Show other packages")}
             </button>
           )}
           {hasOwn && chosen && !chosen.assigned && (
-            <p role="status" className="text-lg">This is not one of your packages. Your supervisor will see that.</p>
+            <p role="status" className="text-lg">{t("This is not one of your packages. Your supervisor will see that.")}</p>
           )}
           <label className="block">
-            <span className="field-label">Area (sub-package)</span>
+            <span className="field-label">{t("Area (sub-package)")}</span>
             <select
               className="select-big"
               value={subPackageId}
@@ -288,7 +290,7 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props)
               onChange={(e) => setSubPackageId(e.target.value)}
             >
               <option value="">
-                {!packageId ? "Choose package first" : areas.length ? "Choose area" : "No areas set up yet"}
+                {t(!packageId ? "Choose package first" : areas.length ? "Choose area" : "No areas set up yet")}
               </option>
               {areas.map((s) => (
                 <option key={s.id} value={s.id}>{s.name}</option>
@@ -308,24 +310,24 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props)
         )}
       >
         {openRecord ? <LogOut aria-hidden className="size-9!" /> : <LogIn aria-hidden className="size-9!" />}
-        Clock {openRecord ? "Out" : "In"}
+        {t(openRecord ? "Clock Out" : "Clock In")}
       </button>
       {!ready && (
-        <p className="text-center text-base text-muted-foreground">Choose shift, package and area first.</p>
+        <p className="text-center text-base text-muted-foreground">{t("Choose shift, package and area first.")}</p>
       )}
       {alerts.length > 0 && (
         <section aria-labelledby="outside-title" className="space-y-2 rounded-xl border border-caution bg-card p-5">
           <h2 id="outside-title" className="flex items-center gap-2 text-lg font-semibold">
-            <MapPin aria-hidden className="size-5 shrink-0" /> Clocked outside the site
+            <MapPin aria-hidden className="size-5 shrink-0" /> {t("Clocked outside the site")}
           </h2>
-          <p className="text-base text-muted-foreground">Your supervisor can see these too.</p>
+          <p className="text-base text-muted-foreground">{t("Your supervisor can see these too.")}</p>
           <ul className="divide-y">
             {alerts.map((a) => (
               <li key={a.log_id + a.side} className="py-2 text-base">
-                <p className="font-semibold">Clock {a.side}, {formatDateTime(a.at)}</p>
+                <p className="font-semibold">{t(a.side === "in" ? "Clock in, {time}" : "Clock out, {time}", { time: dateTime(a.at) })}</p>
                 <p>
                   {a.package_name}
-                  {a.distance_m !== null && `, ${formatDistance(a.distance_m)} away`}
+                  {a.distance_m !== null && `, ${t("{distance} away", { distance: formatDistance(a.distance_m) })}`}
                 </p>
               </li>
             ))}
@@ -346,7 +348,10 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 function ReceiptCard({ receipt: r, onDone }: { receipt: Receipt; onDone: () => void }) {
+  const { t, dateTime } = useTranslator();
   const flagged = r.status === "Flagged";
+  const isIn = r.type === "in";
+  const distance = r.distance === null ? "" : formatDistance(r.distance);
   return (
     <div className="space-y-5">
       <div className={cn("overflow-hidden rounded-xl border-2 bg-card", flagged ? "border-caution" : "border-go")}>
@@ -358,29 +363,29 @@ function ReceiptCard({ receipt: r, onDone }: { receipt: Receipt; onDone: () => v
           )}
         >
           {flagged ? <TriangleAlert aria-hidden className="size-10" /> : <CircleCheck aria-hidden className="size-10" />}
-          Clocked {r.type}
+          {t(isIn ? "Clocked in" : "Clocked out")}
         </div>
         {r.locationUncertain && (
           <div role="alert" className="space-y-1 border-b-2 border-caution p-5 text-lg">
-            <p className="font-semibold">We are not sure where you are. Your GPS signal is weak.</p>
-            <p>Your clock-{r.type} is saved. Next time, stand in an open area.</p>
+            <p className="font-semibold">{t("We are not sure where you are. Your GPS signal is weak.")}</p>
+            <p>{t(isIn ? "Your clock-in is saved. Next time, stand in an open area." : "Your clock-out is saved. Next time, stand in an open area.")}</p>
           </div>
         )}
         {!r.withinFence && (
           <div role="alert" className="space-y-1 border-b-2 border-caution p-5 text-lg">
             <p className="font-semibold">
-              You are outside the site{r.distance !== null && `, ${formatDistance(r.distance)} away`}.
+              {distance ? t("You are outside the site, {distance} away.", { distance }) : t("You are outside the site.")}
             </p>
-            <p>Your clock-{r.type} is saved. Your supervisor has been told about the location.</p>
+            <p>{t(isIn ? "Your clock-in is saved. Your supervisor has been told about the location." : "Your clock-out is saved. Your supervisor has been told about the location.")}</p>
           </div>
         )}
         <dl className="space-y-3 p-5 text-lg">
-          <Row label="Time">{formatDateTime(r.at)}</Row>
-          {r.totalHours !== null && <Row label="Total hours">{r.totalHours.toFixed(2)}</Row>}
-          <Row label="Shift">{r.shift}</Row>
-          <Row label="Package">{r.packageName}</Row>
-          <Row label="Area">{r.subPackageName}</Row>
-          <Row label="Location">
+          <Row label={t("Time")}>{dateTime(r.at)}</Row>
+          {r.totalHours !== null && <Row label={t("Total hours")}>{r.totalHours.toFixed(2)}</Row>}
+          <Row label={t("Shift")}>{t(r.shift)}</Row>
+          <Row label={t("Package")}>{r.packageName}</Row>
+          <Row label={t("Area")}>{r.subPackageName}</Row>
+          <Row label={t("Location")}>
             <a
               href={mapsUrl(r.lat, r.lng)}
               target="_blank"
@@ -391,21 +396,21 @@ function ReceiptCard({ receipt: r, onDone }: { receipt: Receipt; onDone: () => v
               {r.lat.toFixed(5)}, {r.lng.toFixed(5)}
             </a>
           </Row>
-          <Row label="Site check">
+          <Row label={t("Site check")}>
             {r.distance === null
-              ? "No site limit"
+              ? t("No site limit")
               : r.locationUncertain
-                ? "Not sure (weak GPS)"
-                : `${r.withinFence ? "On site" : "Outside site"} (${formatDistance(r.distance)})`}
+                ? t("Not sure (weak GPS)")
+                : t(r.withinFence ? "On site ({distance})" : "Outside site ({distance})", { distance })}
           </Row>
-          <Row label="Face check">{r.faceMatched ? "Matched" : "Not matched"}</Row>
+          <Row label={t("Face check")}>{t(r.faceMatched ? "Matched" : "Not matched")}</Row>
         </dl>
         {flagged && (r.withinFence || !r.faceMatched) && (
-          <p className="border-t-2 border-caution p-5 text-lg font-semibold">Your supervisor will check this record.</p>
+          <p className="border-t-2 border-caution p-5 text-lg font-semibold">{t("Your supervisor will check this record.")}</p>
         )}
       </div>
       <button type="button" className="btn-big w-full bg-primary text-primary-foreground" onClick={onDone}>
-        Done
+        {t("Done")}
       </button>
     </div>
   );
