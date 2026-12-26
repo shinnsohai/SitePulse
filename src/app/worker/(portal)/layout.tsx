@@ -1,4 +1,4 @@
-import { KeyRound, LogOut } from "lucide-react";
+import { IdCard, KeyRound, LogOut } from "lucide-react";
 import Link from "next/link";
 import { logoutWorker } from "@/app/worker/actions";
 import { Brand } from "@/components/brand";
@@ -38,9 +38,14 @@ export default async function WorkerLayout({ children }: { children: React.React
       <footer className="mt-auto flex flex-col items-center gap-2 border-t bg-card px-5 py-4">
         <div className="w-full max-w-md"><LanguagePicker offered={offeredLanguages()} /></div>
         {!worker.pin_changed_at && <p className="text-center text-base">{t("Choose your own PIN, so nobody can clock in for you.")}</p>}
-        <Link href="/worker/pin" className="flex min-h-12 items-center gap-2 text-lg font-semibold underline underline-offset-4">
-          <KeyRound aria-hidden className="size-5" /> {t("Change PIN")}
-        </Link>
+        <div className="flex flex-wrap justify-center gap-x-8">
+          <Link href="/worker/details" className="flex min-h-12 items-center gap-2 text-lg font-semibold underline underline-offset-4">
+            <IdCard aria-hidden className="size-5" /> {t("My details")}
+          </Link>
+          <Link href="/worker/pin" className="flex min-h-12 items-center gap-2 text-lg font-semibold underline underline-offset-4">
+            <KeyRound aria-hidden className="size-5" /> {t("Change PIN")}
+          </Link>
+        </div>
         <Brand />
       </footer>
     </>

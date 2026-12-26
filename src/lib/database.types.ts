@@ -14,6 +14,10 @@ export type Worker = {
   permits: string[];
   named_employer: string | null;
   wp_no: string | null;
+  /** The last valid day of the work permit. */
+  wp_expires_on: string | null;
+  /** The last valid day of each permit, by name. One left out has no date recorded. */
+  permit_expiry: Record<string, string>;
   nationality: string | null;
   date_of_birth: string | null;
   passport_no: string | null;
@@ -142,6 +146,62 @@ export type CorrectionRow = Correction & {
   package_name: string;
   sub_package_name: string;
 };
+
+/** One recorded expiry date of an active worker. */
+export type DocumentExpiry = {
+  worker_id: string;
+  worker_code: string;
+  worker_name: string;
+  /** Empty for the work permit. */
+  permit: string | null;
+  expires_on: string;
+};
+
+/** A message from an admin to a site, a package or everyone. */
+export type Notice = {
+  id: string;
+  body: string;
+  body_bn: string | null;
+  body_ta: string | null;
+  body_zh: string | null;
+  site: string | null;
+  package_id: string | null;
+  /** The last day it is shown. */
+  ends_on: string | null;
+  /** When an admin took it down. */
+  ended_at: string | null;
+  created_by: string | null;
+  created_by_name: string | null;
+  created_at: string;
+};
+export type NoticeRow = Notice & {
+  package_name: string | null;
+  package_site: string | null;
+  is_shown: boolean;
+  audience_count: number;
+  read_count: number;
+};
+/** One worker that a notice is for, or who has read it. */
+export type NoticeReader = {
+  notice_id: string;
+  worker_id: string;
+  worker_code: string;
+  worker_name: string;
+  read_at: string | null;
+};
+
+/** A worker's report that something in their details is wrong. */
+export type DetailReport = {
+  id: string;
+  worker_id: string;
+  note: string;
+  created_at: string;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  resolved_by_name: string | null;
+  reply: string | null;
+};
+export type DetailReportRow = DetailReport & { worker_code: string; worker_name: string };
 
 /** The phone or computer used for one clock-in or clock-out. Deleted after 12 months. */
 export type ClockDevice = {
@@ -287,11 +347,18 @@ export type Database = {
         Correction,
         "worker_id" | "attendance_date" | "shift" | "package_id" | "sub_package_id" | "asked_in_at" | "asked_out_at" | "reason"
       >;
+      notices: Table<Notice, "body">;
+      notice_reads: Table<{ notice_id: string; worker_id: string; read_at: string }, "notice_id" | "worker_id">;
+      detail_reports: Table<DetailReport, "worker_id" | "note">;
       device_alerts: Table<DeviceAlert, "kind" | "worker_id" | "device_id" | "label">;
     };
     Views: {
       attendance_report: { Row: AttendanceReportRow; Relationships: [] };
       corrections_report: { Row: CorrectionRow; Relationships: [] };
+      detail_reports_report: { Row: DetailReportRow; Relationships: [] };
+      document_expiry: { Row: DocumentExpiry; Relationships: [] };
+      notice_audience: { Row: NoticeReader; Relationships: [] };
+      notices_report: { Row: NoticeRow; Relationships: [] };
       device_alerts_report: { Row: DeviceAlertRow; Relationships: [] };
       location_alerts: { Row: LocationAlert; Relationships: [] };
       ppe_report: { Row: PpeReportRow; Relationships: [] };
@@ -303,6 +370,10 @@ export type Database = {
       };
       decide_correction: {
         Args: { p_id: string; p_approve: boolean; p_in?: string; p_out?: string; p_note?: string };
+        Returns: undefined;
+      };
+      resolve_detail_report: {
+        Args: { p_id: string; p_reply?: string };
         Returns: undefined;
       };
       record_device: {

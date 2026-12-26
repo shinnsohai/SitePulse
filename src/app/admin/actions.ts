@@ -9,6 +9,9 @@ import type { ActionResult } from "@/lib/action-result";
 import { getAdmin, requireAdmin } from "@/lib/admin-auth";
 import { readPhotos, removePhoto, removePhotos, uploadPhotos } from "@/lib/attendance";
 import { correctionTimes } from "@/lib/corrections";
+import type { NoticeReader } from "@/lib/database.types";
+import { sgDate } from "@/lib/dates";
+import { fetchAll } from "@/lib/fetch-all";
 import { MAX_PHOTOS } from "@/lib/photo-limits";
 import { signPhotos } from "@/lib/photos";
 import { type ListTable, loadPackages, loadPpeTypes, REFERENCE } from "@/lib/reference-data";
@@ -18,6 +21,7 @@ import {
   type ImportRow,
   importRowSchema,
   listNameSchema,
+  noticeSchema,
   packageSchema,
   ppeIssueSchema, pinSchema, subPackageSchema, workerSchema, type WorkerInput } from "@/lib/validation";
 import { workerSites } from "@/lib/work-scope";
@@ -152,7 +156,7 @@ export async function importWorkers(
 
   const [types, found] = await Promise.all([
     loadPpeTypes(),
-    supabase.from("workers").select("id, worker_code").in("worker_code", parsed.data.map((r) => r.worker_code)),
+    supabase.from("workers").select("id, worker_code, permits, permit_expiry").in("worker_code", parsed.data.map((r) => r.worker_code)),
   ]);
   if (found.error) return fail(found.error);
   const ids = new Map(found.data.map((w) => [w.worker_code, w.id]));
@@ -199,8 +203,14 @@ export async function importWorkers(
       existing.slice(i, i + 10).map(async (row) => {
         // eslint-disable-next-line @typescript-eslint/no-unused-vars -- PPE goes into its own table below
         const { worker_code, pin, ppe, ppe_issued_on, ...details } = row;
+        const now = found.data.find((w) => w.worker_code === worker_code);
         const values = {
           ...details,
+          // Only the filled dates change, and a date also gives the worker that permit.
+          ...(details.permit_expiry && {
+            permits: [...new Set([...(details.permits ?? now?.permits ?? []), ...Object.keys(details.permit_expiry)])],
+            permit_expiry: { ...now?.permit_expiry, ...details.permit_expiry },
+          }),
           ...(pin && { pass_hash: await hash(pin, 10), failed_attempts: 0, locked_until: null }),
         };
         if (Object.keys(values).length > 0) {
@@ -246,7 +256,7 @@ export async function getWorkerProfile(workerId: string) {
     supabase
       .from("workers")
       .select(
-        "worker_code, full_name, trade, is_active, enrolled_at, face_reference_url, fin, permits, named_employer, wp_no, nationality, sites, date_of_birth, passport_no, packages, sub_packages",
+        "worker_code, full_name, trade, is_active, enrolled_at, face_reference_url, fin, permits, permit_expiry, named_employer, wp_no, wp_expires_on, nationality, sites, date_of_birth, passport_no, packages, sub_packages",
       )
       .eq("id", worker_id)
       .maybeSingle(),
@@ -523,6 +533,54 @@ export async function markDeviceSeen(which: { alertId: string } | { upTo: string
   if (error) return fail(error);
   revalidatePath("/admin", "layout");
   return { ok: true };
+}
+
+// ----------------------------------------------------------------- wrong details
+
+export async function resolveDetailReport(reportId: string, reply: string): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const answer = z.string().trim().max(300, "The answer is too long.").safeParse(reply);
+  if (!id.safeParse(reportId).success) return UNKNOWN;
+  if (!answer.success) return invalid(answer.error);
+  const { error } = await supabase.rpc("resolve_detail_report", { p_id: reportId, p_reply: answer.data });
+  if (error?.code === "P0001") return { ok: false, error: error.message };
+  if (error) return fail(error);
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+// --------------------------------------------------------------------- notices
+
+/** A posted notice cannot be edited, since workers may have read it. */
+export async function postNotice(input: z.input<typeof noticeSchema>): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const parsed = noticeSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  if (parsed.data.ends_on && parsed.data.ends_on < sgDate(new Date())) return { ok: false, error: "The last day has passed." };
+  const { error } = await supabase.from("notices").insert(parsed.data);
+  if (error) return fail(error, { "23503": NOT_LISTED });
+  revalidatePath("/admin/notices");
+  return { ok: true };
+}
+
+export async function endNotice(noticeId: string): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  if (!id.safeParse(noticeId).success) return UNKNOWN;
+  const { error } = await supabase.from("notices").update({ ended_at: new Date().toISOString() }).eq("id", noticeId).is("ended_at", null);
+  if (error) return fail(error);
+  revalidatePath("/admin/notices");
+  return { ok: true };
+}
+
+/** Everyone the notice is for, with when they read it. */
+export async function getNoticeReaders(noticeId: string): Promise<NoticeReader[]> {
+  const { supabase } = await requireAdmin();
+  const notice_id = id.parse(noticeId);
+  return fetchAll(async (after, limit) => {
+    const query = supabase.from("notice_audience").select("*").eq("notice_id", notice_id);
+    const { data, error } = await (after ? query.gt("worker_id", after) : query).order("worker_id").limit(limit);
+    return { data: data?.map((r) => ({ ...r, id: r.worker_id })) ?? null, error };
+  });
 }
 
 // --------------------------------------------------------------------- corrections

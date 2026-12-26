@@ -1,7 +1,13 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { ClockPanel, type OpenRecord } from "@/components/worker/clock-panel";
+import { ExpiryWarnings } from "@/components/worker/expiry-warnings";
+import { UnreadNotices } from "@/components/worker/notices";
 import { getOpenRecord } from "@/lib/attendance";
+import { addDays, sgDate } from "@/lib/dates";
+import { isUrgent, WARN_DAYS } from "@/lib/expiry";
+import { getTranslator } from "@/lib/i18n/server";
+import { loadWorkerNotices } from "@/lib/notices";
 import { loadPackages } from "@/lib/reference-data";
 import { createServiceClient } from "@/lib/supabase/service";
 import { clockScope } from "@/lib/work-scope";
@@ -16,10 +22,12 @@ export default async function WorkerPage() {
   const worker = await requireWorker();
   if (!worker.face_descriptor) redirect("/worker/enroll");
 
+  const { language } = await getTranslator();
+  const today = sgDate(new Date());
   const db = createServiceClient();
   const since = new Date();
   since.setDate(since.getDate() - ALERT_DAYS);
-  const [open, { packages, subPackages }, alerts] = await Promise.all([
+  const [open, { packages, subPackages }, alerts, expiring, notices] = await Promise.all([
     getOpenRecord(worker.id),
     loadPackages(),
     db
@@ -29,8 +37,19 @@ export default async function WorkerPage() {
       .gte("at", since.toISOString())
       .order("at", { ascending: false })
       .limit(5),
+    db
+      .from("document_expiry")
+      .select("permit, expires_on")
+      .eq("worker_id", worker.id)
+      .lte("expires_on", addDays(today, WARN_DAYS))
+      .order("expires_on"),
+    loadWorkerNotices(worker.id, language),
   ]);
   if (alerts.error) throw new Error(`Could not load location alerts: ${alerts.error.message}`);
+  if (expiring.error) throw new Error(`Could not load expiry dates: ${expiring.error.message}`);
+
+  const expiry = <ExpiryWarnings documents={expiring.data} today={today} />;
+  const urgent = expiring.data.some((d) => isUrgent(d.expires_on, today));
 
   // An open shift may sit on a package that has since been switched off.
   const openRecord: OpenRecord | null = open && {
@@ -44,6 +63,10 @@ export default async function WorkerPage() {
       {...clockScope(worker, packages, subPackages)}
       openRecord={openRecord}
       alerts={alerts.data}
-    />
+      below={!urgent && expiry}
+    >
+      <UnreadNotices notices={notices.filter((n) => !n.read_at)} />
+      {urgent && expiry}
+    </ClockPanel>
   );
 }

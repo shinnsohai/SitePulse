@@ -34,6 +34,9 @@ const HEADERS: Record<string, string> = {
   namedemployer: "named_employer",
   wpno: "wp_no",
   workpermitno: "wp_no",
+  wpexpiry: "wp_expires_on",
+  wpexpirydate: "wp_expires_on",
+  workpermitexpiry: "wp_expires_on",
   nationality: "nationality",
   site: "sites",
   sites: "sites",
@@ -44,9 +47,11 @@ const HEADERS: Record<string, string> = {
   ppeissued: "ppe_issued",
   ppeissuedate: "ppe_issued_on",
 };
-const TEXT = ["full_name", "fin", "pin", "named_employer", "wp_no", "nationality", "date_of_birth", "passport_no"] as const;
+const TEXT = ["full_name", "fin", "pin", "named_employer", "wp_no", "wp_expires_on", "nationality", "date_of_birth", "passport_no"] as const;
 
 const packageColumn = (p: { code: string; site: string | null }) => `Package: ${p.site ? `${p.site} > ` : ""}${p.code}`;
+const permitColumn = (name: string) => `Permit Expiry: ${name}`;
+const csvDate = (date: string | null | undefined) => date?.split("-").reverse().join("/") ?? "";
 const ppeColumn = (p: { name: string }) => `PPE: ${p.name}`;
 const DETAIL_COLUMNS = [
   "Worker ID",
@@ -56,16 +61,18 @@ const DETAIL_COLUMNS = [
   "Permit List",
   "Named Employer",
   "WP No",
+  "WP Expiry",
   "Nationality",
   "Site",
   "DOB",
   "Passport No",
 ];
 
-/** One column for each package and PPE type, so it changes whenever they do. A package's column also takes its sub-packages. */
+/** One column for each permit, package and PPE type, so it changes whenever they do. A package's column also takes its sub-packages. */
 export function workerTemplate(lists: KnownNames): string {
   const columns = [
     ...DETAIL_COLUMNS,
+    ...lists.permits.map(permitColumn),
     ...lists.packages.map(packageColumn),
     ...lists.ppe.map(ppeColumn),
     "PPE Issue Date",
@@ -108,11 +115,16 @@ export function parseWorkerCsv(text: string, lists: KnownNames, existing: Readon
 
   const headerErrors: string[] = [];
   const packages: { header: string; pkg: KnownNames["packages"][number] }[] = [];
+  const permits: { header: string; name: string }[] = [];
   const ppe: { header: string; type: KnownNames["ppe"][number] }[] = [];
   for (const header of fields) {
-    const [, kind, name] = header.match(/^(package|ppe)\s*:\s*(.+)$/i) ?? [];
+    const [, kind, name] = header.match(/^(package|ppe|permit expiry)\s*:\s*(.+)$/i) ?? [];
     if (!kind) continue;
-    if (kind.toLowerCase() === "ppe") {
+    if (kind.toLowerCase() === "permit expiry") {
+      const permit = lists.permits.find((p) => same(p, name));
+      if (permit) permits.push({ header, name: permit });
+      else headerErrors.push(`The column ${header} is not in your permits.`);
+    } else if (kind.toLowerCase() === "ppe") {
       const type = lists.ppe.find((p) => same(p.name, name));
       if (type) ppe.push({ header, type });
       else headerErrors.push(`The column ${header} is not in your PPE types.`);
@@ -162,6 +174,15 @@ export function parseWorkerCsv(text: string, lists: KnownNames, existing: Readon
         if (!names.includes(name)) names.push(name);
       }
       if (names.length > 0) row[key] = names;
+    }
+
+    const dated = permits.filter((p) => cell(p.header));
+    if (dated.length > 0) {
+      row.permit_expiry = Object.fromEntries(dated.map((p) => [p.name, cell(p.header)]));
+      const checked = importRowSchema.safeParse(row);
+      if (!checked.success) return checked.error.issues[0].message;
+      // A date also gives the worker that permit. The server adds it to those an existing worker already has.
+      if (row.permits || !existing.has(worker_code)) row.permits = [...new Set([...(row.permits ?? []), ...dated.map((p) => p.name)])];
     }
 
     const filled = packages.filter((p) => cell(p.header));
@@ -229,6 +250,8 @@ export const EMPTY_WORKER = {
   permits: [],
   named_employer: "",
   wp_no: "",
+  wp_expires_on: "",
+  permit_expiry: {},
   nationality: "",
   sites: [],
   date_of_birth: "",
@@ -245,6 +268,8 @@ export type ExportWorker = {
   permits: string[];
   named_employer: string | null;
   wp_no: string | null;
+  wp_expires_on: string | null;
+  permit_expiry: Record<string, string>;
   nationality: string | null;
   sites: string[];
   date_of_birth: string | null;
@@ -257,10 +282,10 @@ export type ExportWorker = {
 };
 
 /** The same columns as the template, apart from the PIN, which nobody can read back. */
-export function exportTable(workers: ExportWorker[], lists: Pick<KnownNames, "packages" | "ppe">): string[][] {
+export function exportTable(workers: ExportWorker[], lists: Pick<KnownNames, "permits" | "packages" | "ppe">): string[][] {
   const yesNo = (value: boolean) => (value ? "Yes" : "No");
   return [
-    [...DETAIL_COLUMNS, ...lists.packages.map(packageColumn), ...lists.ppe.map(ppeColumn), "Active", "Face Enrolled"],
+    [...DETAIL_COLUMNS, ...lists.permits.map(permitColumn), ...lists.packages.map(packageColumn), ...lists.ppe.map(ppeColumn), "Active", "Face Enrolled"],
     ...workers.map((w) => [
       w.worker_code,
       w.fin ?? "",
@@ -269,10 +294,12 @@ export function exportTable(workers: ExportWorker[], lists: Pick<KnownNames, "pa
       w.permits.join(";"),
       w.named_employer ?? "",
       w.wp_no ?? "",
+      csvDate(w.wp_expires_on),
       w.nationality ?? "",
       workerSites(w, lists.packages).join(";"),
-      w.date_of_birth?.split("-").reverse().join("/") ?? "",
+      csvDate(w.date_of_birth),
       w.passport_no ?? "",
+      ...lists.permits.map((name) => csvDate(w.permit_expiry[name])),
       ...lists.packages.map((p) => {
         if (!w.packages.includes(p.code)) return "";
         return p.subs.filter((s) => w.sub_packages.includes(s.id)).map((s) => s.code).join(";") || "Yes";

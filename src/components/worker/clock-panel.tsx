@@ -39,6 +39,10 @@ type Props = {
   openRecord: OpenRecord | null;
   /** The worker's own latest clockings outside the site, newest first. */
   alerts: Pick<LocationAlert, "log_id" | "side" | "at" | "distance_m" | "package_name">[];
+  /** Shown above the form, but not during a scan. */
+  children?: React.ReactNode;
+  /** Shown under the button, for what can wait. */
+  below?: React.ReactNode;
 };
 
 const WARNING: Record<FlagReason, Phrase> = {
@@ -57,7 +61,7 @@ type Step =
   | { name: "warning"; result: Extract<ClockResult, { state: "warning" }>; capture: Capture; position: Position }
   | { name: "done"; receipt: Receipt };
 
-export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props) {
+export function ClockPanel({ packages, subPackages, openRecord, alerts, children, below }: Props) {
   const { t, say, dateTime } = useTranslator();
   const router = useRouter();
   const [step, setStep] = useState<Step>({ name: "form" });
@@ -221,6 +225,7 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props)
 
   return (
     <div className="space-y-6">
+      {children}
       <h1 className="font-heading text-3xl font-semibold">{t(openRecord ? "You are at work" : "Start your shift")}</h1>
       {step.error && <p role="alert" className="notice-bad">{say(step.error)}</p>}
 
@@ -315,6 +320,7 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts }: Props)
       {!ready && (
         <p className="text-center text-base text-muted-foreground">{t("Choose shift, package and area first.")}</p>
       )}
+      {below}
       {alerts.length > 0 && (
         <section aria-labelledby="outside-title" className="space-y-2 rounded-xl border border-caution bg-card p-5">
           <h2 id="outside-title" className="flex items-center gap-2 text-lg font-semibold">

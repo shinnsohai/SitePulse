@@ -1,0 +1,48 @@
+import type { Metadata } from "next";
+import { MyDetails } from "@/components/worker/my-details";
+import { sgDate } from "@/lib/dates";
+import { getTranslator } from "@/lib/i18n/server";
+import { loadWorkerNotices } from "@/lib/notices";
+import { loadPackages } from "@/lib/reference-data";
+import { createServiceClient } from "@/lib/supabase/service";
+import { workerSites } from "@/lib/work-scope";
+import { maskFin } from "@/lib/worker-details";
+import { requireWorker } from "@/lib/worker-session";
+
+export const metadata: Metadata = { title: "My details" };
+
+export default async function WorkerDetailsPage() {
+  const worker = await requireWorker();
+  const { language } = await getTranslator();
+  const db = createServiceClient();
+  const [details, report, notices, { packages, subPackages }] = await Promise.all([
+    db.from("workers").select("permits, permit_expiry, wp_no, wp_expires_on, sites").eq("id", worker.id).single(),
+    db.from("detail_reports").select("note, created_at, resolved_at, reply").eq("worker_id", worker.id).order("created_at", { ascending: false }).limit(1),
+    loadWorkerNotices(worker.id, language),
+    loadPackages(),
+  ]);
+  const error = details.error ?? report.error;
+  if (error || !details.data) throw new Error(`Could not load your details: ${error?.message}`);
+  const { permits, permit_expiry, wp_no, wp_expires_on, sites } = details.data;
+
+  return (
+    <MyDetails
+      details={{
+        full_name: worker.full_name,
+        worker_code: worker.worker_code,
+        trade: worker.trade,
+        permits: permits.map((name) => ({ name, expires_on: permit_expiry[name] ?? null })),
+        packages: packages
+          .filter((p) => worker.packages.includes(p.code))
+          .map((p) => [p.name, ...subPackages.filter((s) => s.package_id === p.id && worker.sub_packages.includes(s.id)).map((s) => s.name)].join(", ")),
+        sites: workerSites({ packages: worker.packages, sites }, packages),
+        // Hidden here, so that the whole number never reaches the phone.
+        work_permit: wp_no && maskFin(wp_no),
+        wp_expires_on,
+      }}
+      report={report.data?.[0] ?? null}
+      notices={notices.filter((n) => n.read_at)}
+      today={sgDate(new Date())}
+    />
+  );
+}

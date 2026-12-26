@@ -3,13 +3,15 @@ import Link from "next/link";
 import { HeadcountChart, StatusChart, TrendChart } from "@/components/admin/charts";
 import { Filters } from "@/components/admin/filters";
 import { Corrections } from "@/components/admin/corrections";
+import { DetailReports } from "@/components/admin/detail-reports";
 import { DeviceAlerts } from "@/components/admin/device-alerts";
+import { ExpiringDocuments } from "@/components/admin/expiry";
 import { LocationAlerts } from "@/components/admin/location-alerts";
 import { PpeStatus } from "@/components/admin/ppe-status";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/admin-auth";
-import { loadCorrections, loadDeviceAlerts, loadLocationAlerts, loadPpe } from "@/lib/admin-data";
+import { loadCorrections, loadDetailReports, loadDeviceAlerts, loadExpiring, loadLocationAlerts, loadPpe } from "@/lib/admin-data";
 import { flagMissedClockOuts } from "@/lib/attendance";
 import {
   FLAGS,
@@ -38,10 +40,11 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const parsed = parseFilters({ ...params, q: undefined, flag: undefined });
   const filters = { ...parsed, to: parsed.from };
   const day = filters.from;
+  const today = sgDate(new Date());
   const week = Array.from({ length: 7 }, (_, i) => addDays(day, i - 6));
 
   const activeWorkers = supabase.from("workers").select("id", { count: "exact", head: true }).eq("is_active", true);
-  const [{ packages, subPackages }, trades, active, ppe, location, devices, corrections, rows, trend] = await Promise.all([
+  const [{ packages, subPackages }, trades, active, ppe, location, devices, corrections, reports, expiring, rows, trend] = await Promise.all([
     loadPackages(),
     loadList("trades"),
     filters.trades.length ? activeWorkers.or(tradeCondition(filters.trades)) : activeWorkers,
@@ -49,6 +52,8 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
     loadLocationAlerts(supabase),
     loadDeviceAlerts(supabase),
     loadCorrections(supabase),
+    loadDetailReports(supabase),
+    loadExpiring(supabase, today),
     fetchReport(supabase, filters),
     Promise.all(
       week.map(async (date) => {
@@ -73,7 +78,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const withStatus = (status: AttendanceStatus) => recordsHref(query, { status });
   const workersQuery = new URLSearchParams([["show", "active"], ...filters.trades.map((t) => ["trade", t])]);
   const flagNote = (["outside", "uncertain", "face", "missed"] satisfies FlagKey[]).filter((key) => s.flags[key] > 0);
-  const isToday = day === sgDate(new Date());
+  const isToday = day === today;
 
   return (
     <>
@@ -86,6 +91,8 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
         </Link>
       </div>
       <Corrections {...corrections} />
+      <DetailReports {...reports} />
+      <ExpiringDocuments {...expiring} today={today} />
       <DeviceAlerts {...devices} />
       <LocationAlerts {...location} />
       <Filters mode="day" packages={packages} subPackages={subPackages} trades={trades.map((t) => t.name)} />

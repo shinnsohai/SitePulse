@@ -42,6 +42,13 @@ const birthDate = z
   )
   .refine((s) => s === null || (s >= "1900-01-01" && s < sgDate(new Date())), "Check the date of birth.");
 
+/** The last valid day of a permit. Empty when nobody has recorded it. */
+const expiryDate = z
+  .string()
+  .transform((s) => toIsoDate(s) || null)
+  .refine((s) => s === null || isRealDate(s), { error: "Enter the expiry date as DD/MM/YYYY.", abort: true })
+  .refine((s) => s === null || (s >= "2000-01-01" && s < "2100-01-01"), "Check the expiry date.");
+
 export const workerSchema = z.object({
   worker_code: code("Worker ID"),
   full_name: text("full name", 120),
@@ -55,6 +62,11 @@ export const workerSchema = z.object({
   permits: names,
   named_employer: optional("named employer", 120),
   wp_no: optional("WP No", 20),
+  wp_expires_on: expiryDate,
+  /** By the permit's name. The database drops the date of a permit that the worker does not have. */
+  permit_expiry: z
+    .record(z.string().max(80), expiryDate)
+    .transform((dates) => Object.fromEntries(Object.entries(dates).filter((e): e is [string, string] => e[1] !== null))),
   nationality: optional("nationality"),
   sites: names,
   date_of_birth: birthDate,
@@ -110,6 +122,20 @@ export const addedDaySchema = z.object({
 });
 
 export const damageNoteSchema = text("problem", 300);
+
+/** What a worker writes about their own details. */
+export const detailReportSchema = damageNoteSchema;
+
+const translation = z.string().trim().max(500, "The notice is too long.").transform((s) => s || null);
+export const noticeSchema = z.object({
+  body: text("notice", 500),
+  body_bn: translation,
+  body_ta: translation,
+  body_zh: translation,
+  site: z.string().max(80).nullable(),
+  package_id: z.uuid("Choose the package.").nullable(),
+  ends_on: z.union([z.literal("").transform(() => null), z.string().refine(isRealDate, "Check the last day.")]),
+});
 
 /** A semicolon separates names in the CSV import, so a name cannot hold one. */
 export const listNameSchema = text("name", 80).refine((s) => !s.includes(";"), "The name cannot contain a semicolon.");

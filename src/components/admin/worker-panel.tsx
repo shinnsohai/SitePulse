@@ -5,6 +5,7 @@ import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { getWorkerProfile, type WorkerProfile } from "@/app/admin/actions";
 import { BAD, GOOD } from "@/components/admin/badge-tones";
+import { ExpiryBadge } from "@/components/admin/expiry";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -27,12 +28,13 @@ export function Face({ src, name, className }: { src: string | null; name: strin
 
 type Props = {
   worker: { id: string; worker_code: string; full_name: string; face: string | null };
+  today: string;
   onEdit: () => void;
   onClose: () => void;
 };
 
 /** One worker's details at the side of the page. Escape, the X or a click outside closes it. */
-export function WorkerPanel({ worker: w, onEdit, onClose }: Props) {
+export function WorkerPanel({ worker: w, today, onEdit, onClose }: Props) {
   // Focus starts on the name: the first button is Edit, at the far end.
   const title = useRef<HTMLHeadingElement>(null);
   const [profile, setProfile] = useState<WorkerProfile | null | "failed">(null);
@@ -62,7 +64,7 @@ export function WorkerPanel({ worker: w, onEdit, onClose }: Props) {
         <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-6">
           {profile === null && <p role="status" className="text-muted-foreground">Loading…</p>}
           {profile === "failed" && <p role="alert">Could not load this worker. Close the panel and try again.</p>}
-          {profile && profile !== "failed" && <Details profile={profile} />}
+          {profile && profile !== "failed" && <Details profile={profile} today={today} />}
         </div>
         <div className="flex flex-wrap gap-2 border-t px-6 py-4">
           <Button onClick={onEdit}>
@@ -77,13 +79,28 @@ export function WorkerPanel({ worker: w, onEdit, onClose }: Props) {
   );
 }
 
-function Details({ profile: p }: { profile: WorkerProfile }) {
+function Details({ profile: p, today }: { profile: WorkerProfile; today: string }) {
+  const expiry = (date: string | null | undefined) =>
+    date ? <span className="inline-flex flex-wrap items-center gap-2">{formatDate(date)} <ExpiryBadge date={date} today={today} /></span> : "Not recorded";
   const rows: [string, ReactNode][] = [
     ["Trade / designation", p.trade],
     ["FIN", p.fin && <span className="font-mono">{p.fin}</span>],
-    ["Permit list", p.permits.join(", ")],
+    [
+      "Permit list",
+      p.permits.length > 0 && (
+        <ul className="space-y-1.5">
+          {p.permits.map((name) => (
+            <li key={name}>
+              {name}
+              <span className="block text-muted-foreground">Expires: {expiry(p.permit_expiry[name])}</span>
+            </li>
+          ))}
+        </ul>
+      ),
+    ],
     ["Named employer", p.named_employer],
     ["WP No", p.wp_no && <span className="font-mono">{p.wp_no}</span>],
+    ["WP expiry", (p.wp_no || p.wp_expires_on) && expiry(p.wp_expires_on)],
     ["Nationality", p.nationality],
     ["Site", p.sites.join(", ")],
     ["Packages", p.packages.join(", ")],

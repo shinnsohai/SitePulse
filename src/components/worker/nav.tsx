@@ -15,7 +15,7 @@ const LINKS = [
 export function WorkerNav() {
   const pathname = usePathname();
   const { t } = useTranslator();
-  const current = LINKS.find((l) => l.href === pathname)?.href ?? "/worker";
+  const current = LINKS.find((l) => l.href === pathname)?.href;
   return (
     <nav aria-label="Worker" className="mx-auto flex w-full max-w-md gap-2 px-5 pb-3">
       {LINKS.map(({ href, label, icon: Icon }) => (

@@ -4,6 +4,7 @@ import { AdminNav } from "@/components/admin/nav";
 import { Brand } from "@/components/brand";
 import { PrefetchLoadingLogo } from "@/components/page-loading";
 import { requireAdmin } from "@/lib/admin-auth";
+import { addDays, sgDate } from "@/lib/dates";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const { supabase, name } = await requireAdmin();
@@ -11,6 +12,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     supabase.from("location_alerts").select("log_id", { count: "exact", head: true }).is("seen_at", null),
     supabase.from("device_alerts").select("id", { count: "exact", head: true }).is("seen_at", null),
     supabase.from("attendance_corrections").select("id", { count: "exact", head: true }).eq("status", "Pending"),
+    supabase.from("detail_reports").select("id", { count: "exact", head: true }).is("resolved_at", null),
+    supabase.from("document_expiry").select("worker_id", { count: "exact", head: true }).lte("expires_on", addDays(sgDate(new Date()), 7)),
   ]);
   for (const { error } of counts) if (error) console.error("Could not count alerts", error);
   return (

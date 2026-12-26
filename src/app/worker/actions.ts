@@ -25,7 +25,7 @@ import { sgTimestamp } from "@/lib/dates";
 import { identifyDevice, recordDevice } from "@/lib/device";
 import { LANGUAGE_COOKIE, offeredLanguages } from "@/lib/i18n/server";
 import { createServiceClient, PPE_BUCKET } from "@/lib/supabase/service";
-import { addedDaySchema, correctionSchema, damageNoteSchema, ownPinSchema, workerPpeSchema } from "@/lib/validation";
+import { addedDaySchema, correctionSchema, damageNoteSchema, detailReportSchema, ownPinSchema, workerPpeSchema } from "@/lib/validation";
 import { endWorkerSession, getWorker, startWorkerSession } from "@/lib/worker-session";
 
 const SIGNED_OUT = "You have been signed out. Please sign in again.";
@@ -381,6 +381,44 @@ export async function withdrawCorrection(correctionId: string): Promise<ActionRe
     return { ok: false, error: TRY_AGAIN };
   }
   revalidatePath("/worker/attendance");
+  return { ok: true };
+}
+
+/** Asks an admin to look at the worker's details. Only one report can be open at a time. */
+export async function reportWrongDetails(form: FormData): Promise<ActionResult> {
+  const worker = await getWorker();
+  if (!worker) return { ok: false, error: SIGNED_OUT };
+  const note = detailReportSchema.safeParse(form.get("note") ?? "");
+  if (!note.success) return { ok: false, error: note.error.issues[0].message };
+  const { error } = await createServiceClient().from("detail_reports").insert({ worker_id: worker.id, note: note.data });
+  if (error?.code === "23505") return { ok: false, error: "You already asked about this. Wait for the answer." };
+  if (error) {
+    console.error("reportWrongDetails failed", error);
+    return { ok: false, error: TRY_AGAIN };
+  }
+  revalidatePath("/worker/details");
+  return { ok: true };
+}
+
+/** Only for a notice that is meant for this worker. */
+export async function markNoticeRead(noticeId: string): Promise<ActionResult> {
+  const worker = await getWorker();
+  if (!worker) return { ok: false, error: SIGNED_OUT };
+  if (!z.uuid().safeParse(noticeId).success) return { ok: false, error: TRY_AGAIN };
+  const db = createServiceClient();
+  const { data, error } = await db.from("notice_audience").select("read_at").eq("notice_id", noticeId).eq("worker_id", worker.id).maybeSingle();
+  if (data && !data.read_at) {
+    const saved = await db.from("notice_reads").insert({ notice_id: noticeId, worker_id: worker.id });
+    // 23505: read a moment ago, in another tab.
+    if (saved.error && saved.error.code !== "23505") {
+      console.error("markNoticeRead failed", saved.error);
+      return { ok: false, error: TRY_AGAIN };
+    }
+  } else if (error) {
+    console.error("markNoticeRead failed", error);
+    return { ok: false, error: TRY_AGAIN };
+  }
+  revalidatePath("/worker");
   return { ok: true };
 }
 

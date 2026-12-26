@@ -39,10 +39,12 @@ it("has a phrase for every message a worker can be sent", () => {
   const messages = [
     ...sentences(read("src/app/worker/actions.ts")),
     ...sentences(read("src/lib/geo-client.ts")),
-    ...["pin-form", "enroll-face", "face-camera", "ppe-list", "correction-form", "my-attendance", "clock-panel"].flatMap((f) =>
+    ...["pin-form", "enroll-face", "face-camera", "ppe-list", "correction-form", "my-attendance", "clock-panel", "my-details", "expiry-warnings", "notices"].flatMap((f) =>
       sentences(read(`src/components/worker/${f}.tsx`)),
     ),
-    ...[...read("supabase/migrations/010_corrections_pin.sql").matchAll(/raise exception '([A-Z][^']*\.)'/g)].map((m) => m[1]),
+    ...["010_corrections_pin", "011_expiry_notices_details"].flatMap((f) =>
+      [...read(`supabase/migrations/${f}.sql`).matchAll(/raise exception '([A-Z][^']*\.)'/g)].map((m) => m[1]),
+    ),
     ...[
       ownPinSchema.safeParse("12"),
       ownPinSchema.safeParse("1234"),
@@ -56,7 +58,7 @@ it("has a phrase for every message a worker can be sent", () => {
     ].flatMap((r) => r.error?.issues.map((i) => i.message) ?? []),
   ];
   // Only admins get these.
-  const forAdmins = ["Only an admin can decide this.", "Another admin has already decided this. Refresh the page.", "Say why, so that the worker knows."];
+  const forAdmins = ["Only an admin can decide this.", "Another admin has already decided this. Refresh the page.", "Another admin has already closed this. Refresh the page.", "Say why, so that the worker knows."];
   expect(messages.length).toBeGreaterThan(70);
   expect([...new Set(messages)].filter((m) => !(m in PHRASES) && !forAdmins.includes(m))).toEqual([]);
 });

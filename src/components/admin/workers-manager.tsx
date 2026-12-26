@@ -8,7 +8,7 @@ import { createWorker, importWorkers, resetFace, saveListItem, setWorkerActive, 
 import { GOOD } from "@/components/admin/badge-tones";
 import { ExportMenu } from "@/components/admin/export-menu";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
-import { ChecklistField, type Lists, ListsDialog, TradeField } from "@/components/admin/lists";
+import { type Lists, ListsDialog, PermitsField, TradeField } from "@/components/admin/lists";
 import { MultiSelect, named, SHORT } from "@/components/admin/multi-select";
 import { ScopeField, type ScopePackage, type ScopeSubPackage } from "@/components/admin/scope-field";
 import { useAction } from "@/components/admin/use-action";
@@ -21,6 +21,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import type { ActionResult } from "@/lib/action-result";
 import type { ListItem, PpeSubItem } from "@/lib/database.types";
 import { formatDateTime } from "@/lib/dates";
+import { WARN_DAYS } from "@/lib/expiry";
 import type { WorkerInput } from "@/lib/validation";
 import { exportTable, type ParsedWorkers, parseWorkerCsv, workerTemplate } from "@/lib/worker-csv";
 import { maskFin, type WorkerDetails } from "@/lib/worker-details";
@@ -39,6 +40,12 @@ type WorkerRow = WorkerDetails & {
   sub_packages: string[];
   /** Names of the details not filled in yet. */
   missing: string[];
+  wp_expires_on: string | null;
+  permit_expiry: Record<string, string>;
+  /** Something has expired, or will within the warning time. */
+  expiring: boolean;
+  /** A permit or work permit has no expiry date. */
+  undated: boolean;
   /** A link to the registered face. */
   face: string | null;
   ppe: { item: string; sub: string | null }[];
@@ -53,6 +60,8 @@ const FILTERS: Record<string, { label: string; test: (w: WorkerRow) => boolean }
   pending: { label: "Face pending", test: (w) => w.enrolled_at === null },
   noPpe: { label: "No PPE issued", test: (w) => w.is_active && w.ppe_issued.length === 0 },
   incomplete: { label: "Details missing", test: (w) => w.missing.length > 0 },
+  expiring: { label: `Expired or expiring in ${WARN_DAYS} days`, test: (w) => w.is_active && w.expiring },
+  undated: { label: "Expiry not recorded", test: (w) => w.is_active && w.undated },
   active: { label: "Active", test: (w) => w.is_active },
   inactive: { label: "Inactive", test: (w) => !w.is_active },
 };
@@ -65,6 +74,8 @@ const detailsFrom = (v: Record<string, string>, form: FormData): Omit<WorkerInpu
   permits: form.getAll("permits").map(String),
   named_employer: v.named_employer,
   wp_no: v.wp_no,
+  wp_expires_on: v.wp_expires_on,
+  permit_expiry: Object.fromEntries(form.getAll("permits").map((name) => [String(name), String(form.get(`expiry:${name}`) ?? "")])),
   nationality: v.nationality,
   date_of_birth: v.date_of_birth,
   passport_no: v.passport_no,
@@ -87,6 +98,7 @@ export function WorkersManager({
   subPackages,
   ppeTypes,
   initial,
+  today,
 }: {
   workers: WorkerRow[];
   lists: Lists;
@@ -94,11 +106,12 @@ export function WorkersManager({
   subPackages: ScopeSubPackage[];
   ppeTypes: PpeTypes;
   /** Filters from the address, for links from the overview. */
-  initial: { show: string[]; trades: string[] };
+  initial: { show: string[]; trades: string[]; search: string };
+  today: string;
 }) {
   const { pending, run } = useAction();
   const [open, setOpen] = useState<DialogState>(null);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initial.search);
   const [filter, setFilter] = useState(initial.show.filter((key) => Object.hasOwn(FILTERS, key)));
   const [trades, setTrades] = useState(initial.trades);
   const [scope, setScope] = useState<ScopeChoice>({ sites: [], packages: [], subs: [] });
@@ -164,6 +177,7 @@ export function WorkersManager({
               const known = knownNames(lists, packages, subPackages, ppeTypes);
               // A switched-off package or PPE type keeps its column while a worker has it.
               return exportTable(found, {
+                permits: known.permits,
                 packages: known.packages.filter((p) => p.is_active || found.some((w) => w.packages.includes(p.code))),
                 ppe: known.ppe.filter((t) => t.is_active || found.some((w) => w.ppe.some((x) => x.item === t.name))),
               });
@@ -327,7 +341,7 @@ export function WorkersManager({
       </div>
 
       {open?.name === "view" && (
-        <WorkerPanel worker={open.worker} onClose={close} onEdit={() => setOpen({ name: "edit", worker: open.worker })} />
+        <WorkerPanel today={today} worker={open.worker} onClose={close} onEdit={() => setOpen({ name: "edit", worker: open.worker })} />
       )}
       {open?.name === "add" && (
         <FormDialog
@@ -453,10 +467,11 @@ function DetailFields({
       <TradeField trades={lists.trades} current={w?.trade ?? ""} />
       <Field label="Named employer" name="named_employer" maxLength={120} defaultValue={w?.named_employer ?? ""} />
       <Field label="WP No" name="wp_no" maxLength={20} defaultValue={w?.wp_no ?? ""} />
+      <Field label="WP expiry date" name="wp_expires_on" type="date" defaultValue={w?.wp_expires_on ?? ""} />
       <Field label="Passport No" name="passport_no" maxLength={20} defaultValue={w?.passport_no ?? ""} />
       <Field label="Nationality" name="nationality" maxLength={80} defaultValue={w?.nationality ?? ""} />
       <Field label="Date of birth" name="date_of_birth" type="date" defaultValue={w?.date_of_birth ?? ""} />
-      <ChecklistField label="Permit list" name="permits" items={lists.permits} current={w?.permits} />
+      <PermitsField permits={lists.permits} current={w?.permits} expiry={w?.permit_expiry} />
       <ScopeField packages={packages} subPackages={subPackages} sites={lists.sites} worker={w} />
       <div className="space-y-1 rounded-lg border p-3 text-sm">
         <p className="font-medium">PPE issued</p>
@@ -505,6 +520,7 @@ function ImportDialog({ lists, packages, subPackages, ppeTypes, existing, onClos
       ...known,
       trades: on(lists.trades).map((t) => t.name),
       sites: on(lists.sites).map((s) => s.name),
+      permits: on(lists.permits).map((p) => p.name),
       packages: on(known.packages),
       ppe: on(known.ppe),
     });
@@ -552,7 +568,8 @@ function ImportDialog({ lists, packages, subPackages, ppeTypes, existing, onClos
           >
             Download the template
           </a>
-          . It has a column for each of your current packages and PPE types. For a package write its
+          . It has a column for each of your current permits, packages and PPE types. For a permit write its
+          expiry date, such as 31/12/2027. For a package write its
           sub-packages, such as L2;L3, or Yes for the whole package. For PPE write the
           sub-category, or Yes if there is none. Separate several entries with a semicolon. New workers need a Worker ID,
           FIN, name, trade and PIN. If the Worker ID already exists, only the filled cells change. In Excel, format the

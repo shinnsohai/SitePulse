@@ -1,6 +1,6 @@
 "use client";
 
-import { ClipboardList, HardHat, LayoutDashboard, Package, Users } from "lucide-react";
+import { ClipboardList, HardHat, LayoutDashboard, Megaphone, Package, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -10,10 +10,11 @@ const LINKS = [
   { href: "/admin/attendance", label: "Attendance", icon: ClipboardList },
   { href: "/admin/workers", label: "Workers", icon: Users },
   { href: "/admin/ppe", label: "PPE", icon: HardHat },
+  { href: "/admin/notices", label: "Notices", icon: Megaphone },
   { href: "/admin/packages", label: "Packages", icon: Package },
 ];
 
-/** `alerts` is the number of location alerts, phone alerts and corrections waiting on the overview. */
+/** `alerts` is the number of things on the overview that wait for an admin. */
 export function AdminNav({ alerts }: { alerts: number }) {
   const pathname = usePathname();
   const links = LINKS.map((link) => ({

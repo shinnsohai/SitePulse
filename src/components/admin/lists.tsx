@@ -94,6 +94,41 @@ export function ChecklistField({
   );
 }
 
+/** Permits as tick boxes, each with its expiry date once ticked. Submits "permits", and "expiry:" with the permit's name. */
+export function PermitsField({ permits, current = [], expiry = {} }: { permits: ListItem[]; current?: string[]; expiry?: Record<string, string> }) {
+  const [held, setHeld] = useState(current);
+  const options = permits.filter((p) => p.is_active || current.includes(p.name));
+  return (
+    <fieldset className="rounded-lg border p-3 sm:col-span-2">
+      <legend className="px-1 text-sm font-medium">Permit list and expiry dates</legend>
+      {options.length === 0 && (
+        <p className="text-sm text-muted-foreground">Nothing in this list yet. An admin can add it first.</p>
+      )}
+      <div className="max-h-56 overflow-y-auto">
+        {options.map(({ id, name }) => (
+          <div key={id} className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <label className="flex min-h-10 items-center gap-2.5 text-sm">
+              <input
+                type="checkbox"
+                name="permits"
+                value={name}
+                checked={held.includes(name)}
+                onChange={(e) => setHeld(e.target.checked ? [...held, name] : held.filter((n) => n !== name))}
+                className="size-4 shrink-0 accent-primary"
+              />
+              {name}
+            </label>
+            {held.includes(name) && (
+              <Input type="date" name={`expiry:${name}`} aria-label={`Expiry date of ${name}`} defaultValue={expiry[name] ?? ""} className="w-40" />
+            )}
+          </div>
+        ))}
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">Leave a date empty if you do not know it.</p>
+    </fieldset>
+  );
+}
+
 /** Adds, renames, switches off and deletes trades, permits and sites. */
 export function ListsDialog({ lists, onClose }: { lists: Lists; onClose: () => void }) {
   const [table, setTable] = useState<Tab>("trades");

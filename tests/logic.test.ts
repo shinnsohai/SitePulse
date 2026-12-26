@@ -233,7 +233,7 @@ describe("csv", () => {
   const nobody = new Set<string>();
   it("builds the template from the current PPE types and packages", () => {
     expect(workerTemplate(lists).replace("\uFEFF", "").split("\r\n")[0]).toBe(
-      "Worker ID,FIN,Worker Name,Trade / Designation,Permit List,Named Employer,WP No,Nationality,Site,DOB,Passport No," +
+      "Worker ID,FIN,Worker Name,Trade / Designation,Permit List,Named Employer,WP No,WP Expiry,Nationality,Site,DOB,Passport No,Permit Expiry: Work at Height,Permit Expiry: Hot Work," +
         "Package: CSA,Package: North Yard > LIFT,PPE: Safety Shoes,PPE: Gloves,PPE Issue Date,PIN",
     );
     expect(parseWorkerCsv(workerTemplate(lists), lists, nobody)).toMatchObject({ rows: [{ worker_code: "W101" }], errors: [] });
@@ -284,6 +284,17 @@ describe("csv", () => {
     expect(rows).toEqual([{ worker_code: "W1", packages: ["LIFT"], sub_packages: [L2, L3] }]);
     expect(errors).toEqual(["Row 3: L9 is not a sub-package of LIFT. Write Yes, its sub-packages, or leave it empty."]);
   });
+  it("reads expiry dates, which also give the worker that permit", () => {
+    const csv = "Worker ID,WP Expiry,Permit List,Permit Expiry: hot work\nW1,30/4/2027,,31/1/2027\nW2,,Work at Height,31/01/2027\nW3,31/02/2027,,\nW4,,,soon";
+    const { rows, errors } = parseWorkerCsv(csv, lists, new Set(["W1", "W2", "W3", "W4"]));
+    expect(rows).toEqual([
+      // The server adds the permit to those that W1 already has.
+      { worker_code: "W1", wp_expires_on: "30/4/2027", permit_expiry: { "Hot Work": "31/1/2027" } },
+      { worker_code: "W2", permits: ["Work at Height", "Hot Work"], permit_expiry: { "Hot Work": "31/01/2027" } },
+    ]);
+    expect(importRowSchema.parse(rows[0])).toMatchObject({ wp_expires_on: "2027-04-30", permit_expiry: { "Hot Work": "2027-01-31" } });
+    expect(errors).toEqual(["Row 4: Enter the expiry date as DD/MM/YYYY.", "Row 5: Enter the expiry date as DD/MM/YYYY."]);
+  });
   it("reports bad rows by line number", () => {
     const head = "Worker ID,Full Name,FIN,Trade,PIN,DOB,Site,Permit List,PPE: Safety Shoes,Package: CSA\n";
     const { rows, errors } = parseWorkerCsv(
@@ -330,13 +341,13 @@ describe("csv", () => {
   it("exports a list that imports again without changing anything", () => {
     const worker = {
       worker_code: "W1", full_name: "=Test()", fin: "G0000001X", trade: "Rigger", permits: ["Hot Work", "Work at Height"],
-      named_employer: null, wp_no: "0 1", nationality: "Thai", sites: ["North Yard"], date_of_birth: "1990-03-05",
+      named_employer: null, wp_no: "0 1", wp_expires_on: "2027-04-30", permit_expiry: { "Hot Work": "2027-01-31" }, nationality: "Thai", sites: ["North Yard"], date_of_birth: "1990-03-05",
       passport_no: null, packages: ["LIFT"], sub_packages: [L3], ppe: [{ item: "Safety Shoes", sub: "Size 9" }, { item: "Safety Shoes", sub: null }],
       is_active: true, enrolled_at: null,
     };
     const table = exportTable([worker], lists);
     expect(Object.fromEntries(table[0].map((h, i) => [h, table[1][i]]))).toMatchObject({
-      DOB: "05/03/1990", "Permit List": "Hot Work;Work at Height", "Package: CSA": "", "Package: North Yard > LIFT": "L3",
+      DOB: "05/03/1990", "Permit List": "Hot Work;Work at Height", "WP Expiry": "30/04/2027", "Permit Expiry: Hot Work": "31/01/2027", "Permit Expiry: Work at Height": "", "Package: CSA": "", "Package: North Yard > LIFT": "L3",
       "PPE: Safety Shoes": "Size 9;Yes", "PPE: Gloves": "", Active: "Yes", "Face Enrolled": "No",
     });
     const csv = tableToCsv(table);
@@ -345,6 +356,7 @@ describe("csv", () => {
     expect(errors).toEqual([]);
     expect(rows[0]).toMatchObject({
       full_name: "=Test()", trade: "Rigger", permits: worker.permits, packages: ["LIFT"], sub_packages: [L3], ppe: worker.ppe, date_of_birth: "05/03/1990",
+      wp_expires_on: "30/04/2027", permit_expiry: { "Hot Work": "31/01/2027" },
     });
   });
 });

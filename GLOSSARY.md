@@ -30,6 +30,18 @@ _Avoid_: Role, job, skill
 A kind of work a worker is allowed to do, such as Hot Work, chosen from a list the admin keeps. A worker can have several.
 _Avoid_: Work permit, which is the WP No
 
+**Expiry date**:
+The last day on which a permit or work permit is valid. It is "Not recorded" until an admin enters it.
+_Avoid_: Due date, renewal date
+
+**Detail report**:
+A worker's note that something in their own details is wrong. It is open until an admin closes it, perhaps with an answer.
+_Avoid_: Correction (that is about attendance times), complaint
+
+**Notice**:
+A message an admin posts to everyone, one site or one package. It is shown until its last day or until an admin takes it down, and keeps who has read it.
+_Avoid_: Announcement, alert (alerts go to admins)
+
 **Site**:
 A place where work is done, chosen from a list the admin keeps. Each package is at one site, and a worker's sites are those of their packages. A worker without a package may have a site label of their own.
 _Avoid_: Location, area

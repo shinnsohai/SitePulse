@@ -331,6 +331,34 @@ export const PHRASES = {
   "You can add up to {max} photos.": { bn: "সর্বোচ্চ {max}টি ছবি যোগ করতে পারবেন।", ta: "{max} புகைப்படங்கள் வரை சேர்க்கலாம்.", zh: "最多可添加{max}张照片。" },
   "{name} is larger than {mb} MB.": { bn: "{name} {mb} MB-এর চেয়ে বড়।", ta: "{name} {mb} MB-ஐ விடப் பெரியது.", zh: "{name}超过{mb} MB。" },
   "{name} could not be read. Choose another photo.": { bn: "{name} পড়া যায়নি। অন্য ছবি বেছে নিন।", ta: "{name}-ஐப் படிக்க முடியவில்லை. வேறு புகைப்படத்தைத் தேர்ந்தெடுக்கவும்.", zh: "{name}无法读取。请选择另一张照片。" },
+
+  // My details
+  "My details": { bn: "আমার তথ্য", ta: "என் விவரங்கள்", zh: "我的资料" },
+  Name: { bn: "নাম", ta: "பெயர்", zh: "姓名" },
+  Trade: { bn: "কাজের ধরন", ta: "பணி வகை", zh: "工种" },
+  "Permits for work": { bn: "কাজের পারমিট", ta: "பணிக்கான பெர்மிட்கள்", zh: "作业许可" },
+  "Work permit": { bn: "ওয়ার্ক পারমিট", ta: "ஒர்க் பெர்மிட்", zh: "工作准证" },
+  Site: { bn: "সাইট", ta: "தளம்", zh: "工地" },
+  Packages: { bn: "প্যাকেজ", ta: "பேக்கேஜ்கள்", zh: "工作包" },
+  "Not recorded": { bn: "লেখা নেই", ta: "பதிவாகவில்லை", zh: "没有记录" },
+  "Something is wrong": { bn: "কিছু ভুল আছে", ta: "ஏதோ தவறாக உள்ளது", zh: "资料有错" },
+  "My trade is not correct": { bn: "আমার কাজের ধরন ঠিক নেই", ta: "என் பணி வகை சரியாக இல்லை", zh: "我的工种不对" },
+  "Report sent. Your supervisor will check it.": { bn: "রিপোর্ট পাঠানো হয়েছে। আপনার সুপারভাইজার যাচাই করবেন।", ta: "புகார் அனுப்பப்பட்டது. உங்கள் மேற்பார்வையாளர் சரிபார்ப்பார்.", zh: "报告已提交。您的主管会核对。" },
+  "Your supervisor has checked your report": { bn: "আপনার সুপারভাইজার রিপোর্টটি যাচাই করেছেন", ta: "உங்கள் மேற்பார்வையாளர் புகாரைச் சரிபார்த்தார்", zh: "您的主管已核对您的报告" },
+
+  // Expiry dates
+  "Check these permits": { bn: "এই পারমিটগুলো দেখুন", ta: "இந்த பெர்மிட்களைச் சரிபார்க்கவும்", zh: "请留意这些证件" },
+  "Expired on {date}": { bn: "মেয়াদ শেষ হয়েছে {date}", ta: "காலாவதியான தேதி {date}", zh: "已于{date}到期" },
+  "Today is the last day": { bn: "আজ শেষ দিন", ta: "இன்று கடைசி நாள்", zh: "今天是最后一天" },
+  "Expires tomorrow": { bn: "আগামীকাল মেয়াদ শেষ", ta: "நாளை காலாவதியாகும்", zh: "明天到期" },
+  "Expires on {date}, {days} days left": { bn: "মেয়াদ শেষ {date}, আর {days} দিন বাকি", ta: "காலாவதி தேதி {date}, இன்னும் {days} நாட்கள்", zh: "{date}到期，还有{days}天" },
+  "Expires on {date}": { bn: "মেয়াদ শেষ {date}", ta: "காலாவதி தேதி {date}", zh: "{date}到期" },
+  "You can still clock in. Tell your supervisor.": { bn: "আপনি এখনও ক্লক ইন করতে পারবেন। সুপারভাইজারকে জানান।", ta: "நீங்கள் இன்னும் கிளாக் இன் செய்யலாம். மேற்பார்வையாளரிடம் சொல்லுங்கள்.", zh: "您仍可以上班打卡。请告诉您的主管。" },
+
+  // Notices
+  Notice: { bn: "নোটিশ", ta: "அறிவிப்பு", zh: "通知" },
+  "I have read this": { bn: "আমি পড়েছি", ta: "படித்துவிட்டேன்", zh: "我已阅读" },
+  "Notices you have read": { bn: "আপনার পড়া নোটিশ", ta: "நீங்கள் படித்த அறிவிப்புகள்", zh: "您已阅读的通知" },
 } satisfies Record<string, Translated>;
 
 export type Phrase = keyof typeof PHRASES;
