@@ -1,11 +1,11 @@
 import { BAD, GOOD } from "@/components/admin/badge-tones";
 import { Badge } from "@/components/ui/badge";
 import type { Timecard, TimecardState } from "@/lib/database.types";
-import { EXTRA_LIMIT, EXTRA_NEAR, extraHours } from "@/lib/timecard";
+import { EXTRA_LIMIT, EXTRA_NEAR, extraHours, FIRST_MONTH_NAME } from "@/lib/timecard";
 import { cn } from "@/lib/utils";
 
 export const STATES: Record<TimecardState, { label: string; tone?: string }> = {
-  before: { label: "Before January 2027" },
+  before: { label: `Before ${FIRST_MONTH_NAME}` },
   empty: { label: "Nothing to sign" },
   running: { label: "Month not over" },
   fix: { label: "Needs correcting", tone: BAD },

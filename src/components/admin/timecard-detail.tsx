@@ -17,7 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import type { PublicHoliday, Timecard, TimecardApproval, TimecardDay, TimecardEarlyClosing, TimecardRecord, TimecardSign } from "@/lib/database.types";
 import { formatDateTime, formatDay, formatTime } from "@/lib/dates";
 import { monthDays } from "@/lib/month-grid";
-import { FIRST_MONTH, seenDays, toSign } from "@/lib/timecard";
+import { FIRST_MONTH, FIRST_MONTH_NAME, seenDays, toSign } from "@/lib/timecard";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -78,7 +78,7 @@ export function TimecardDetail({ card, month, today, holidays, isSuper, hasSigna
           <div className="flex flex-wrap items-center gap-3 border-t pt-4">
             <StateBadge state={card.state} />
             <p className="min-w-0 flex-1 text-sm text-muted-foreground">
-              {card.approved_at ? `Approved by ${card.admin_name}, ${formatDateTime(card.approved_at)}. Nothing in this month can change.` : card.worker_signed_at ? `The worker signed the month on ${formatDateTime(card.worker_signed_at)}.` : month < FIRST_MONTH ? "You can look at these hours, but signing starts with January 2027." : ""}
+              {card.approved_at ? `Approved by ${card.admin_name}, ${formatDateTime(card.approved_at)}. Nothing in this month can change.` : card.worker_signed_at ? `The worker signed the month on ${formatDateTime(card.worker_signed_at)}.` : month < FIRST_MONTH ? `You can look at these hours, but signing starts with ${FIRST_MONTH_NAME}.` : ""}
             </p>
             {canChange && waiting.length > 0 && <Button variant="outline" disabled={!hasSignature} onClick={() => setOpen({ name: "behalf" })}><Signature aria-hidden /> Sign for the worker</Button>}
             {canChange && !isOver && (

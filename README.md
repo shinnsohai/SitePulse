@@ -118,7 +118,7 @@ Workers turn reminders on for their own phone, under **Clock** or **My details**
 
 **E-signs.** Workers draw theirs once under **My details**, and admins under **My account**. Drawing a new one replaces it; days that were already signed keep the old one. Drawings are kept in the private `signatures` bucket, which even an admin account cannot read directly. Admins can see whether a worker has one, but not the drawing.
 
-**Timecards.** They start in January 2027. The hours of a day are worked out in the database, from the attendance records and the start and end times of the package (**Packages > Edit**):
+**Timecards.** They start in December 2026. The hours of a day are worked out in the database, from the attendance records and the start and end times of the package (**Packages > Edit**):
 
 - Coming early adds nothing, and staying late counts up to the real clock-out.
 - A late clock-in, even by a minute, counts from the real time and is listed on **Overview**. An admin can accept it with a reason, and then it counts from the start time.

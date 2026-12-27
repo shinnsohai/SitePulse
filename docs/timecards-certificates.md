@@ -49,4 +49,4 @@ Signing:
 - For someone who goes on leave or resigns, an admin can close the month early with a last working day. It is then signed and approved without waiting for the month to end. If the worker clocks in again that month, it opens by itself.
 - After a warning, an admin can sign a day that a worker has not signed. The cell shows the admin's own e-sign marked "on behalf", with a reason, never the worker's.
 
-Output: Excel in the company's layout, one sheet for each worker, and a PDF. The layout stays exactly as the company's own sheet. Workers can open and save only their own. The first month is January 2027.
+Output: Excel in the company's layout, one sheet for each worker, and a PDF. The layout stays exactly as the company's own sheet. Workers can open and save only their own. The first month is December 2026.

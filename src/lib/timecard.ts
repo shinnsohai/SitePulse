@@ -1,7 +1,8 @@
 import type { PublicHoliday, Timecard, TimecardDay } from "@/lib/database.types";
 
 /** The first month that can be signed. The database holds the same one. */
-export const FIRST_MONTH = "2027-01";
+export const FIRST_MONTH = "2026-12";
+export const FIRST_MONTH_NAME = "December 2026";
 /** Most hours beyond 8 a day that the law allows in a month, and when to warn. */
 export const EXTRA_LIMIT = 72;
 export const EXTRA_NEAR = 60;

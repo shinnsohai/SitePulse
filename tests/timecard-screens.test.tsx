@@ -163,6 +163,17 @@ it("closes the month early for the ticked workers, with a last day and why", asy
   await waitFor(() => expect(admin.closeEarly).toHaveBeenCalledWith(["w1", "w2"], { last_day: "2027-01-12", kind: "Resigned", note: "" }));
 });
 
+it("says why nothing can be closed or approved before the first month", () => {
+  const { unmount } = render(<TimecardsManager month="2026-11" today="2026-12-27" cards={[card({ state: "before" })]} />);
+  expect(screen.getByText(/Timecards start with December 2026/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Close early/ })).toBeNull();
+  unmount();
+  render(<TimecardsManager month="2026-12" today="2026-12-27" cards={[card({ state: "running" })]} />);
+  expect(screen.getByText(/To close early, tick workers first/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Tick Ali Test" }));
+  expect((button("Close early 1") as HTMLButtonElement).disabled).toBe(false);
+});
+
 it("offers early closing only while the month runs, and can undo it", async () => {
   const { unmount } = render(detail({}));
   expect(screen.queryByRole("button", { name: "Close early" })).toBeNull();

@@ -80,7 +80,7 @@ export function MyTimecard({ card, month, thisMonth, signature, hasSignature }: 
       </div>
 
       {thisMonth < FIRST_MONTH ? (
-        <p className="rounded-xl border bg-card p-5 text-lg">{t("Timecards start in January 2027.")}</p>
+        <p className="rounded-xl border bg-card p-5 text-lg">{t("Timecards start in December 2026.")}</p>
       ) : (
         <>
           <Hours of={card} />

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { MealBreak, PublicHoliday } from "@/lib/database.types";
 import { formatDate, formatDay } from "@/lib/dates";
+import { FIRST_MONTH } from "@/lib/timecard";
 
 type Props = {
   /** Newest first. */
@@ -95,12 +96,12 @@ export function TimecardRules({ breaks, holidays, today }: Props) {
         >
           <Field label="Hours taken off" name="hours" type="number" step="0.25" min={0} max={4} required defaultValue={Number(breaks[0]?.break_hours ?? 1)} />
           <Field label="Only when the day is over (hours)" name="over" type="number" step="0.5" min={0} max={24} required defaultValue={Number(breaks[0]?.meal_over ?? 6)} />
-          <Field label="Count from" name="from" type="date" required min="2027-01-01" defaultValue={today < "2027-01-01" ? "2027-01-01" : today} hint="Days before this keep the rule they had." />
+          <Field label="Count from" name="from" type="date" required min={`${FIRST_MONTH}-01`} defaultValue={today} hint="Days before this keep the rule they had." />
         </FormDialog>
       )}
       {open === "holiday" && (
         <FormDialog title="Add a public holiday" submitLabel="Add" pending={pending} onClose={close} onSubmit={(v) => run(() => addHoliday({ day: v.day, name: v.name }), `${v.name} added`, close)}>
-          <Field label="Date" name="day" type="date" required min="2027-01-01" />
+          <Field label="Date" name="day" type="date" required min={`${FIRST_MONTH}-01`} />
           <Field label="Name" name="name" required maxLength={80} hint="When a holiday falls on a Sunday, add the Monday too." />
         </FormDialog>
       )}

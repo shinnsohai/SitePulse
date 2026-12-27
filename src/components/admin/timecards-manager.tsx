@@ -15,7 +15,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { TimecardState } from "@/lib/database.types";
-import { FIRST_MONTH, type SheetCard } from "@/lib/timecard";
+import { FIRST_MONTH, FIRST_MONTH_NAME, type SheetCard } from "@/lib/timecard";
 import type { TimecardSummary } from "@/lib/timecards";
 import { cn } from "@/lib/utils";
 
@@ -47,7 +47,14 @@ export function TimecardsManager({ month, today, cards }: { month: string; today
   const meant = ticked.length > 0 ? ticked : shown;
   const ready = meant.filter(canApprove);
   // Only those who are ticked: closing everyone early is never meant.
-  const closable = month >= FIRST_MONTH && month >= today.slice(0, 7) ? ticked.filter((c) => c.state !== "approved") : [];
+  const canClose = month >= FIRST_MONTH && month >= today.slice(0, 7);
+  const closable = canClose ? ticked.filter((c) => c.state !== "approved") : [];
+  // Why a button is faded, since a faded button cannot say it itself.
+  const hint =
+    month < FIRST_MONTH ? `Timecards start with ${FIRST_MONTH_NAME}. This month can only be looked at and saved.`
+    : ticked.length === 0 ? `Tick some, or ${canClose ? "Excel, PDF and Approve work" : "the buttons work"} on all of them.${canClose ? " To close early, tick workers first." : ""}`
+    : canClose && closable.length === 0 ? "An approved month cannot be closed early."
+    : "";
   const notSigned = ready.filter((c) => c.state === "worker").length;
   const late = ready.reduce((sum, c) => sum + c.late, 0);
   const tick = (ids: string[], on: boolean) => {
@@ -107,15 +114,15 @@ export function TimecardsManager({ month, today, cards }: { month: string; today
           )}
           <Button variant="outline" disabled={meant.length === 0 || making !== null} onClick={() => void save("excel")}>{icon("excel", FileSpreadsheet)} Excel</Button>
           <Button variant="outline" disabled={meant.length === 0 || making !== null} onClick={() => void save("pdf")}>{icon("pdf", FileText)} PDF</Button>
-          {month >= today.slice(0, 7) && (
-            <Button variant="outline" disabled={closable.length === 0} title={closable.length === 0 ? "Tick workers first" : undefined} onClick={() => setClosing(true)}>
+          {canClose && (
+            <Button variant="outline" disabled={closable.length === 0} onClick={() => setClosing(true)}>
               <CalendarCheck aria-hidden /> Close early {closable.length > 0 && closable.length}
             </Button>
           )}
           <Button disabled={ready.length === 0} onClick={() => setApproving(true)}><CircleCheck aria-hidden /> Approve {ready.length > 0 && ready.length}</Button>
         </div>
         <p className="px-4 pb-3 text-sm text-muted-foreground" aria-live="polite">
-          {ticked.length > 0 ? `${people(ticked.length)} ticked of ${shown.length} shown.` : `${people(shown.length)} shown. Tick some, or the buttons work on all of them.`}
+          {ticked.length > 0 ? `${people(ticked.length)} ticked of ${shown.length} shown.` : `${people(shown.length)} shown.`} {hint}
         </p>
         <Table>
           <TableHeader>

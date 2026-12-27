@@ -60,6 +60,9 @@ const approve = async (...who: string[]) => {
 };
 const count = async (table: string) => (await db.query<{ n: number }>(`select count(*)::int as n from ${table}`)).rows[0].n;
 
+/** As the scripts leave it, before the tests below use a month that is over. */
+let started: unknown;
+
 beforeAll(async () => {
   const read = (file: string) => readFile(path.join(import.meta.dirname, file), "utf8");
   db = new PGlite();
@@ -69,6 +72,7 @@ beforeAll(async () => {
     if (file.startsWith("016")) await db.exec(await read("../supabase/seed.sql"));
     await db.exec(await read(`../supabase/migrations/${file}`));
   }
+  started = (await db.query("select timecard_start()::text as first, (select name from public_holidays where day = '2026-12-25') as holiday, (select count(*)::int from pg_proc where prosrc like '%January 2027%') as old_words")).rows[0];
   await db.exec(`insert into auth.users (id) values ('${SUPER}'), ('${ADMIN}'), ('${OUTSIDER}');
     insert into profiles (id, role, full_name) values ('${SUPER}', 'super_admin', 'Ana Super'), ('${ADMIN}', 'admin', 'Ben Admin');
     create or replace function public.timecard_start() returns date language sql immutable as $$ select date '2026-06-01' $$`);
@@ -310,6 +314,10 @@ describe("a month", () => {
       { admin_name: "Ben Admin", reopened_by_name: "Ana Super", reopen_reason: "Wrong hours" },
     ]);
   });
+});
+
+it("starts in December 2026, in every message too", () => {
+  expect(started).toEqual({ first: "2026-12-01", holiday: "Christmas Day", old_words: 0 });
 });
 
 it("lets admins keep the public holidays", async () => {
