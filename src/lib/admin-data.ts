@@ -91,6 +91,13 @@ export async function loadPendingLeave(
   return { requests: data, total: count ?? data.length };
 }
 
+/** Leave that touches these days: approved, or still to decide. */
+export const loadCalendarLeave = (supabase: SupabaseClient<Database>, from: string, to: string) =>
+  fetchAll<LeaveRow>((afterId, limit) => {
+    const query = supabase.from("leave_report").select("*").in("status", ["Pending", "Approved"]).lte("from_date", to).gte("to_date", from);
+    return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
+  });
+
 /** All approved leave that touches these days. */
 export const loadApprovedLeave = (supabase: SupabaseClient<Database>, from: string, to: string) =>
   fetchAll<LeaveRow>((afterId, limit) => {

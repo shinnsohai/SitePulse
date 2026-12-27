@@ -15,16 +15,21 @@ const VIEWS = [
 /** Switches the attendance page between its table of records and its month at a glance. */
 export function ViewSwitch({ current }: { current: "normal" | "dashboard" }) {
   const params = toParams(new URLSearchParams(useSearchParams().toString()));
+  return <ViewLinks views={VIEWS.map(({ view, label }) => ({ label, href: viewHref(params, view), current: view === current }))} />;
+}
+
+/** The same thing shown in different ways. */
+export function ViewLinks({ views }: { views: { label: string; href: string; current: boolean }[] }) {
   return (
     <nav aria-label="View" className="flex gap-1 rounded-full border bg-card p-1">
-      {VIEWS.map(({ view, label }) => (
+      {views.map(({ label, href, current }) => (
         <Link
-          key={view}
-          href={viewHref(params, view)}
-          aria-current={view === current ? "page" : undefined}
+          key={label}
+          href={href}
+          aria-current={current ? "page" : undefined}
           className={cn(
             "flex h-9 items-center gap-1.5 rounded-full px-4 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring",
-            view === current ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+            current ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
           )}
         >
           {label} <Pending />

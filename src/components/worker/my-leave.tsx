@@ -7,7 +7,7 @@ import { askForLeave, withdrawLeave } from "@/app/worker/actions";
 import { PhotoPicker, usePhotoDraft } from "@/components/photo-picker";
 import { useTranslator } from "@/lib/i18n/client";
 import type { Phrase } from "@/lib/i18n/phrases";
-import { LEAVE_KINDS, leaveDays } from "@/lib/leave";
+import { ASK_KINDS, leaveDays } from "@/lib/leave";
 
 type Props = {
   /** Latest leave first. */
@@ -140,7 +140,7 @@ function LeaveForm({ earliest, latest, onClose }: { earliest: string; latest: st
         <span className="field-label">{t("Type of leave")}</span>
         <select name="kind" required className="select-big" defaultValue="">
           <option value="">{t("Choose type")}</option>
-          {LEAVE_KINDS.map((kind) => <option key={kind} value={kind}>{t(kind)}</option>)}
+          {ASK_KINDS.map((kind) => <option key={kind} value={kind}>{t(kind)}</option>)}
         </select>
       </label>
       <label className="block">

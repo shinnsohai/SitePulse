@@ -8,11 +8,11 @@ import { cn } from "@/lib/utils";
 const nameOf = (date: string) => new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
 
 /** The month on show, with the ones before and after it. */
-export function MonthLinks({ month, path }: { month: string; path: string }) {
+export function MonthLinks({ month, path, query = "" }: { month: string; path: string; /** Kept in the address, such as "view=calendar". */ query?: string }) {
   const days = monthDays(month);
   const [before, after] = [addDays(days[0], -1), addDays(days[days.length - 1], 1)];
   const link = (date: string, Icon: typeof ChevronLeft) => (
-    <Link href={`${path}?month=${date.slice(0, 7)}`} aria-label={nameOf(date)} className={cn(buttonVariants({ variant: "outline", size: "icon" }))}>
+    <Link href={`${path}?month=${date.slice(0, 7)}${query && `&${query}`}`} aria-label={nameOf(date)} className={cn(buttonVariants({ variant: "outline", size: "icon" }))}>
       <Icon aria-hidden />
     </Link>
   );

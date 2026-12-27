@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { recordsHref } from "@/lib/attendance-report";
 import { formatDay } from "@/lib/dates";
+import { LEAVE_SHORT } from "@/lib/leave";
 import { type Cell, claimIn, claimOut, type GridMode, gridTable, type GridWorker, monthDays } from "@/lib/month-grid";
 import { cn } from "@/lib/utils";
 
@@ -210,7 +211,7 @@ const Row = memo(function Row({ worker: w, days, mode }: { worker: GridWorker; d
           )}
           {!c && w.leave[i] && (
             <button type="button" tabIndex={-1} data-worker={w.code} data-leave="yes" title="See the leave" className={cn("h-11 w-full px-1 hover:underline", LEAVE)}>
-              {w.leave[i]}
+              {LEAVE_SHORT[w.leave[i]!]}
             </button>
           )}
         </td>

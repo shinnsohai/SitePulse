@@ -38,7 +38,7 @@ export function PendingLeave({ requests, total }: { requests: LeaveRow[]; total:
   );
 }
 
-export function LeaveList({ requests }: { requests: LeaveRow[] }) {
+export function LeaveList({ requests, withPackages = false }: { requests: LeaveRow[]; withPackages?: boolean }) {
   const [open, setOpen] = useState<LeaveRow | null>(null);
   return (
     <>
@@ -50,6 +50,7 @@ export function LeaveList({ requests }: { requests: LeaveRow[] }) {
               <p className="text-muted-foreground">
                 {l.kind}, {span(l)} ({plural(leaveDays(l))}){l.photo_path && ", with a photo"}
               </p>
+              {withPackages && <p className="text-muted-foreground">{l.packages.join(", ") || "No package assigned"}</p>}
             </div>
             <div className="flex items-center gap-2">
               {l.status !== "Pending" && <Badge variant="outline" className={TONE[l.status]}>{l.status}</Badge>}

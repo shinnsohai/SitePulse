@@ -285,10 +285,12 @@ export type DetailReport = {
 export type DetailReportRow = DetailReport & { worker_code: string; worker_name: string };
 
 /** A worker's request to be away, for whole days. */
+/** "Leave" is only on requests from before annual and urgent leave were told apart. */
+export type LeaveKind = "Annual leave" | "Urgent leave" | "MC" | "Leave" | "Other";
 export type LeaveRequest = {
   id: string;
   worker_id: string;
-  kind: "Leave" | "MC" | "Other";
+  kind: LeaveKind;
   from_date: string;
   to_date: string;
   note: string | null;

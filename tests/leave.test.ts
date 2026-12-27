@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { leaveCalendar } from "@/lib/leave";
 
 const ADMIN = "00000000-0000-4000-8000-000000000001";
 const OUTSIDER = "00000000-0000-4000-8000-000000000002";
@@ -140,5 +141,39 @@ describe("clock-out reminders", () => {
     await expect(as(ADMIN, "select * from claim_clock_reminders()")).rejects.toThrow("permission denied");
     const [settings] = await rows<{ job_token: string }>("select job_token from app_settings");
     expect(settings.job_token).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+it("takes annual and urgent leave, keeps the older type, and refuses others", async () => {
+  await ask(1, 1, { kind: "Annual leave" });
+  await ask(2, 2, { kind: "Urgent leave" });
+  await ask(3, 3, { kind: "Leave" });
+  await expect(ask(4, 4, { kind: "Holiday" })).rejects.toThrow("leave_requests_kind_check");
+});
+
+describe("the leave calendar", () => {
+  const away = (worker_id: string, from_date: string, to_date: string, ...packages: string[]) => ({ worker_id, worker_name: worker_id, from_date, to_date, packages });
+  const leave = [
+    away("Cy", "2026-12-30", "2027-01-03", "LIFT", "SCAFF"),
+    away("Ali", "2027-01-03", "2027-01-04", "LIFT"),
+    away("Bo", "2027-01-03", "2027-01-03", "PIPE"),
+    away("Di", "2027-01-03", "2027-01-03", "LIFT"),
+    away("Ed", "2027-01-03", "2027-01-03"),
+    away("Flo", "2027-01-03", "2027-01-03"),
+  ];
+  const on = (shown: string[], day: number) => {
+    const d = leaveCalendar(leave, "2027-01", shown)[day - 1];
+    return { away: d.away.map((l) => l.worker_id).join(" "), overlaps: d.overlaps.map((o) => `${o.code} ${o.people.length}`) };
+  };
+  it("shows who is away each day, also from the month before", () => {
+    expect(leaveCalendar(leave, "2027-01", [])).toHaveLength(31);
+    expect(on([], 1)).toEqual({ away: "Cy", overlaps: [] });
+    expect(on([], 5)).toEqual({ away: "", overlaps: [] });
+  });
+  it("marks only workers of the same package as overlapping", () => {
+    expect(on([], 3)).toEqual({ away: "Ali Bo Cy Di Ed Flo", overlaps: ["LIFT 3"] });
+  });
+  it("limits both to the chosen packages", () => {
+    expect(on(["SCAFF", "PIPE"], 3)).toEqual({ away: "Bo Cy", overlaps: [] });
   });
 });

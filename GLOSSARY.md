@@ -129,8 +129,11 @@ A worker's request to change the times of one of their records, or to add a day 
 _Avoid_: Edit, amendment, dispute
 
 **Leave request**:
-A worker's request to be away for one or more whole days, as Leave, MC or Other, perhaps with a photo. It is pending until an admin approves or rejects it. An approved one can later be cancelled by an admin.
+A worker's request to be away for one or more whole days, as Annual leave, Urgent leave, MC or Other, perhaps with a photo. It is pending until an admin approves or rejects it. An approved one can later be cancelled by an admin.
 _Avoid_: Absence, day off, holiday
+
+**Overlap** (of leave):
+Two or more workers assigned to the same package who are away on the same day, whatever the type. Requests that wait for a decision count too.
 
 **Leave photo**:
 The photo sent with a leave request, such as a medical certificate. Each opening is recorded, and it is deleted 12 months after the last day.
