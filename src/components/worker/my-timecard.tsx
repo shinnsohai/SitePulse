@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarCheck, ChevronLeft, ChevronRight, CircleCheck, Hourglass, LoaderCircle, Lock, Signature, TriangleAlert } from "lucide-react";
+import { CalendarCheck, ChevronLeft, ChevronRight, CircleCheck, Hourglass, ListChecks, LoaderCircle, Lock, Signature, TriangleAlert } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
 import { useState, useTransition } from "react";
 import { loadMySheet, signMyDays, signMyMonth } from "@/app/worker/actions";
@@ -17,6 +17,8 @@ import { FIRST_MONTH, seenDays, toSign } from "@/lib/timecard";
 
 type Props = {
   card: Timecard;
+  /** Days that an admin has reviewed. */
+  checked: string[];
   /** YYYY-MM */
   month: string;
   thisMonth: string;
@@ -41,7 +43,7 @@ function Signed({ phrase, className }: { phrase: Phrase; className?: string }) {
   );
 }
 
-export function MyTimecard({ card, month, thisMonth, signature, hasSignature }: Props) {
+export function MyTimecard({ card, checked, month, thisMonth, signature, hasSignature }: Props) {
   const { t, say, day: dayName, month: monthName, dateTime } = useTranslator();
   const [pending, start] = useTransition();
   /** Which button was pressed: a day, "all" or "month". */
@@ -141,6 +143,7 @@ export function MyTimecard({ card, month, thisMonth, signature, hasSignature }: 
                 {waiting.map((d) => (
                   <li key={d.day} className="space-y-3 rounded-xl border bg-card p-5 text-lg">
                     <h3 className="text-xl font-semibold">{dayName(d.day)}</h3>
+                    {checked.includes(d.day) && <Checked />}
                     <Facts day={d} />
                     <Hours of={d} />
                     {hasSignature && (
@@ -186,6 +189,7 @@ export function MyTimecard({ card, month, thisMonth, signature, hasSignature }: 
                       <span className="flex items-center gap-2 font-semibold"><CircleCheck aria-hidden className="size-5 shrink-0" /> {dayName(d.day)}</span>
                       <span className="text-right">{t("{hours} hours", { hours: figure((d.nt ?? 0) + (d.ot ?? 0) + (d.bonus ?? 0) + (d.other ?? 0)) })}</span>
                     </p>
+                    {checked.includes(d.day) && <Checked />}
                     {d.on_behalf_name && <p className="text-base">{t("Signed for you by {name}: {reason}", { name: d.on_behalf_name, reason: d.on_behalf_reason ?? "" })}</p>}
                   </li>
                 ))}
@@ -202,6 +206,11 @@ export function MyTimecard({ card, month, thisMonth, signature, hasSignature }: 
       )}
     </div>
   );
+}
+
+function Checked() {
+  const { t } = useTranslator();
+  return <p className="flex items-center gap-2 text-base text-muted-foreground"><ListChecks aria-hidden className="size-5 shrink-0" /> {t("Checked by your supervisor")}</p>;
 }
 
 /** The four numbers, with the short names that are on the sheet. */

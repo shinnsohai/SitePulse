@@ -1,32 +1,34 @@
 "use client";
 
-import { CalendarCheck, CircleCheck, FileSpreadsheet, FileText, LoaderCircle, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import { CalendarCheck, CircleCheck, FileSpreadsheet, FileText, LoaderCircle, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
-import { approveTimecards, loadTimecardSheets } from "@/app/admin/timecard-actions";
+import { approveTimecards, loadTimecardSheets, reviewMonths } from "@/app/admin/timecard-actions";
 import { EarlyClosingDialog, earlyWords } from "@/components/admin/early-closing";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { MonthLinks } from "@/components/admin/month-links";
+import { ReviewButton } from "@/components/admin/review";
 import { NativeSelect } from "@/components/admin/native-select";
-import { ExtraHours, StateBadge, STATES } from "@/components/admin/timecard-state";
+import { ExtraHours, StateBadge, STATES, Warning } from "@/components/admin/timecard-state";
+import { TimecardViews } from "@/components/admin/timecard-views";
 import { useAction } from "@/components/admin/use-action";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { TimecardState } from "@/lib/database.types";
 import { FIRST_MONTH, FIRST_MONTH_NAME, type SheetCard } from "@/lib/timecard";
-import type { TimecardSummary } from "@/lib/timecards";
+import type { ListedTimecard, TimecardSummary } from "@/lib/timecards";
 import { cn } from "@/lib/utils";
 
 const PER_REQUEST = 25;
 const canApprove = (c: TimecardSummary) => c.state === "ready" || c.state === "worker";
 const people = (n: number) => `${n} ${n === 1 ? "worker" : "workers"}`;
 
-export function TimecardsManager({ month, today, cards }: { month: string; today: string; cards: TimecardSummary[] }) {
+export function TimecardsManager({ month, today, cards }: { month: string; today: string; cards: ListedTimecard[] }) {
   const { pending, run } = useAction();
   const [find, setFind] = useState("");
-  const [state, setState] = useState<"work" | "all" | "early" | TimecardState>("work");
+  const [state, setState] = useState<"work" | "all" | "early" | "review" | TimecardState>("work");
   const [company, setCompany] = useState("");
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [approving, setApproving] = useState(false);
@@ -34,10 +36,10 @@ export function TimecardsManager({ month, today, cards }: { month: string; today
   const [making, setMaking] = useState<string | null>(null);
 
   const words = find.trim().toLowerCase();
-  const hasWork = (c: TimecardSummary) => c.days_recorded > 0 || c.unsigned > 0 || c.blocked > 0 || c.state === "approved";
+  const hasWork = (c: ListedTimecard) => c.days_recorded > 0 || c.unsigned > 0 || c.blocked > 0 || c.state === "approved";
   const shown = cards.filter(
     (c) =>
-      (state === "all" || (state === "early" && c.early_last_day !== null) || (state === "work" ? hasWork(c) : c.state === state)) &&
+      (state === "all" || (state === "early" && c.early_last_day !== null) || (state === "review" && c.to_review > 0) || (state === "work" ? hasWork(c) : c.state === state)) &&
       (!company || c.payout_company === company) &&
       [c.worker_name, c.worker_code, c.trade ?? ""].some((text) => text.toLowerCase().includes(words)),
   );
@@ -49,14 +51,20 @@ export function TimecardsManager({ month, today, cards }: { month: string; today
   // Only those who are ticked: closing everyone early is never meant.
   const canClose = month >= FIRST_MONTH && month >= today.slice(0, 7);
   const closable = canClose ? ticked.filter((c) => c.state !== "approved") : [];
+  // Only those who are ticked, as with closing early.
+  const started = month >= FIRST_MONTH && month <= today.slice(0, 7);
+  const reviewable = started ? ticked.filter((c) => c.to_review > 0) : [];
+  const toReview = reviewable.reduce((sum, c) => sum + c.to_review, 0);
   // Why a button is faded, since a faded button cannot say it itself.
   const hint =
     month < FIRST_MONTH ? `Timecards start with ${FIRST_MONTH_NAME}. This month can only be looked at and saved.`
-    : ticked.length === 0 ? `Tick some, or ${canClose ? "Excel, PDF and Approve work" : "the buttons work"} on all of them.${canClose ? " To close early, tick workers first." : ""}`
+    : ticked.length === 0 ? `Tick some, or Excel, PDF and Approve work on all of them. To mark days as reviewed${canClose ? " or close early" : ""}, tick workers first.`
     : canClose && closable.length === 0 ? "An approved month cannot be closed early."
+    : reviewable.length === 0 ? "They have no finished day left to review."
     : "";
   const notSigned = ready.filter((c) => c.state === "worker").length;
   const late = ready.reduce((sum, c) => sum + c.late, 0);
+  const notReviewed = ready.reduce((sum, c) => sum + c.to_review, 0);
   const tick = (ids: string[], on: boolean) => {
     const next = new Set(chosen);
     for (const id of ids) if (on) next.add(id); else next.delete(id);
@@ -90,12 +98,13 @@ export function TimecardsManager({ month, today, cards }: { month: string; today
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-heading text-3xl font-semibold">Timecards</h1>
         <div className="flex flex-wrap items-center gap-3">
+          <TimecardViews current="month" />
           <MonthLinks month={month} path="/admin/timecards" />
           <Link href="/admin/timecards/rules" className={cn(buttonVariants({ variant: "outline" }))}><SlidersHorizontal aria-hidden /> Rules</Link>
         </div>
       </div>
       <p className="max-w-3xl text-muted-foreground">
-        Workers sign each day, then the month. You approve a month after it ends, which locks it. For someone who goes on leave or resigns, close it early. Hours, not money.
+        Workers sign each day, then the month. You can review finished days at any time, and approve the month after it ends, which locks it. For someone who goes on leave or resigns, close it early. Hours, not money.
       </p>
       <section aria-label="Timecards of this month" className="rounded-xl border bg-card">
         <div className="flex flex-wrap items-center gap-2 p-4 pb-3">
@@ -103,6 +112,7 @@ export function TimecardsManager({ month, today, cards }: { month: string; today
           <NativeSelect aria-label="Status" className="w-auto" value={state} onChange={(e) => setState(e.target.value as typeof state)}>
             <option value="work">With hours</option>
             <option value="all">All workers</option>
+            {cards.some((c) => c.to_review > 0) && <option value="review">Days to review</option>}
             {cards.some((c) => c.early_last_day) && <option value="early">Closed early</option>}
             {(Object.keys(STATES) as TimecardState[]).filter((s) => cards.some((c) => c.state === s)).map((s) => <option key={s} value={s}>{STATES[s].label}</option>)}
           </NativeSelect>
@@ -114,6 +124,15 @@ export function TimecardsManager({ month, today, cards }: { month: string; today
           )}
           <Button variant="outline" disabled={meant.length === 0 || making !== null} onClick={() => void save("excel")}>{icon("excel", FileSpreadsheet)} Excel</Button>
           <Button variant="outline" disabled={meant.length === 0 || making !== null} onClick={() => void save("pdf")}>{icon("pdf", FileText)} PDF</Button>
+          {started && (
+            <ReviewButton
+              disabled={reviewable.length === 0} late={reviewable.reduce((sum, c) => sum + c.late, 0)}
+              action={() => reviewMonths(month, Object.fromEntries(reviewable.map((c) => [c.id, c.content!])))}
+              success={`${toReview} ${toReview === 1 ? "day" : "days"} of ${people(reviewable.length)} reviewed`} onDone={() => setChosen(new Set())}
+            >
+              Mark reviewed {reviewable.length > 0 && reviewable.length}
+            </ReviewButton>
+          )}
           {canClose && (
             <Button variant="outline" disabled={closable.length === 0} onClick={() => setClosing(true)}>
               <CalendarCheck aria-hidden /> Close early {closable.length > 0 && closable.length}
@@ -164,9 +183,9 @@ export function TimecardsManager({ month, today, cards }: { month: string; today
                 <TableCell className="space-y-1">
                   <StateBadge state={c.state} />
                   {c.early_last_day && <span className="block max-w-64 text-sm whitespace-normal">{earlyWords(c)}</span>}
-                  {(c.unsigned > 0 || c.blocked > 0 || c.late > 0) && (
+                  {(c.unsigned > 0 || c.blocked > 0 || c.late > 0 || c.to_review > 0) && (
                     <span className="block text-sm text-muted-foreground">
-                      {[c.unsigned > 0 && `${c.unsigned} to sign`, c.blocked > 0 && `${c.blocked} to correct`, c.late > 0 && `${c.late} late to decide`].filter(Boolean).join(", ")}
+                      {[c.unsigned > 0 && `${c.unsigned} to sign`, c.blocked > 0 && `${c.blocked} to correct`, c.late > 0 && `${c.late} late to decide`, started && c.to_review > 0 && `${c.to_review} to review`].filter(Boolean).join(", ")}
                     </span>
                   )}
                 </TableCell>
@@ -196,15 +215,10 @@ export function TimecardsManager({ month, today, cards }: { month: string; today
         >
           {meant.length > ready.length && <p>{people(meant.length - ready.length)} in your choice cannot be approved yet, and {meant.length - ready.length === 1 ? "is" : "are"} left out.</p>}
           {notSigned > 0 && <Warning>{people(notSigned)} signed every day but not the month. The Employee Signature box will be empty.</Warning>}
+          {notReviewed > 0 && <Warning>{notReviewed} {notReviewed === 1 ? "day was" : "days were"} not reviewed. Approving accepts {notReviewed === 1 ? "it" : "them"} as shown.</Warning>}
           {late > 0 && <Warning>{late} late {late === 1 ? "clock-in is" : "clock-ins are"} not decided. {late === 1 ? "It counts" : "They count"} from the real clock-in.</Warning>}
         </FormDialog>
       )}
     </>
   );
 }
-
-export const Warning = ({ children }: { children: React.ReactNode }) => (
-  <p className="flex items-start gap-2 rounded-lg border border-destructive p-3 text-sm">
-    <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" /> <span>{children}</span>
-  </p>
-);

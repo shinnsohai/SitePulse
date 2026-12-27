@@ -14,6 +14,9 @@ export const extraHours = (c: Pick<Timecard, "ot" | "bonus">) => c.ot + c.bonus;
 export const seenDays = (days: Pick<TimecardDay, "day" | "content">[]): Record<string, string> =>
   Object.fromEntries(days.map((d) => [d.day, d.content]));
 
+/** Days with hours, which an admin can review: nobody is still clocked in, and no clock-out is missing. */
+export const canReview = (d: Pick<TimecardDay, "state">) => d.state === "unsigned" || d.state === "signed";
+
 export const toSign = (days: TimecardDay[]) => days.filter((d) => d.state === "unsigned");
 
 /** Why a month was closed early is for admins only, so it is taken out before a worker's phone gets the timecard. */

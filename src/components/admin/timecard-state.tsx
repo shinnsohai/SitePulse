@@ -1,3 +1,4 @@
+import { TriangleAlert } from "lucide-react";
 import { BAD, GOOD } from "@/components/admin/badge-tones";
 import { Badge } from "@/components/ui/badge";
 import type { Timecard, TimecardState } from "@/lib/database.types";
@@ -28,3 +29,9 @@ export function ExtraHours({ card }: { card: Pick<Timecard, "ot" | "bonus"> }) {
     </span>
   );
 }
+
+export const Warning = ({ children }: { children: React.ReactNode }) => (
+  <p className="flex items-start gap-2 rounded-lg border border-destructive p-3 text-sm">
+    <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" /> <span>{children}</span>
+  </p>
+);

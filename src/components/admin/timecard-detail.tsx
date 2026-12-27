@@ -3,21 +3,21 @@
 import { ArrowLeft, CalendarCheck, CircleCheck, LockOpen, Pencil, Signature } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { adjustTimecard, approveTimecards, cancelEarlyClosing, correctTimes, decideLate, loadTimecardSheets, reopenTimecard, signOnBehalf } from "@/app/admin/timecard-actions";
+import { adjustTimecard, approveTimecards, cancelEarlyClosing, correctTimes, decideLate, loadTimecardSheets, reopenTimecard, reviewDays, signOnBehalf, undoReview } from "@/app/admin/timecard-actions";
 import { EarlyClosingDialog, earlyWords } from "@/components/admin/early-closing";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
+import { ReviewButton, undecidedLate } from "@/components/admin/review";
 import { MonthLinks } from "@/components/admin/month-links";
-import { ExtraHours, StateBadge } from "@/components/admin/timecard-state";
-import { Warning } from "@/components/admin/timecards-manager";
+import { ExtraHours, StateBadge, Warning } from "@/components/admin/timecard-state";
 import { useAction } from "@/components/admin/use-action";
 import { TimecardSheet } from "@/components/timecard-sheets";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import type { PublicHoliday, Timecard, TimecardApproval, TimecardDay, TimecardEarlyClosing, TimecardRecord, TimecardSign } from "@/lib/database.types";
+import type { PublicHoliday, Timecard, TimecardApproval, TimecardDay, TimecardEarlyClosing, TimecardRecord, TimecardReview, TimecardSign } from "@/lib/database.types";
 import { formatDateTime, formatDay, formatTime } from "@/lib/dates";
 import { monthDays } from "@/lib/month-grid";
-import { FIRST_MONTH, FIRST_MONTH_NAME, seenDays, toSign } from "@/lib/timecard";
+import { canReview, FIRST_MONTH, FIRST_MONTH_NAME, seenDays, toSign } from "@/lib/timecard";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -31,6 +31,8 @@ type Props = {
   hasSignature: boolean;
   /** Every signing, newest first. */
   signs: TimecardSign[];
+  /** Every review, newest first. */
+  reviews: TimecardReview[];
   approvals: TimecardApproval[];
   closings: TimecardEarlyClosing[];
 };
@@ -44,7 +46,7 @@ type Open =
 const fixed = (hours: number | null | undefined, digits: number) => (hours === null || hours === undefined ? "" : hours.toFixed(digits));
 const REASON = { label: "Reason", name: "reason", required: true, maxLength: 300, hint: "The worker sees this before signing." };
 
-export function TimecardDetail({ card, month, today, holidays, isSuper, hasSignature, signs, approvals, closings }: Props) {
+export function TimecardDetail({ card, month, today, holidays, isSuper, hasSignature, signs, reviews, approvals, closings }: Props) {
   const { pending, run } = useAction();
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
@@ -55,6 +57,14 @@ export function TimecardDetail({ card, month, today, holidays, isSuper, hasSigna
   const isOver = month < today.slice(0, 7);
   const pastClosings = closings.filter((c) => c.cancelled_at);
   const old = signs.filter((s) => byDay.get(s.day)?.content !== s.content);
+  // Only the newest review of a day counts, and only while the hours are the same.
+  const newest = new Map(reviews.toReversed().map((r) => [r.day, r]));
+  const reviewOf = (d: TimecardDay) => {
+    const r = newest.get(d.day);
+    return r && !r.undone_at && r.content === d.content ? r : undefined;
+  };
+  const toReview = canChange ? card.days.filter((d) => canReview(d) && !reviewOf(d)) : [];
+  const oldReviews = reviews.filter((r) => r.undone_at || byDay.get(r.day)?.content !== r.content);
   const reopened = approvals.filter((a) => a.reopened_at);
 
   return (
@@ -80,6 +90,14 @@ export function TimecardDetail({ card, month, today, holidays, isSuper, hasSigna
             <p className="min-w-0 flex-1 text-sm text-muted-foreground">
               {card.approved_at ? `Approved by ${card.admin_name}, ${formatDateTime(card.approved_at)}. Nothing in this month can change.` : card.worker_signed_at ? `The worker signed the month on ${formatDateTime(card.worker_signed_at)}.` : month < FIRST_MONTH ? `You can look at these hours, but signing starts with ${FIRST_MONTH_NAME}.` : ""}
             </p>
+            {toReview.length > 0 && (
+              <ReviewButton
+                late={undecidedLate(toReview)} action={() => reviewDays({ [card.id]: seenDays(toReview) })}
+                success={`${toReview.length} ${toReview.length === 1 ? "day" : "days"} reviewed`}
+              >
+                Mark all reviewed {toReview.length}
+              </ReviewButton>
+            )}
             {canChange && waiting.length > 0 && <Button variant="outline" disabled={!hasSignature} onClick={() => setOpen({ name: "behalf" })}><Signature aria-hidden /> Sign for the worker</Button>}
             {canChange && !isOver && (
               <Button variant="outline" onClick={() => setOpen({ name: "early" })}><CalendarCheck aria-hidden /> {card.early_last_day ? "Change early closing" : "Close early"}</Button>
@@ -107,7 +125,7 @@ export function TimecardDetail({ card, month, today, holidays, isSuper, hasSigna
             <TableRow>
               <TableHead className="pl-4">Day</TableHead><TableHead>In and out</TableHead><TableHead>Package</TableHead>
               {["NT", "OT", "Bonus", "Other"].map((h) => <TableHead key={h} className="text-right">{h}</TableHead>)}
-              <TableHead>Sign</TableHead><TableHead className="pr-4"><span className="sr-only">Change</span></TableHead>
+              <TableHead>Sign</TableHead><TableHead>Review</TableHead><TableHead className="pr-4"><span className="sr-only">Change</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -131,6 +149,9 @@ export function TimecardDetail({ card, month, today, holidays, isSuper, hasSigna
                     {d?.other_reason && <span className="block text-xs text-muted-foreground">{d.other_reason} ({d.other_by})</span>}
                   </TableCell>
                   <TableCell className="max-w-56 text-sm whitespace-normal">{d && <SignCell day={d} />}</TableCell>
+                  <TableCell className="max-w-48 min-w-44 text-sm whitespace-normal">
+                    {d && <ReviewCell worker={card.id} day={d} review={reviewOf(d)} canChange={canChange} of={formatDay(date)} />}
+                  </TableCell>
                   <TableCell className="space-x-2 pr-4 text-right whitespace-nowrap">
                     {canChange && d?.records.map((r) => (
                       <span key={r.id} className="space-x-2">
@@ -159,7 +180,7 @@ export function TimecardDetail({ card, month, today, holidays, isSuper, hasSigna
         </CardContent>
       </Card>
 
-      {(old.length > 0 || reopened.length > 0 || pastClosings.length > 0) && (
+      {(old.length > 0 || oldReviews.length > 0 || reopened.length > 0 || pastClosings.length > 0) && (
         <Card>
           <CardHeader><CardTitle className="text-lg font-semibold">History</CardTitle></CardHeader>
           <CardContent>
@@ -170,6 +191,11 @@ export function TimecardDetail({ card, month, today, holidays, isSuper, hasSigna
               {pastClosings.map((c) => (
                 <li key={c.id} className="py-2.5">
                   Closed early by {c.closed_by_name}, {formatDateTime(c.closed_at)}. {earlyWords({ early_last_day: c.last_day, early_kind: c.kind, early_note: c.note })}. Ended by {c.cancelled_by_name}, {formatDateTime(c.cancelled_at!)}.
+                </li>
+              ))}
+              {oldReviews.map((r) => (
+                <li key={r.id} className="py-2.5">
+                  {formatDay(r.day)} was reviewed by {r.reviewed_by_name}, {formatDateTime(r.reviewed_at)}, with {Number(r.nt)} NT, {Number(r.ot)} OT, {Number(r.bonus)} Bonus, {Number(r.other)} Other. {r.undone_at ? `Undone by ${r.undone_by_name}, ${formatDateTime(r.undone_at)}.` : "The hours changed after that."}
                 </li>
               ))}
               {old.map((s) => (
@@ -237,6 +263,7 @@ export function TimecardDetail({ card, month, today, holidays, isSuper, hasSigna
         >
           {!isOver && <p className="text-sm">The month is not over. If this worker clocks in again before it ends, it opens by itself and needs a new approval.</p>}
           {card.state === "worker" && <Warning>The worker signed every day but not the month. The Employee Signature box will be empty.</Warning>}
+          {toReview.length > 0 && <Warning>{toReview.length} {toReview.length === 1 ? "day was" : "days were"} not reviewed. Approving accepts {toReview.length === 1 ? "it" : "them"} as shown.</Warning>}
           {card.late > 0 && <Warning>{card.late === 1 ? "1 late clock-in is not decided. It counts" : `${card.late} late clock-ins are not decided. They count`} from the real clock-in.</Warning>}
         </FormDialog>
       )}
@@ -271,7 +298,7 @@ export function LateDialog(p: { names: string; logId: string; minutes: number; s
   );
 }
 
-function Times({ record: r }: { record: TimecardRecord }) {
+export function Times({ record: r }: { record: TimecardRecord }) {
   return (
     <div className="whitespace-nowrap">
       {formatTime(r.in)} to {r.out ? formatTime(r.out) : "?"} <span className="text-muted-foreground">{r.shift}</span>
@@ -284,7 +311,24 @@ function Times({ record: r }: { record: TimecardRecord }) {
   );
 }
 
-function SignCell({ day: d }: { day: TimecardDay }) {
+/** Who reviewed the day, or the button to do it. */
+export function ReviewCell(p: { worker: string; day: TimecardDay; review: Pick<TimecardReview, "reviewed_by_name" | "reviewed_at"> | undefined; canChange: boolean; /** Which day or worker this is. */ of: string }) {
+  const { pending, run } = useAction();
+  if (!canReview(p.day)) return null;
+  if (!p.review) {
+    return p.canChange ? (
+      <ReviewButton size="sm" label={`Mark reviewed: ${p.of}`} late={undecidedLate([p.day])} action={() => reviewDays({ [p.worker]: seenDays([p.day]) })} success="Day reviewed">Mark reviewed</ReviewButton>
+    ) : <span className="text-muted-foreground">Not reviewed</span>;
+  }
+  return (
+    <>
+      Reviewed by {p.review.reviewed_by_name}, {formatDateTime(p.review.reviewed_at)}
+      {p.canChange && <Button variant="link" aria-label={`Undo the review: ${p.of}`} className="ml-2 h-auto p-0" disabled={pending} onClick={() => run(() => undoReview(p.worker, p.day.day), "Review undone")}>Undo</Button>}
+    </>
+  );
+}
+
+export function SignCell({ day: d }: { day: TimecardDay }) {
   if (d.state === "open") return "Still clocked in";
   if (d.state === "waiting") return <Link href="/admin" className="font-medium underline underline-offset-4">Correction to decide</Link>;
   if (d.state === "missed") return <span className="font-semibold text-destructive">No clock-out: correct the times</span>;

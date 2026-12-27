@@ -45,6 +45,7 @@ Signing:
 
 - A worker confirms each finished day, or all waiting days at once, then signs the month after it ends.
 - If a day's hours change after signing, its signature goes and the worker is asked again. The old signature and hours stay in the history.
+- An admin can mark finished days as reviewed while the month runs: one day, all days of a worker, or everyone for one day. It locks nothing, and is asked again when the hours change.
 - An admin approves a month after it ends, for one worker or many. That locks it until a Super Admin reopens it.
 - For someone who goes on leave or resigns, an admin can close the month early with a last working day. It is then signed and approved without waiting for the month to end. If the worker clocks in again that month, it opens by itself.
 - After a warning, an admin can sign a day that a worker has not signed. The cell shows the admin's own e-sign marked "on behalf", with a reason, never the worker's.

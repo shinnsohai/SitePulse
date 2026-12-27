@@ -165,6 +165,10 @@ _Avoid_: Violation, penalty
 Said of a day that an admin signed, with their own e-sign and a reason, because the worker did not.
 _Avoid_: Signed for (it hides who signed)
 
+**Reviewed**:
+Said of a finished day whose hours an admin has looked at. It locks nothing, and ends when the hours change. Workers see it as "Checked".
+_Avoid_: Approved (that is a whole month, with an e-sign), signed
+
 **Closed early**:
 Said of a month that an admin ends for one worker on their last working day, because they go on leave or resign. It can then be signed and approved before the month is over.
 _Avoid_: Locked (that is an approved timecard), early approval

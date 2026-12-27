@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database, LateClockIn, PublicHoliday, Timecard, TimecardEarlyClosing, TimecardState } from "@/lib/database.types";
+import type { Database, LateClockIn, PublicHoliday, Timecard, TimecardEarlyClosing, TimecardState, WorkerDay } from "@/lib/database.types";
 import { addDays, sgDate } from "@/lib/dates";
 import { fetchAll } from "@/lib/fetch-all";
 import { monthDays } from "@/lib/month-grid";
@@ -12,6 +12,8 @@ import { FIRST_MONTH, type SheetCard } from "@/lib/timecard";
 type Db = SupabaseClient<Database>;
 /** Without the days, for a list of everyone. */
 export type TimecardSummary = Omit<Timecard, "days">;
+/** With the finished days that no admin has reviewed yet. */
+export type ListedTimecard = TimecardSummary & { to_review: number };
 
 const SUMMARY = [
   "id", "worker_code", "worker_name", "trade", "fin", "wp_company", "payout_company", "nt", "ot", "bonus", "other", "days_recorded",
@@ -21,13 +23,32 @@ const SUMMARY = [
 
 const numbers = <T extends TimecardSummary>(c: T): T => ({ ...c, nt: Number(c.nt), ot: Number(c.ot), bonus: Number(c.bonus), other: Number(c.other) });
 
+const byWorker = (a: { worker_name: string; worker_code: string }, b: { worker_name: string; worker_code: string }) =>
+  a.worker_name.localeCompare(b.worker_name, "en", { numeric: true }) || a.worker_code.localeCompare(b.worker_code);
+
 /** Every worker's month, by name. */
-export async function loadTimecards(db: Db, month: string): Promise<TimecardSummary[]> {
-  const cards = await fetchAll<Timecard>((afterId, limit) => {
-    const query = db.rpc("timecards", { p_month: `${month}-01` }).select(SUMMARY.join(",") as "*");
+export async function loadTimecards(db: Db, month: string): Promise<ListedTimecard[]> {
+  const [cards, counts] = await Promise.all([
+    fetchAll<Timecard>((afterId, limit) => {
+      const query = db.rpc("timecards", { p_month: `${month}-01` }).select(SUMMARY.join(",") as "*");
+      return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
+    }),
+    fetchAll<{ id: string; to_review: number }>((afterId, limit) => {
+      const query = db.rpc("timecard_review_counts", { p_month: `${month}-01` });
+      return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
+    }),
+  ]);
+  const toReview = new Map(counts.map((c) => [c.id, c.to_review]));
+  return cards.map((c) => ({ ...numbers(c), to_review: c.state === "approved" ? 0 : (toReview.get(c.id) ?? 0) })).sort(byWorker);
+}
+
+/** One day of everyone who has something on it, by name. */
+export async function loadDay(db: Db, day: string): Promise<WorkerDay[]> {
+  const rows = await fetchAll<WorkerDay>((afterId, limit) => {
+    const query = db.rpc("timecards_of_day", { p_day: day });
     return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
   });
-  return cards.map(numbers).sort((a, b) => a.worker_name.localeCompare(b.worker_name, "en", { numeric: true }) || a.worker_code.localeCompare(b.worker_code));
+  return rows.sort(byWorker);
 }
 
 /** One worker's month with its days. Check first that the caller may see this worker. */
@@ -35,6 +56,14 @@ export async function loadTimecard(db: Db, workerId: string, month: string): Pro
   const { data, error } = await db.rpc("timecards", { p_month: `${month}-01`, p_worker: workerId });
   if (error) throw new Error(`Could not load the timecard: ${error.message}`);
   return data[0] ? numbers(data[0]) : null;
+}
+
+/** The days that an admin reviewed, each with the content they saw. Never who: this is for the worker. */
+export async function loadChecked(db: Db, workerId: string, month: string): Promise<Map<string, string>> {
+  const days = monthDays(month);
+  const { data, error } = await db.from("timecard_last_reviews").select("day, content").eq("worker_id", workerId).gte("day", days[0]).lte("day", days[days.length - 1]);
+  if (error) throw new Error(`Could not load the reviewed days: ${error.message}`);
+  return new Map(data.map((r) => [r.day, r.content]));
 }
 
 export async function loadHolidays(db: Db, from: string, to: string): Promise<PublicHoliday[]> {

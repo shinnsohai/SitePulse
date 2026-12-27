@@ -579,6 +579,35 @@ export type TimecardSign = {
   reason: string | null;
   signed_at: string;
 };
+/** An admin's mark that a day was looked at, with the hours as they were then. It locks nothing. */
+export type TimecardReview = {
+  id: string;
+  worker_id: string;
+  day: string;
+  nt: number;
+  ot: number;
+  bonus: number;
+  other: number;
+  packages: string;
+  content: string;
+  reviewed_by_name: string;
+  reviewed_at: string;
+  undone_at: string | null;
+  undone_by_name: string | null;
+};
+/** One worker's day in the daily check. */
+export type WorkerDay = {
+  /** The worker's. */
+  id: string;
+  worker_code: string;
+  worker_name: string;
+  trade: string | null;
+  /** The month is approved, so nothing in it can change. */
+  approved: boolean;
+  day: TimecardDay;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+};
 export type TimecardApproval = {
   id: string;
   worker_id: string;
@@ -621,6 +650,7 @@ export type Database = {
       public_holidays: Table<PublicHoliday, keyof PublicHoliday>;
       timecard_signs: Table<TimecardSign, never>;
       timecard_approvals: Table<TimecardApproval, never>;
+      timecard_reviews: Table<TimecardReview, never>;
       timecard_early_closings: Table<TimecardEarlyClosing, never>;
       permits: Table<ListItem, "name">;
       ppe_items: Table<ListItem, "name">;
@@ -670,6 +700,7 @@ export type Database = {
       document_expiry: { Row: DocumentExpiry; Relationships: [] };
       notice_audience: { Row: NoticeReader; Relationships: [] };
       notices_report: { Row: NoticeRow; Relationships: [] };
+      timecard_last_reviews: { Row: TimecardReview; Relationships: [] };
       early_closings_to_review: { Row: TimecardEarlyClosing & { worker_code: string; worker_name: string }; Relationships: [] };
       late_clock_ins: { Row: LateClockIn; Relationships: [] };
       leave_report: { Row: LeaveRow; Relationships: [] };
@@ -706,6 +737,11 @@ export type Database = {
       approve_timecards: { Args: { p_month: string; p_seen: Record<string, string> }; Returns: undefined };
       reopen_timecard: { Args: { p_worker: string; p_month: string; p_reason: string }; Returns: undefined };
       close_timecards_early: { Args: { p_workers: string[]; p_last_day: string; p_kind: EarlyKind; p_note?: string }; Returns: undefined };
+      timecard_review_counts: { Args: { p_month: string }; Returns: { id: string; to_review: number }[] };
+      timecards_of_day: { Args: { p_day: string }; Returns: WorkerDay[] };
+      review_timecard_days: { Args: { p_seen: Record<string, Record<string, string>> }; Returns: number };
+      review_timecard_months: { Args: { p_month: string; p_seen: Record<string, string> }; Returns: number };
+      undo_timecard_review: { Args: { p_worker: string; p_day: string }; Returns: undefined };
       cancel_early_closing: { Args: { p_worker: string; p_month: string }; Returns: undefined };
       open_leave_photo: { Args: { p_id: string }; Returns: string | null };
       claim_clock_reminders: { Args: Record<never, never>; Returns: DueReminder[] };

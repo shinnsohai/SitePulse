@@ -91,6 +91,39 @@ export async function reopenTimecard(workerId: string, month: string, reason: st
   return done(error);
 }
 
+const left = (n: number, what: string): ActionResult => ({
+  ok: false,
+  error: `The hours of ${n} ${n === 1 ? what : `${what}s`} changed while you looked, so ${n === 1 ? "it is" : "they are"} not marked. Look again.`,
+});
+
+/** Marks days as reviewed. Those whose hours changed since they were shown are left out, and the answer says so. */
+export async function reviewDays(seen: Record<string, Record<string, string>>): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const parsed = z.record(id, seenSchema).refine((s) => Object.keys(s).length > 0, "Choose at least one.").safeParse(seen);
+  if (!parsed.success) return invalid(parsed.error);
+  const { data, error } = await supabase.rpc("review_timecard_days", { p_seen: parsed.data });
+  const result = done(error);
+  return result.ok && data ? left(data, "day") : result;
+}
+
+/** The same for every finished day in these workers' months. */
+export async function reviewMonths(month: string, seen: Record<string, string>): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const parsed = z.object({ month: monthSchema, seen: seenSchema }).safeParse({ month, seen });
+  if (!parsed.success) return invalid(parsed.error);
+  const { data, error } = await supabase.rpc("review_timecard_months", { p_month: `${parsed.data.month}-01`, p_seen: parsed.data.seen });
+  const result = done(error);
+  return result.ok && data ? left(data, "worker") : result;
+}
+
+export async function undoReview(workerId: string, day: string): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const parsed = z.object({ workerId: id, day: z.iso.date() }).safeParse({ workerId, day });
+  if (!parsed.success) return UNKNOWN;
+  const { error } = await supabase.rpc("undo_timecard_review", { p_worker: parsed.data.workerId, p_day: parsed.data.day });
+  return done(error);
+}
+
 /** Lets these workers sign and be approved before the month ends. All of them, or none. */
 export async function closeEarly(workerIds: string[], input: z.input<typeof earlyClosingSchema>): Promise<ActionResult> {
   const { supabase } = await requireAdmin();

@@ -20,10 +20,11 @@ export default async function TimecardPage(p: { params: Promise<{ worker: string
   const month = parseMonth(await p.searchParams);
   const days = monthDays(month);
   const last = days[days.length - 1];
-  const [card, holidays, signs, approvals, closings, signature] = await Promise.all([
+  const [card, holidays, signs, reviews, approvals, closings, signature] = await Promise.all([
     loadTimecard(supabase, worker.data, month),
     loadHolidays(supabase, days[0], last),
     supabase.from("timecard_signs").select("*").eq("worker_id", worker.data).gte("day", days[0]).lte("day", last).order("signed_at", { ascending: false }),
+    supabase.from("timecard_reviews").select("*").eq("worker_id", worker.data).gte("day", days[0]).lte("day", last).order("reviewed_at", { ascending: false }),
     supabase
       .from("timecard_approvals")
       .select("id, worker_id, month, admin_name, approved_at, reopened_at, reopened_by_name, reopen_reason")
@@ -31,13 +32,13 @@ export default async function TimecardPage(p: { params: Promise<{ worker: string
     supabase.from("timecard_early_closings").select("*").eq("worker_id", worker.data).eq("month", days[0]).order("closed_at", { ascending: false }),
     loadSignature({ admin_id: adminId }),
   ]);
-  const error = signs.error ?? approvals.error ?? closings.error;
+  const error = signs.error ?? reviews.error ?? approvals.error ?? closings.error;
   if (error) throw new Error(`Could not load the history of this timecard: ${error.message}`);
   if (!card) notFound();
   return (
     <TimecardDetail
       card={card} month={month} today={sgDate(new Date())} holidays={holidays} isSuper={isSuper} hasSignature={signature !== null}
-      signs={signs.data ?? []} approvals={approvals.data ?? []} closings={closings.data ?? []}
+      signs={signs.data ?? []} reviews={reviews.data ?? []} approvals={approvals.data ?? []} closings={closings.data ?? []}
     />
   );
 }

@@ -81,7 +81,7 @@ beforeAll(async () => {
 }, 30_000);
 
 beforeEach(async () => {
-  await db.exec(`delete from timecard_early_closings; delete from timecard_approvals; delete from timecard_month_signs; delete from timecard_signs; delete from timecard_adjustments;
+  await db.exec(`delete from timecard_reviews; delete from timecard_early_closings; delete from timecard_approvals; delete from timecard_month_signs; delete from timecard_signs; delete from timecard_adjustments;
     delete from late_decisions; delete from attendance_corrections; delete from attendance_logs; delete from leave_requests; delete from signatures;
     delete from package_times where from_date > '2000-01-01'; delete from meal_breaks where from_date > '2000-01-01';
     insert into signatures (worker_id, file) values ('${worker}', 'w1.png'), ('${other}', 'w2.png');
@@ -416,5 +416,84 @@ describe("closing a month early", () => {
     await expect(close(11, { uid: OUTSIDER })).rejects.toThrow("Only an admin");
     await expect(server(`select close_timecards_early('{${worker}}', '${day(11)}', 'Leave')`)).rejects.toThrow("permission denied");
     expect(await as(OUTSIDER, "select * from early_closings_to_review")).toEqual([]);
+  });
+});
+
+describe("reviewing days", () => {
+  const contents = async (who = worker, ...only: number[]) =>
+    Object.fromEntries((await days(who)).filter((d) => only.length === 0 || only.some((n) => d.day === day(n))).map((d) => [d.day, d.content]));
+  /** Gives how many days were left out. */
+  const review = async (seen: Record<string, Record<string, string>>, uid = ADMIN) =>
+    (await as<{ left: number }>(uid, `select review_timecard_days('${JSON.stringify(seen)}') as left`))[0].left;
+  const toReview = async (who = worker) =>
+    (await as<{ to_review: number }>(ADMIN, `select to_review from timecard_review_counts('${MONTH}') where id = '${who}'`))[0]?.to_review ?? 0;
+  const ofDay = (n: number) =>
+    as<{ id: string; approved: boolean; day: Day; reviewed_by_name: string | null }>(ADMIN, `select * from timecards_of_day('${day(n)}')`);
+
+  it("reviews a finished day before or after the worker signs it, and signing keeps the review", async () => {
+    await clock(2, "08:00", "20:00");
+    await clock(3, "08:00", "20:00");
+    expect(await toReview()).toBe(2);
+    expect(await review({ [worker]: await contents(worker, 2) })).toBe(0);
+    await signAll();
+    expect(await toReview()).toBe(1);
+    await review({ [worker]: await contents() });
+    await review({ [worker]: await contents() }); // a second tap
+    expect([await toReview(), await count("timecard_reviews")]).toEqual([0, 2]);
+  });
+  it("leaves out a day without a clock-out, and one whose hours changed on the way", async () => {
+    await clock(2, "08:00", null);
+    await clock(3, "08:00", "20:00");
+    await clock(4, "08:00", "20:00");
+    const old = await contents();
+    await as(ADMIN, `select adjust_timecard('${worker}', '${day(4)}', 1, 'x')`);
+    expect(await review({ [worker]: old })).toBe(2);
+    expect((await as<{ day: string }>(ADMIN, "select day::text from timecard_last_reviews")).map((r) => r.day)).toEqual([day(3)]);
+  });
+  it("asks for a new review when the hours change", async () => {
+    await clock(2, "08:00", "20:00");
+    await review({ [worker]: await contents() });
+    expect((await ofDay(2))[0]).toMatchObject({ id: worker, approved: false, reviewed_by_name: "Ben Admin" });
+    await as(ADMIN, `select adjust_timecard('${worker}', '${day(2)}', -1, 'Left the site')`);
+    expect(await toReview()).toBe(1);
+    expect((await ofDay(2))[0].reviewed_by_name).toBeNull();
+  });
+  it("reviews the whole month of several workers at once, but not one that changed on the way", async () => {
+    await clock(2, "08:00", "20:00");
+    await clock(3, "08:00", null);
+    await clock(2, "08:00", "20:00", { who: other });
+    const shown = JSON.stringify({ [worker]: (await card()).content, [other]: (await card(other)).content });
+    await clock(4, "08:00", "20:00", { who: other });
+    const [{ left }] = await as<{ left: number }>(ADMIN, `select review_timecard_months('${MONTH}', '${shown}') as left`);
+    expect([left, await toReview(), await toReview(other)]).toEqual([1, 0, 2]);
+  });
+  it("can be undone, and locks nothing", async () => {
+    await clock(2, "08:00", "20:00");
+    await review({ [worker]: await contents() });
+    await as(ADMIN, `select undo_timecard_review('${worker}', '${day(2)}')`);
+    expect(await toReview()).toBe(1);
+    await expect(as(ADMIN, `select undo_timecard_review('${worker}', '${day(2)}')`)).rejects.toThrow("not reviewed any more");
+    await review({ [worker]: await contents() });
+    expect(await toReview()).toBe(0);
+  });
+  it("does not have to come before the approval, which ends reviewing", async () => {
+    await clock(2, "08:00", "20:00");
+    await clock(3, "08:00", "20:00");
+    await review({ [worker]: await contents(worker, 2) });
+    await signAll();
+    await approve(worker);
+    await expect(review({ [worker]: await contents() })).rejects.toThrow("is approved");
+    await expect(as(ADMIN, `select undo_timecard_review('${worker}', '${day(2)}')`)).rejects.toThrow("is approved");
+    expect((await ofDay(2))[0]).toMatchObject({ approved: true, reviewed_by_name: "Ben Admin", day: { nt: 8 } });
+  });
+  it("is for admins only", async () => {
+    await clock(2, "08:00", "20:00");
+    const seen = { [worker]: await contents() };
+    await expect(review(seen, OUTSIDER)).rejects.toThrow("Only an admin");
+    await expect(as(OUTSIDER, `select review_timecard_months('${MONTH}', '{}')`)).rejects.toThrow("Only an admin");
+    await expect(as(OUTSIDER, `select undo_timecard_review('${worker}', '${day(2)}')`)).rejects.toThrow("Only an admin");
+    await review(seen);
+    expect(await as(OUTSIDER, "select * from timecard_last_reviews")).toEqual([]);
+    expect(await as(OUTSIDER, `select * from timecards_of_day('${day(2)}')`)).toEqual([]);
   });
 });
