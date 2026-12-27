@@ -9,11 +9,12 @@ import { ExpiringDocuments } from "@/components/admin/expiry";
 import { PendingLeave } from "@/components/admin/leave";
 import { LocationAlerts } from "@/components/admin/location-alerts";
 import { PpeStatus } from "@/components/admin/ppe-status";
+import { WaitingCertificates, WaitingFaces } from "@/components/admin/to-check";
 import { StillClockedInList } from "@/components/admin/still-clocked-in";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/admin-auth";
-import { loadCorrections, loadDetailReports, loadDeviceAlerts, loadExpiring, loadLocationAlerts, loadPendingLeave, loadPpe, loadStillClockedIn } from "@/lib/admin-data";
+import { loadCorrections, loadDetailReports, loadDeviceAlerts, loadExpiring, loadLocationAlerts, loadPendingLeave, loadPpe, loadStillClockedIn, loadWaitingCertificates, loadWaitingFaces } from "@/lib/admin-data";
 import { flagMissedClockOuts } from "@/lib/attendance";
 import {
   FLAGS,
@@ -46,7 +47,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const week = Array.from({ length: 7 }, (_, i) => addDays(day, i - 6));
 
   const activeWorkers = supabase.from("workers").select("id", { count: "exact", head: true }).eq("is_active", true);
-  const [{ packages, subPackages }, trades, active, ppe, location, devices, corrections, leave, stillIn, reports, expiring, rows, trend] = await Promise.all([
+  const [{ packages, subPackages }, trades, active, ppe, location, devices, corrections, leave, stillIn, reports, expiring, waiting, faces, rows, trend] = await Promise.all([
     loadPackages(),
     loadList("trades"),
     filters.trades.length ? activeWorkers.or(tradeCondition(filters.trades)) : activeWorkers,
@@ -58,6 +59,8 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
     loadStillClockedIn(supabase),
     loadDetailReports(supabase),
     loadExpiring(supabase, today),
+    loadWaitingCertificates(supabase),
+    loadWaitingFaces(supabase),
     fetchReport(supabase, filters),
     Promise.all(
       week.map(async (date) => {
@@ -96,6 +99,8 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       </div>
       <Corrections {...corrections} />
       <PendingLeave {...leave} />
+      <WaitingCertificates {...waiting} today={today} />
+      <WaitingFaces {...faces} />
       <StillClockedInList {...stillIn} />
       <DetailReports {...reports} />
       <ExpiringDocuments {...expiring} today={today} />

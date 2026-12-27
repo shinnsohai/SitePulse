@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { isDate, sgDate } from "@/lib/dates";
+import { NO_EXPIRY } from "@/lib/certificates";
+import { MAX_CERTIFICATE_FILES } from "@/lib/photo-limits";
 import { LEAVE_KINDS } from "@/lib/leave";
 
 const text = (label: string, max: number) =>
@@ -43,12 +45,17 @@ const birthDate = z
   )
   .refine((s) => s === null || (s >= "1900-01-01" && s < sgDate(new Date())), "Check the date of birth.");
 
-/** The last valid day of a permit. Empty when nobody has recorded it. */
-const expiryDate = z
-  .string()
-  .transform((s) => toIsoDate(s) || null)
-  .refine((s) => s === null || isRealDate(s), { error: "Enter the expiry date as DD/MM/YYYY.", abort: true })
-  .refine((s) => s === null || (s >= "2000-01-01" && s < "2100-01-01"), "Check the expiry date.");
+const isExpiryDate = <T extends z.ZodType<string | null>>(read: T) =>
+  read
+    .refine((s) => s === null || s === NO_EXPIRY || isRealDate(s), { error: "Enter the expiry date as DD/MM/YYYY.", abort: true })
+    .refine((s) => s === null || s === NO_EXPIRY || (s >= "2000-01-01" && s < "2100-01-01"), "Check the expiry date.");
+/** The last valid day of a certificate or work permit. Empty when nobody has recorded it. */
+const expiryDate = isExpiryDate(z.string().transform((s) => toIsoDate(s) || null)).refine((s) => s !== NO_EXPIRY, "Enter the expiry date as DD/MM/YYYY.");
+
+/** A certificate's date, or NO_EXPIRY. */
+const certificateExpiry = isExpiryDate(
+  z.string().transform((s) => (/^(none|no expiry|no expiry date)$/i.test(s.trim()) ? NO_EXPIRY : toIsoDate(s) || null)),
+);
 
 export const workerSchema = z.object({
   worker_code: code("Worker ID"),
@@ -64,9 +71,9 @@ export const workerSchema = z.object({
   named_employer: optional("named employer", 120),
   wp_no: optional("WP No", 20),
   wp_expires_on: expiryDate,
-  /** By the permit's name. The database drops the date of a permit that the worker does not have. */
+  /** By the certificate's name. The database drops the date of one that the worker does not have. */
   permit_expiry: z
-    .record(z.string().max(80), expiryDate)
+    .record(z.string().max(80), certificateExpiry)
     .transform((dates) => Object.fromEntries(Object.entries(dates).filter((e): e is [string, string] => e[1] !== null))),
   nationality: optional("nationality"),
   sites: names,
@@ -121,6 +128,27 @@ export const addedDaySchema = z.object({
   package_id: z.uuid("Choose the package."),
   sub_package_id: z.uuid("Choose the area."),
 });
+
+const certificateFields = {
+  /** Which of the three the expiry is. */
+  expiry: z.enum(["date", "none", "unknown"], "Choose the expiry date."),
+  expires_on: z.string().optional(),
+};
+const withExpiry = <T extends { expiry: "date" | "none" | "unknown"; expires_on?: string }>({ expiry, expires_on, ...rest }: T, ctx: z.RefinementCtx) => {
+  const date = expiryDate.safeParse(expiry === "date" ? (expires_on ?? "") : "");
+  if (!date.success || (expiry === "date" && !date.data)) {
+    ctx.addIssue({ code: "custom", message: date.success ? "Choose the expiry date." : date.error.issues[0].message });
+    return z.NEVER;
+  }
+  return { ...rest, expires_on: date.data, no_expiry: expiry === "none" };
+};
+const certificateFiles = z.array(z.string().max(120)).max(MAX_CERTIFICATE_FILES, "There are too many files.");
+export const certificateSchema = z
+  .object({ permit_id: z.uuid("Choose the certificate."), files: certificateFiles, ...certificateFields })
+  .transform(withExpiry);
+export type CertificateInput = z.input<typeof certificateSchema>;
+/** An admin may correct the date that a worker gave while accepting the certificate. */
+export const certificateExpirySchema = z.object(certificateFields).transform(withExpiry);
 
 export const damageNoteSchema = text("problem", 300);
 

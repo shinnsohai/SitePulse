@@ -26,12 +26,16 @@ _Avoid_: Password, passcode, pass
 The kind of work or position a worker is employed for, such as Rigger or Lifting Supervisor, chosen from a list the admin keeps. Screens call it "Trade / designation". An attendance record keeps the trade the worker had at clock-in.
 _Avoid_: Role, job, skill
 
-**Permit**:
-A kind of work a worker is allowed to do, such as Hot Work, chosen from a list the admin keeps. A worker can have several.
-_Avoid_: Work permit, which is the WP No
+**Certificate**:
+Proof that a worker may do a kind of work, such as Hot Work, chosen from a list the admin keeps. It has an expiry and can have photos or PDFs. A worker can hold several, but one of each kind. A renewal takes its place, and the older copy is kept.
+_Avoid_: Permit (the older name), work permit (that is the WP No)
+
+**Waiting for check**:
+Said of a certificate or a new face that a worker sent and no admin has accepted or rejected yet. Until then the one held before still counts.
+_Avoid_: Pending, submitted
 
 **Expiry date**:
-The last day on which a permit or work permit is valid. It is "Not recorded" until an admin enters it.
+The last day on which a certificate or work permit is valid. A certificate that never ends has "No expiry". Where nobody has entered anything it is "Not recorded".
 _Avoid_: Due date, renewal date
 
 **Detail report**:
@@ -125,6 +129,10 @@ _Avoid_: Alert (alerts go to admins), notice
 **Enrolment**:
 The one-time capture of a worker's face that later scans are compared with.
 _Avoid_: Registration (that is an admin adding the worker)
+
+**Face change**:
+A new face that a worker sends to replace the enrolled one. The old face works until an admin has compared both photos and accepted it.
+_Avoid_: Enrolment, which is the first capture
 
 **Face distance**:
 How far a live face is from the enrolled face. Lower is closer, and below the threshold is a match.

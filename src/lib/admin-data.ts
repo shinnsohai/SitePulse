@@ -1,10 +1,11 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { CorrectionRow, Database, DetailReportRow, DeviceAlertRow, DocumentExpiry, LeaveRow, LocationAlert, PpeReportRow, StillClockedIn } from "@/lib/database.types";
+import type { CertificateRow, CorrectionRow, Database, DetailReportRow, DeviceAlertRow, DocumentExpiry, FaceChangeRow, LeaveRow, LocationAlert, PpeReportRow, StillClockedIn } from "@/lib/database.types";
 import { addDays } from "@/lib/dates";
 import { WARN_DAYS } from "@/lib/expiry";
 import { fetchAll } from "@/lib/fetch-all";
-import { createServiceClient } from "@/lib/supabase/service";
+import { signPhotos } from "@/lib/photos";
+import { createServiceClient, FACE_BUCKET } from "@/lib/supabase/service";
 
 /** Every PPE record, or only what workers hold now. */
 export function loadPpe(supabase: SupabaseClient<Database>, { current = false } = {}) {
@@ -43,6 +44,37 @@ export async function loadCorrections(
     .limit(ALERTS_SHOWN);
   if (error) throw new Error(`Could not load corrections: ${error.message}`);
   return { requests: data, total: count ?? data.length };
+}
+
+/** Certificates that workers sent and nobody has checked, oldest first. */
+export async function loadWaitingCertificates(
+  supabase: SupabaseClient<Database>,
+): Promise<{ certificates: CertificateRow[]; total: number }> {
+  const { data, count, error } = await supabase
+    .from("certificates_report")
+    .select("*", { count: "exact" })
+    .eq("status", "Waiting")
+    .order("created_at")
+    .limit(ALERTS_SHOWN);
+  if (error) throw new Error(`Could not load certificates: ${error.message}`);
+  return { certificates: data, total: count ?? data.length };
+}
+
+export type WaitingFace = FaceChangeRow & { photoLink: string | null; currentLink: string | null };
+/** New faces that nobody has compared yet, oldest first, with links to both photos. */
+export async function loadWaitingFaces(supabase: SupabaseClient<Database>): Promise<{ faces: WaitingFace[]; total: number }> {
+  const { data, count, error } = await supabase
+    .from("face_changes_report")
+    .select("*", { count: "exact" })
+    .eq("status", "Waiting")
+    .order("created_at")
+    .limit(ALERTS_SHOWN);
+  if (error) throw new Error(`Could not load new faces: ${error.message}`);
+  const links = await signPhotos(supabase, FACE_BUCKET, data.flatMap((f) => [f.photo, f.current_photo]));
+  return {
+    faces: data.map((f) => ({ ...f, photoLink: links[f.photo] ?? null, currentLink: links[f.current_photo ?? ""] ?? null })),
+    total: count ?? data.length,
+  };
 }
 
 /** Leave that nobody has decided, oldest request first. */

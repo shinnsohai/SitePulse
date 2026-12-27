@@ -3,6 +3,7 @@ import { WorkersManager } from "@/components/admin/workers-manager";
 import { requireAdmin } from "@/lib/admin-auth";
 import { loadPpe } from "@/lib/admin-data";
 import { sgDate } from "@/lib/dates";
+import { NO_EXPIRY } from "@/lib/certificates";
 import { expiryStep } from "@/lib/expiry";
 import { fetchAll } from "@/lib/fetch-all";
 import { signPhotos } from "@/lib/photos";
@@ -43,7 +44,7 @@ export default async function WorkersPage({ searchParams }: PageProps<"/admin/wo
         face: faces[face_reference_url ?? ""] ?? null,
         ppe: items.map((r) => ({ item: r.item_name, sub: r.sub_item_name })),
         ppe_issued: items.map((r) => r.item_name),
-        expiring: [w.wp_expires_on, ...Object.values(w.permit_expiry)].some((date) => date && expiryStep(date, today)),
+        expiring: [w.wp_expires_on, ...Object.values(w.permit_expiry)].some((date) => date && date !== NO_EXPIRY && expiryStep(date, today)),
         undated: Boolean(w.wp_no && !w.wp_expires_on) || w.permits.some((name) => !w.permit_expiry[name]),
         missing: missingDetails({ ...w, sites: workerSites(w, packages), ppe_issued: items.map((r) => r.item_name) }),
       };

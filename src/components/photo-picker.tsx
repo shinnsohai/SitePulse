@@ -1,19 +1,24 @@
 "use client";
 
-import { Camera, ImageOff, Images, RefreshCw, Trash2 } from "lucide-react";
+import { Camera, FileText, ImageOff, Images, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import type { ActionResult } from "@/lib/action-result";
+import { isPdf } from "@/lib/certificates";
 import { useTranslator } from "@/lib/i18n/client";
 import { shrinkPhoto } from "@/lib/photo-client";
 import { MAX_PHOTO_MB, MAX_PHOTOS } from "@/lib/photo-limits";
 import { cn } from "@/lib/utils";
 
 /** A new picture holds a blob; one that is already saved holds its path. */
-type Photo = { key: string; url: string | null; blob?: Blob; path?: string };
+type Photo = { key: string; url: string | null; blob?: Blob; path?: string; pdf?: boolean };
 
-const savedPhoto = ({ path, url }: { path: string; url: string | null }): Photo => ({ key: path, path, url });
+const savedPhoto = ({ path, url }: { path: string; url: string | null }): Photo => ({ key: path, path, url, pdf: isPdf(path) });
+
+/** A certificate has small print, and goes straight to storage, so its photos may be bigger. */
+const DOCUMENT = { maxSide: 2200, maxBytes: 2_500_000 };
 
 /** Photos being put together before a form is submitted. Nothing is uploaded until then. */
-export function usePhotoDraft(max = MAX_PHOTOS, saved: { path: string; url: string | null }[] = []) {
+export function usePhotoDraft(max = MAX_PHOTOS, saved: { path: string; url: string | null }[] = [], { pdf = false } = {}) {
   const { t } = useTranslator();
   const [photos, setPhotos] = useState<Photo[]>(() => saved.map(savedPhoto));
   const [busy, setBusy] = useState(false);
@@ -27,19 +32,21 @@ export function usePhotoDraft(max = MAX_PHOTOS, saved: { path: string; url: stri
   /** Adds the files, or puts the first one in place of `replaceKey`. */
   async function add(files: File[], replaceKey?: string) {
     const room = replaceKey ? 1 : max - photos.length;
-    const problems = files.length > room ? [max === 1 ? t("You can add one photo.") : t("You can add up to {max} photos.", { max })] : [];
+    const tooMany = max === 1 ? t("You can add one photo.") : t(pdf ? "You can add up to {max} files." : "You can add up to {max} photos.", { max });
+    const problems = files.length > room ? [tooMany] : [];
     setBusy(true);
     const made: Photo[] = [];
     // One at a time: large photos take a lot of memory on a phone.
     for (const file of files.slice(0, room)) {
-      const result = await shrinkPhoto(file);
+      const isDocument = pdf && file.type === "application/pdf";
+      const result = isDocument ? checkPdf(file) : await shrinkPhoto(file, pdf ? DOCUMENT : undefined);
       if ("error" in result) {
         problems.push(t(result.error, { name: file.name, mb: MAX_PHOTO_MB }));
         continue;
       }
       const url = URL.createObjectURL(result.blob);
       urls.current.push(url);
-      made.push({ key: url, url, blob: result.blob });
+      made.push({ key: url, url, blob: result.blob, pdf: isDocument });
     }
     setPhotos((list) =>
       replaceKey ? list.map((p) => (p.key === replaceKey ? (made[0] ?? p) : p)) : [...list, ...made],
@@ -50,6 +57,7 @@ export function usePhotoDraft(max = MAX_PHOTOS, saved: { path: string; url: stri
 
   return {
     max,
+    pdf,
     photos,
     busy,
     error,
@@ -65,7 +73,29 @@ export function usePhotoDraft(max = MAX_PHOTOS, saved: { path: string; url: stri
         else if (p.path) form.append("keep", p.path);
       }
     },
+    /** Sends the new files straight to storage, and gives the paths of all of them in order. */
+    async upload(start: (kinds: ("jpg" | "pdf")[]) => Promise<ActionResult<{ path: string; url: string }[]>>): Promise<ActionResult<string[]>> {
+      const fresh = photos.filter((p) => p.blob);
+      const links = fresh.length > 0 ? await start(fresh.map((p) => (p.pdf ? "pdf" : "jpg"))) : { ok: true as const, data: [] };
+      if (!links.ok) return links;
+      const sent = await Promise.all(
+        fresh.map(async (p, i) => {
+          const response = await fetch(links.data[i].url, {
+            method: "PUT",
+            headers: { "content-type": p.pdf ? "application/pdf" : "image/jpeg" },
+            body: p.blob,
+          }).catch(() => null);
+          return response?.ok ?? false;
+        }),
+      );
+      if (sent.includes(false)) return { ok: false, error: "A file did not arrive. Choose it again." };
+      return { ok: true, data: photos.map((p) => p.path ?? links.data[fresh.indexOf(p)].path) };
+    },
   };
+}
+
+function checkPdf(file: File): { blob: Blob } | { error: "{name} is larger than {mb} MB." } {
+  return file.size > MAX_PHOTO_MB * 1024 * 1024 ? { error: "{name} is larger than {mb} MB." } : { blob: file };
 }
 
 type Props = {
@@ -93,7 +123,11 @@ export function PhotoPicker({ label, draft, hint, large }: Props) {
           {draft.photos.map((p, i) => (
             <li key={p.key} className="space-y-2">
               <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-muted">
-                {p.url ? (
+                {p.pdf ? (
+                  <a href={p.url ?? undefined} target="_blank" rel="noreferrer" className="flex flex-col items-center gap-1 font-semibold underline underline-offset-4">
+                    <FileText aria-hidden className="size-8" /> PDF {i + 1}
+                  </a>
+                ) : p.url ? (
                   // eslint-disable-next-line @next/next/no-img-element -- a local preview or a private link
                   <img src={p.url} alt={t("Photo {n}", { n: i + 1 })} className="size-full object-contain" />
                 ) : (
@@ -104,7 +138,7 @@ export function PhotoPicker({ label, draft, hint, large }: Props) {
                 <label className={small}>
                   <RefreshCw aria-hidden className="size-4" />
                   <span className="sr-only">{t("Change photo {n}", { n: i + 1 })}</span>
-                  <FileInput onFiles={(files) => draft.add(files, p.key)} />
+                  <FileInput pdf={draft.pdf} onFiles={(files) => draft.add(files, p.key)} />
                 </label>
                 <button
                   type="button"
@@ -124,13 +158,13 @@ export function PhotoPicker({ label, draft, hint, large }: Props) {
           {/* Some phones offer only the gallery unless the camera is asked for. */}
           {large && (
             <label className={cn(control, "min-h-14 text-lg")}>
-              <Camera aria-hidden className="size-5" /> {t("Take photo")}
+              <Camera aria-hidden className="size-5 shrink-0" /> {t("Take photo")}
               <FileInput camera onFiles={(files) => draft.add(files)} />
             </label>
           )}
-          <label className={cn(control, large ? "min-h-14 text-lg" : "min-h-10 text-sm")}>
-            <Images aria-hidden className="size-5" /> {t(draft.busy ? "Reading photos…" : large ? "Choose photos" : "Add photos")}
-            <FileInput multiple={draft.max > 1} onFiles={(files) => draft.add(files)} />
+          <label className={cn(control, large ? "min-h-14 py-2 text-lg" : "min-h-10 text-sm")}>
+            <Images aria-hidden className="size-5 shrink-0" /> {t(draft.busy ? "Reading photos…" : draft.pdf ? "Choose photos or PDF" : large ? "Choose photos" : "Add photos")}
+            <FileInput pdf={draft.pdf} multiple={draft.max > 1} onFiles={(files) => draft.add(files)} />
           </label>
         </div>
       )}
@@ -142,11 +176,11 @@ export function PhotoPicker({ label, draft, hint, large }: Props) {
   );
 }
 
-function FileInput({ multiple, camera, onFiles }: { multiple?: boolean; camera?: boolean; onFiles: (files: File[]) => void }) {
+function FileInput({ multiple, camera, pdf, onFiles }: { multiple?: boolean; camera?: boolean; pdf?: boolean; onFiles: (files: File[]) => void }) {
   return (
     <input
       type="file"
-      accept="image/*"
+      accept={pdf ? "image/*,application/pdf" : "image/*"}
       multiple={multiple}
       capture={camera ? "environment" : undefined}
       className="sr-only"

@@ -10,13 +10,16 @@ export type Worker = {
   pass_hash: string;
   trade: string | null;
   fin: string | null;
-  /** Names from the permits list. */
+  /**
+   * Names of the certificates they hold now, from the permits list. The database
+   * keeps this and permit_expiry in step with the certificates table, both ways.
+   */
   permits: string[];
   named_employer: string | null;
   wp_no: string | null;
   /** The last valid day of the work permit. */
   wp_expires_on: string | null;
-  /** The last valid day of each permit, by name. One left out has no date recorded. */
+  /** The last valid day of each certificate by name, or "none" if it has no expiry. One left out has no date recorded. */
   permit_expiry: Record<string, string>;
   nationality: string | null;
   date_of_birth: string | null;
@@ -145,6 +148,59 @@ export type CorrectionRow = Correction & {
   worker_name: string;
   package_name: string;
   sub_package_name: string;
+};
+
+/** One copy of a certificate that a worker holds, held before, or sent to be checked. */
+export type Certificate = {
+  id: string;
+  worker_id: string;
+  /** Its name, in the permits list. */
+  permit_id: string;
+  /** The last valid day. Empty and not "no expiry" means not recorded. */
+  expires_on: string | null;
+  no_expiry: boolean;
+  /** Object paths inside the private certificates bucket: photos and PDFs. */
+  files: string[];
+  status: "Waiting" | "Accepted" | "Rejected";
+  sent_by_worker: boolean;
+  added_by_name: string | null;
+  decided_at: string | null;
+  decided_by_name: string | null;
+  decision_note: string | null;
+  /** When a newer copy replaced it or an admin removed it. */
+  ended_at: string | null;
+  created_at: string;
+};
+export type CertificateRow = Certificate & {
+  certificate: string;
+  worker_code: string;
+  worker_name: string;
+  trade: string | null;
+  worker_is_active: boolean;
+};
+
+/** A new face that a worker sent. The old one works until an admin accepts it. */
+export type FaceChange = {
+  id: string;
+  worker_id: string;
+  /** Only while it waits. Signed-in people cannot read it. */
+  descriptor: number[] | null;
+  /** Object path inside the private face-captures bucket. */
+  photo: string;
+  /** The photo it replaced. */
+  old_photo: string | null;
+  /** How far it is from the old face. Lower is closer. */
+  match_score: number | null;
+  status: "Waiting" | "Accepted" | "Rejected";
+  decided_at: string | null;
+  decided_by_name: string | null;
+  decision_note: string | null;
+  created_at: string;
+};
+export type FaceChangeRow = Pick<FaceChange, "id" | "worker_id" | "photo" | "match_score" | "status" | "created_at"> & {
+  worker_code: string;
+  worker_name: string;
+  current_photo: string | null;
 };
 
 /** One recorded expiry date of an active worker. */
@@ -408,6 +464,8 @@ export type Database = {
         Correction,
         "worker_id" | "attendance_date" | "shift" | "package_id" | "sub_package_id" | "asked_in_at" | "asked_out_at" | "reason"
       >;
+      certificates: Table<Certificate, "worker_id" | "permit_id">;
+      face_changes: Table<FaceChange, "worker_id" | "photo">;
       notices: Table<Notice, "body">;
       notice_reads: Table<{ notice_id: string; worker_id: string; read_at: string }, "notice_id" | "worker_id">;
       detail_reports: Table<DetailReport, "worker_id" | "note">;
@@ -428,6 +486,8 @@ export type Database = {
       attendance_report: { Row: AttendanceReportRow; Relationships: [] };
       corrections_report: { Row: CorrectionRow; Relationships: [] };
       detail_reports_report: { Row: DetailReportRow; Relationships: [] };
+      certificates_report: { Row: CertificateRow; Relationships: [] };
+      face_changes_report: { Row: FaceChangeRow; Relationships: [] };
       document_expiry: { Row: DocumentExpiry; Relationships: [] };
       notice_audience: { Row: NoticeReader; Relationships: [] };
       notices_report: { Row: NoticeRow; Relationships: [] };

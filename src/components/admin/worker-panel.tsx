@@ -5,6 +5,7 @@ import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { getWorkerProfile, type WorkerProfile } from "@/app/admin/actions";
 import { BAD, GOOD } from "@/components/admin/badge-tones";
+import { CertificateExpiry, CertificateFiles } from "@/components/admin/certificate-files";
 import { ExpiryBadge } from "@/components/admin/expiry";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -85,19 +86,6 @@ function Details({ profile: p, today }: { profile: WorkerProfile; today: string 
   const rows: [string, ReactNode][] = [
     ["Trade / designation", p.trade],
     ["FIN", p.fin && <span className="font-mono">{p.fin}</span>],
-    [
-      "Permit list",
-      p.permits.length > 0 && (
-        <ul className="space-y-1.5">
-          {p.permits.map((name) => (
-            <li key={name}>
-              {name}
-              <span className="block text-muted-foreground">Expires: {expiry(p.permit_expiry[name])}</span>
-            </li>
-          ))}
-        </ul>
-      ),
-    ],
     ["Named employer", p.named_employer],
     ["WP No", p.wp_no && <span className="font-mono">{p.wp_no}</span>],
     ["WP expiry", (p.wp_no || p.wp_expires_on) && expiry(p.wp_expires_on)],
@@ -119,6 +107,25 @@ function Details({ profile: p, today }: { profile: WorkerProfile; today: string 
           </div>
         ))}
       </dl>
+      <section className="space-y-2">
+        <h3 className="text-base font-semibold">Certificates</h3>
+        {p.certificates.length === 0 && <p className="text-muted-foreground">None recorded.</p>}
+        <ul className="divide-y">
+          {p.certificates.map((c) => (
+            <li key={c.id} className="space-y-2 py-3 first:pt-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium">{c.certificate}</span>
+                {c.status === "Waiting" && <Badge variant="outline">Waiting for check</Badge>}
+              </div>
+              <CertificateExpiry certificate={c} today={today} />
+              <CertificateFiles name={c.certificate} files={c.files} links={c.links} />
+            </li>
+          ))}
+        </ul>
+        <Link href={`/admin/certificates?q=${encodeURIComponent(p.worker_code)}`} className="inline-block underline underline-offset-4">
+          Add or change certificates
+        </Link>
+      </section>
       <section className="space-y-2">
         <h3 className="text-base font-semibold">PPE held now</h3>
         {p.ppe.length === 0 && <p className="text-muted-foreground">None recorded.</p>}

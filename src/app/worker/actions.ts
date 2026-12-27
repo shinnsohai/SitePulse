@@ -18,15 +18,17 @@ import {
   uploadPhoto,
   uploadPhotos,
 } from "@/lib/attendance";
+import { areNewFiles, type UploadLink, uploadLinks } from "@/lib/certificate-files";
 import { decideClock, type FlagReason } from "@/lib/clock-decision";
 import { correctionTimes } from "@/lib/corrections";
 import type { AttendanceStatus, Shift } from "@/lib/database.types";
 import { sgTimestamp } from "@/lib/dates";
 import { identifyDevice, recordDevice } from "@/lib/device";
+import { faceDistance } from "@/lib/face-match";
 import { LANGUAGE_COOKIE, loadLanguage } from "@/lib/i18n/server";
 import { LANGUAGE_CODES } from "@/lib/i18n/translator";
-import { createServiceClient, LEAVE_BUCKET, PPE_BUCKET } from "@/lib/supabase/service";
-import { addedDaySchema, correctionSchema, damageNoteSchema, detailReportSchema, leaveSchema, ownPinSchema, pushSubscriptionSchema, workerPpeSchema } from "@/lib/validation";
+import { CERTIFICATE_BUCKET, createServiceClient, LEAVE_BUCKET, PPE_BUCKET } from "@/lib/supabase/service";
+import { addedDaySchema, type CertificateInput, certificateSchema, correctionSchema, damageNoteSchema, detailReportSchema, leaveSchema, ownPinSchema, pushSubscriptionSchema, workerPpeSchema } from "@/lib/validation";
 import { endWorkerSession, getWorker, startWorkerSession } from "@/lib/worker-session";
 
 const SIGNED_OUT = "You have been signed out. Please sign in again.";
@@ -148,6 +150,84 @@ export async function enrollFace(form: FormData): Promise<ActionResult> {
     console.error("enrollFace failed", e);
     return { ok: false, error: TRY_AGAIN };
   }
+}
+
+/** Sends a new face for an admin to compare. The enrolled one keeps working until then. */
+export async function sendNewFace(form: FormData): Promise<ActionResult> {
+  const worker = await getWorker();
+  if (!worker) return { ok: false, error: SIGNED_OUT };
+  if (!worker.face_descriptor) return { ok: false, error: "Scan your face for enrolment first." };
+  const descriptor = parseDescriptor(form.get("descriptor"));
+  const photo = await readPhoto(form.get("photo"));
+  if (!descriptor || !photo) return { ok: false, error: "The photo was not clear. Try again." };
+  try {
+    const path = `${worker.id}/reference_${randomUUID()}.jpg`;
+    await uploadPhoto(path, photo);
+    const { error } = await createServiceClient().from("face_changes").insert({
+      worker_id: worker.id,
+      descriptor,
+      photo: path,
+      match_score: Math.round(faceDistance(worker.face_descriptor, descriptor) * 1000) / 1000,
+    });
+    if (error) {
+      await removePhoto(path);
+      if (error.code === "23505") return { ok: false, error: "You have already sent a new face. Wait for the check." };
+      throw new Error(error.message);
+    }
+  } catch (e) {
+    console.error("sendNewFace failed", e);
+    return { ok: false, error: TRY_AGAIN };
+  }
+  revalidatePath("/worker/details");
+  return { ok: true };
+}
+
+/** Links to send the photos or PDFs of a certificate to, before sending the certificate itself. */
+export async function startCertificateUpload(kinds: ("jpg" | "pdf")[]): Promise<ActionResult<UploadLink[]>> {
+  const worker = await getWorker();
+  return worker ? uploadLinks(worker.id, kinds) : { ok: false, error: SIGNED_OUT };
+}
+
+/** Sends a certificate, which counts once an admin has accepted it. */
+export async function sendCertificate(input: CertificateInput): Promise<ActionResult> {
+  const worker = await getWorker();
+  if (!worker) return { ok: false, error: SIGNED_OUT };
+  const parsed = certificateSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const { files } = parsed.data;
+  if (files.length === 0) return { ok: false, error: "Add a photo or PDF of the certificate." };
+  if (!(await areNewFiles(worker.id, files))) return { ok: false, error: "A file did not arrive. Choose it again." };
+  const db = createServiceClient();
+  const { data: listed } = await db.from("permits").select("id").eq("id", parsed.data.permit_id).eq("is_active", true).maybeSingle();
+  const { error } = listed
+    ? await db.from("certificates").insert({ worker_id: worker.id, ...parsed.data, status: "Waiting", sent_by_worker: true })
+    : { error: { code: "23503", message: "not in the list" } };
+  if (error) {
+    await removePhotos(files, CERTIFICATE_BUCKET);
+    if (error.code === "23505") return { ok: false, error: "You have already sent this certificate. Wait for the check." };
+    if (error.code === "23503") return { ok: false, error: "Choose the certificate." };
+    console.error("sendCertificate failed", error);
+    return { ok: false, error: TRY_AGAIN };
+  }
+  revalidatePath("/worker/details");
+  return { ok: true };
+}
+
+/** Takes back a certificate that no admin has checked yet. */
+export async function withdrawCertificate(certificateId: string): Promise<ActionResult> {
+  const worker = await getWorker();
+  if (!worker) return { ok: false, error: SIGNED_OUT };
+  const { data, error } = z.uuid().safeParse(certificateId).success
+    ? await createServiceClient().from("certificates").delete().eq("id", certificateId).eq("worker_id", worker.id).eq("status", "Waiting").select("files")
+    : { data: [], error: null };
+  if (error) {
+    console.error("withdrawCertificate failed", error);
+    return { ok: false, error: TRY_AGAIN };
+  }
+  revalidatePath("/worker/details");
+  if (data.length === 0) return { ok: false, error: "Your supervisor has already checked this." };
+  await removePhotos(data[0].files, CERTIFICATE_BUCKET);
+  return { ok: true };
 }
 
 export type Receipt = {

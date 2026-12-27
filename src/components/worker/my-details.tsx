@@ -14,7 +14,6 @@ type Props = {
     full_name: string;
     worker_code: string;
     trade: string | null;
-    permits: { name: string; expires_on: string | null }[];
     /** Each package with its site and the worker's areas. */
     packages: string[];
     sites: string[];
@@ -44,11 +43,6 @@ export function MyDetails({ details: d, report, today, children }: Props) {
         <Row label={t("Name")}>{d.full_name}</Row>
         <Row label={t("Worker ID")}><span className="font-mono">{d.worker_code}</span></Row>
         <Row label={t("Trade")}>{d.trade ?? none}</Row>
-        <Row label={t("Permits for work")}>
-          {d.permits.length > 0 ? (
-            <ul className="space-y-2">{d.permits.map((p) => <li key={p.name}>{p.name}{expiry(p.expires_on)}</li>)}</ul>
-          ) : none}
-        </Row>
         {(d.work_permit || d.wp_expires_on) && (
           <Row label={t("Work permit")}><span className="font-mono">{d.work_permit}</span>{expiry(d.wp_expires_on)}</Row>
         )}

@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { NO_EXPIRY } from "@/lib/certificates";
 import type { ListTable } from "@/lib/reference-data";
 import type { ListItem } from "@/lib/database.types";
 
@@ -25,7 +26,7 @@ const TABS: Record<Tab, { title: string; one: string; example: string; note: str
     example: "Pipe Fitter",
     note: "Renaming a trade also updates past attendance records.",
   },
-  permits: { title: "Permits", one: "permit", example: "Work at Height", note: "Renaming a permit updates every worker who holds it." },
+  permits: { title: "Certificates", one: "certificate", example: "Work at Height", note: "Renaming a certificate updates every worker who holds it." },
   sites: { title: "Sites", one: "site", example: "North Yard", note: "Renaming a site updates every worker assigned to it." },
 };
 
@@ -94,13 +95,14 @@ export function ChecklistField({
   );
 }
 
-/** Permits as tick boxes, each with its expiry date once ticked. Submits "permits", and "expiry:" with the permit's name. */
+/** Certificates as tick boxes, each with its expiry once ticked. Submits "permits", and "expiry:" with the name, which holds a date or NO_EXPIRY. */
 export function PermitsField({ permits, current = [], expiry = {} }: { permits: ListItem[]; current?: string[]; expiry?: Record<string, string> }) {
   const [held, setHeld] = useState(current);
+  const [lasting, setLasting] = useState(current.filter((name) => expiry[name] === NO_EXPIRY));
   const options = permits.filter((p) => p.is_active || current.includes(p.name));
   return (
     <fieldset className="rounded-lg border p-3 sm:col-span-2">
-      <legend className="px-1 text-sm font-medium">Permit list and expiry dates</legend>
+      <legend className="px-1 text-sm font-medium">Certificates and expiry dates</legend>
       {options.length === 0 && (
         <p className="text-sm text-muted-foreground">Nothing in this list yet. An admin can add it first.</p>
       )}
@@ -119,17 +121,36 @@ export function PermitsField({ permits, current = [], expiry = {} }: { permits: 
               {name}
             </label>
             {held.includes(name) && (
-              <Input type="date" name={`expiry:${name}`} aria-label={`Expiry date of ${name}`} defaultValue={expiry[name] ?? ""} className="w-40" />
+              <div className="flex items-center gap-3">
+                <label className="flex min-h-10 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    aria-label={`${name} has no expiry`}
+                    checked={lasting.includes(name)}
+                    onChange={(e) => setLasting(e.target.checked ? [...lasting, name] : lasting.filter((n) => n !== name))}
+                    className="size-4 shrink-0 accent-primary"
+                  />
+                  No expiry
+                </label>
+                {lasting.includes(name) ? (
+                  <input type="hidden" name={`expiry:${name}`} value={NO_EXPIRY} />
+                ) : (
+                  <Input
+                    type="date" name={`expiry:${name}`} aria-label={`Expiry date of ${name}`} className="w-40"
+                    defaultValue={expiry[name] === NO_EXPIRY ? "" : expiry[name]}
+                  />
+                )}
+              </div>
             )}
           </div>
         ))}
       </div>
-      <p className="mt-1 text-xs text-muted-foreground">Leave a date empty if you do not know it.</p>
+      <p className="mt-1 text-xs text-muted-foreground">Leave a date empty if you do not know it. Files are added on the Certificates page.</p>
     </fieldset>
   );
 }
 
-/** Adds, renames, switches off and deletes trades, permits and sites. */
+/** Adds, renames, switches off and deletes trades, certificates and sites. */
 export function ListsDialog({ lists, onClose }: { lists: Lists; onClose: () => void }) {
   const [table, setTable] = useState<Tab>("trades");
   const tab = TABS[table];

@@ -17,7 +17,7 @@ export type WorkerDetails = Pick<
 
 const LABELS: Record<keyof WorkerDetails, string> = {
   fin: "FIN",
-  permits: "Permit list",
+  permits: "Certificates",
   named_employer: "Named employer",
   wp_no: "WP No",
   nationality: "Nationality",

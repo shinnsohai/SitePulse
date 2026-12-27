@@ -8,16 +8,21 @@ import { z } from "zod";
 import type { ActionResult } from "@/lib/action-result";
 import { getAdmin, requireAdmin } from "@/lib/admin-auth";
 import { readPhotos, removePhoto, removePhotos, uploadPhotos } from "@/lib/attendance";
+import { areNewFiles, type UploadLink, uploadLinks } from "@/lib/certificate-files";
+import { isWorthKeeping } from "@/lib/certificates";
 import { correctionTimes } from "@/lib/corrections";
-import type { LeavePhotoView, NoticeReader } from "@/lib/database.types";
+import type { CertificateRow, LeavePhotoView, NoticeReader } from "@/lib/database.types";
 import { sgDate } from "@/lib/dates";
 import { fetchAll } from "@/lib/fetch-all";
 import { MAX_NOTICE_PHOTOS, MAX_PHOTOS } from "@/lib/photo-limits";
 import { signPhotos } from "@/lib/photos";
 import { type ListTable, loadPackages, loadPpeTypes, REFERENCE } from "@/lib/reference-data";
-import { FACE_BUCKET, NOTICE_BUCKET, PPE_BUCKET } from "@/lib/supabase/service";
+import { CERTIFICATE_BUCKET, FACE_BUCKET, NOTICE_BUCKET, PPE_BUCKET } from "@/lib/supabase/service";
 import { createSessionClient } from "@/lib/supabase/server";
 import {
+  certificateExpirySchema,
+  type CertificateInput,
+  certificateSchema,
   type ImportRow,
   importRowSchema,
   listNameSchema,
@@ -38,6 +43,7 @@ const invalid = (error: z.ZodError) => ({ ok: false as const, error: error.issue
 const id = z.uuid();
 const NOT_LISTED = "Something chosen here is not in its list any more. Refresh the page.";
 const FIN_TAKEN = "Another worker already has this FIN.";
+const ALREADY_DECIDED = { ok: false as const, error: "Someone has already decided this, or the worker took it back. Refresh the page." };
 const UNKNOWN = { ok: false as const, error: "This item no longer exists. Refresh the page." };
 
 // ------------------------------------------------------------------ session
@@ -116,6 +122,37 @@ export async function setWorkerActive(workerId: string, isActive: boolean): Prom
   return { ok: true };
 }
 
+/** Deletes a face photo that is no longer used. One that a record was checked against is evidence, so it stays. */
+async function removeOldFace(photo: string) {
+  const { supabase } = await requireAdmin();
+  const used = await supabase
+    .from("attendance_logs")
+    .select("id", { count: "exact", head: true })
+    .or(`clock_in_reference_url.eq.${photo},clock_out_reference_url.eq.${photo}`);
+  if (!used.error && used.count === 0) await removePhoto(photo);
+}
+
+/** Accepts or rejects a new face that a worker sent. Accepting it replaces the old one. */
+export async function decideFaceChange(changeId: string, accept: boolean, note = ""): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  if (!id.safeParse(changeId).success) return UNKNOWN;
+  const reason = note.trim().slice(0, 300);
+  if (!accept && !reason) return { ok: false, error: "Write why, so that the worker knows what to do." };
+  const { data, error } = await supabase
+    .from("face_changes")
+    .update({ status: accept ? "Accepted" : "Rejected", decision_note: reason || null })
+    .eq("id", changeId)
+    .eq("status", "Waiting")
+    .select("photo, old_photo");
+  if (error) return fail(error);
+  if (data.length === 0) return ALREADY_DECIDED;
+  const { photo, old_photo } = data[0];
+  if (!accept) await removePhoto(photo);
+  else if (old_photo) await removeOldFace(old_photo);
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
 export async function resetFace(workerId: string): Promise<ActionResult> {
   const { supabase } = await requireAdmin();
   if (!id.safeParse(workerId).success) return { ok: false, error: "Unknown worker." };
@@ -129,15 +166,7 @@ export async function resetFace(workerId: string): Promise<ActionResult> {
     .update({ face_descriptor: null, face_reference_url: null, enrolled_at: null })
     .eq("id", workerId);
   if (error) return fail(error);
-  // A photo that a record was checked against is evidence, so it stays.
-  const photo = worker?.face_reference_url;
-  if (photo) {
-    const used = await supabase
-      .from("attendance_logs")
-      .select("id", { count: "exact", head: true })
-      .or(`clock_in_reference_url.eq.${photo},clock_out_reference_url.eq.${photo}`);
-    if (!used.error && used.count === 0) await removePhoto(photo);
-  }
+  if (worker?.face_reference_url) await removeOldFace(worker.face_reference_url);
   revalidatePath("/admin/workers");
   return { ok: true };
 }
@@ -206,7 +235,7 @@ export async function importWorkers(
         const now = found.data.find((w) => w.worker_code === worker_code);
         const values = {
           ...details,
-          // Only the filled dates change, and a date also gives the worker that permit.
+          // Only the filled dates change, and a date also gives the worker that certificate.
           ...(details.permit_expiry && {
             permits: [...new Set([...(details.permits ?? now?.permits ?? []), ...Object.keys(details.permit_expiry)])],
             permit_expiry: { ...now?.permit_expiry, ...details.permit_expiry },
@@ -252,7 +281,7 @@ export async function importWorkers(
 export async function getWorkerProfile(workerId: string) {
   const { supabase } = await requireAdmin();
   const worker_id = id.parse(workerId);
-  const [worker, ppe, records, { packages, subPackages }] = await Promise.all([
+  const [worker, ppe, records, { packages, subPackages }, certificates] = await Promise.all([
     supabase
       .from("workers")
       .select(
@@ -273,16 +302,24 @@ export async function getWorkerProfile(workerId: string) {
       .order("clock_in_at", { ascending: false })
       .limit(5),
     loadPackages(),
+    supabase
+      .from("certificates_report")
+      .select("*")
+      .eq("worker_id", worker_id)
+      .is("ended_at", null)
+      .neq("status", "Rejected")
+      .order("certificate"),
   ]);
-  const error = worker.error ?? ppe.error ?? records.error;
+  const error = worker.error ?? ppe.error ?? records.error ?? certificates.error;
   if (error || !worker.data) {
     if (error) console.error("getWorkerProfile failed", error);
     return null;
   }
   const { face_reference_url, ...details } = worker.data;
-  const [faces, photos] = await Promise.all([
+  const [faces, photos, files] = await Promise.all([
     signPhotos(supabase, FACE_BUCKET, [face_reference_url]),
     signPhotos(supabase, PPE_BUCKET, (ppe.data ?? []).map((p) => p.photos[0])),
+    signPhotos(supabase, CERTIFICATE_BUCKET, (certificates.data ?? []).flatMap((c) => c.files)),
   ]);
   return {
     ...details,
@@ -295,10 +332,131 @@ export async function getWorkerProfile(workerId: string) {
     }),
     face: faces[face_reference_url ?? ""] ?? null,
     ppe: (ppe.data ?? []).map(({ photos: paths, ...p }) => ({ ...p, photo: photos[paths[0]] ?? null })),
+    certificates: (certificates.data ?? []).map((c) => ({ ...c, links: files })),
     records: records.data ?? [],
   };
 }
 export type WorkerProfile = NonNullable<Awaited<ReturnType<typeof getWorkerProfile>>>;
+
+// ------------------------------------------------------------- certificates
+
+/** Links to send new files to, before saving the certificate. */
+export async function startCertificateUpload(workerId: string, kinds: ("jpg" | "pdf")[]): Promise<ActionResult<UploadLink[]>> {
+  await requireAdmin();
+  if (!id.safeParse(workerId).success) return UNKNOWN;
+  return uploadLinks(workerId, kinds);
+}
+
+const FILES_GONE = { ok: false as const, error: "A file did not arrive. Choose it again." };
+
+/** Adds a certificate, which replaces the worker's current copy and keeps that as history. */
+export async function addCertificate(workerId: string, input: CertificateInput): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  if (!id.safeParse(workerId).success) return UNKNOWN;
+  const parsed = certificateSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  if (!(await areNewFiles(workerId, parsed.data.files))) return FILES_GONE;
+  const { error } = await supabase.from("certificates").insert({ worker_id: workerId, ...parsed.data });
+  if (error) {
+    await removePhotos(parsed.data.files, CERTIFICATE_BUCKET);
+    return fail(error, { "23503": NOT_LISTED });
+  }
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+/** Corrects the copy itself: its date and its files. */
+export async function editCertificate(certificateId: string, input: CertificateInput): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  if (!id.safeParse(certificateId).success) return UNKNOWN;
+  const parsed = certificateSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const { data: before } = await supabase.from("certificates").select("worker_id, files").eq("id", certificateId).maybeSingle();
+  if (!before) return UNKNOWN;
+  const { files, expires_on, no_expiry } = parsed.data;
+  const added = files.filter((f) => !before.files.includes(f));
+  if (!(await areNewFiles(before.worker_id, added))) return FILES_GONE;
+  const { data, error } = await supabase.from("certificates").update({ files, expires_on, no_expiry }).eq("id", certificateId).select("id");
+  if (error || data.length === 0) {
+    await removePhotos(added, CERTIFICATE_BUCKET);
+    return error ? fail(error) : UNKNOWN;
+  }
+  await removePhotos(before.files.filter((f) => !files.includes(f)), CERTIFICATE_BUCKET);
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+/** Accepts one that a worker sent, with the date an admin has checked, or rejects it with a reason. */
+export async function decideCertificate(
+  certificateId: string,
+  decision: { accept: true; expiry: CertificateInput["expiry"]; expires_on?: string } | { accept: false; note: string },
+): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  if (!id.safeParse(certificateId).success) return UNKNOWN;
+  let change;
+  if (decision.accept) {
+    const parsed = certificateExpirySchema.safeParse(decision);
+    if (!parsed.success) return invalid(parsed.error);
+    change = { status: "Accepted" as const, expires_on: parsed.data.expires_on, no_expiry: parsed.data.no_expiry };
+  } else {
+    const note = decision.note.trim().slice(0, 300);
+    if (!note) return { ok: false, error: "Write why, so that the worker knows what to do." };
+    change = { status: "Rejected" as const, decision_note: note };
+  }
+  const { data, error } = await supabase.from("certificates").update(change).eq("id", certificateId).eq("status", "Waiting").select("id");
+  if (error) return fail(error);
+  if (data.length === 0) return ALREADY_DECIDED;
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+/** The worker no longer holds it. It stays as history. */
+export async function endCertificate(certificateId: string): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  if (!id.safeParse(certificateId).success) return UNKNOWN;
+  const { data, error } = await supabase
+    .from("certificates")
+    .update({ ended_at: new Date().toISOString() })
+    .eq("id", certificateId)
+    .eq("status", "Accepted")
+    .is("ended_at", null)
+    .select("id");
+  if (error) return fail(error);
+  if (data.length === 0) return UNKNOWN;
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+/** Deletes one that is history, with its files. */
+export async function deleteCertificate(certificateId: string): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  if (!id.safeParse(certificateId).success) return UNKNOWN;
+  const { data, error } = await supabase.from("certificates").delete().eq("id", certificateId).not("ended_at", "is", null).select("files");
+  if (error) return fail(error);
+  if (data.length === 0) return UNKNOWN;
+  await removePhotos(data[0].files, CERTIFICATE_BUCKET);
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+/** One certificate with links to its files, and the older copies that it replaced, newest first. */
+export async function getCertificate(certificateId: string) {
+  const { supabase } = await requireAdmin();
+  const { data: current } = await supabase.from("certificates_report").select("*").eq("id", id.parse(certificateId)).maybeSingle();
+  if (!current) return null;
+  const { data: older, error } = await supabase
+    .from("certificates_report")
+    .select("*")
+    .eq("worker_id", current.worker_id)
+    .eq("permit_id", current.permit_id)
+    .not("ended_at", "is", null)
+    .order("ended_at", { ascending: false });
+  if (error) console.error("Could not load older certificates", error);
+  const history = (older ?? []).filter((c) => c.id !== current.id && isWorthKeeping(c));
+  const links = await signPhotos(supabase, CERTIFICATE_BUCKET, [current, ...history].flatMap((c) => c.files));
+  return { current, history, links } satisfies { current: CertificateRow; history: CertificateRow[]; links: Record<string, string> };
+}
+export type CertificateWithHistory = NonNullable<Awaited<ReturnType<typeof getCertificate>>>;
 
 // ----------------------------------------------------------------- packages
 

@@ -1,4 +1,5 @@
 import Papa from "papaparse";
+import { NO_EXPIRY } from "@/lib/certificates";
 import { type ImportRow, importRowSchema, workerSchema } from "@/lib/validation";
 import { workerSites } from "@/lib/work-scope";
 
@@ -31,6 +32,9 @@ const HEADERS: Record<string, string> = {
   permit: "permits",
   permits: "permits",
   permitlist: "permits",
+  certificate: "permits",
+  certificates: "permits",
+  certificatelist: "permits",
   namedemployer: "named_employer",
   wpno: "wp_no",
   workpermitno: "wp_no",
@@ -50,15 +54,15 @@ const HEADERS: Record<string, string> = {
 const TEXT = ["full_name", "fin", "pin", "named_employer", "wp_no", "wp_expires_on", "nationality", "date_of_birth", "passport_no"] as const;
 
 const packageColumn = (p: { code: string; site: string | null }) => `Package: ${p.site ? `${p.site} > ` : ""}${p.code}`;
-const permitColumn = (name: string) => `Permit Expiry: ${name}`;
-const csvDate = (date: string | null | undefined) => date?.split("-").reverse().join("/") ?? "";
+const permitColumn = (name: string) => `Certificate Expiry: ${name}`;
+const csvDate = (date: string | null | undefined) => date === NO_EXPIRY ? "No expiry" : date?.split("-").reverse().join("/") ?? "";
 const ppeColumn = (p: { name: string }) => `PPE: ${p.name}`;
 const DETAIL_COLUMNS = [
   "Worker ID",
   "FIN",
   "Worker Name",
   "Trade / Designation",
-  "Permit List",
+  "Certificate List",
   "Named Employer",
   "WP No",
   "WP Expiry",
@@ -68,7 +72,7 @@ const DETAIL_COLUMNS = [
   "Passport No",
 ];
 
-/** One column for each permit, package and PPE type, so it changes whenever they do. A package's column also takes its sub-packages. */
+/** One column for each certificate, package and PPE type, so it changes whenever they do. A package's column also takes its sub-packages. */
 export function workerTemplate(lists: KnownNames): string {
   const columns = [
     ...DETAIL_COLUMNS,
@@ -118,12 +122,13 @@ export function parseWorkerCsv(text: string, lists: KnownNames, existing: Readon
   const permits: { header: string; name: string }[] = [];
   const ppe: { header: string; type: KnownNames["ppe"][number] }[] = [];
   for (const header of fields) {
-    const [, kind, name] = header.match(/^(package|ppe|permit expiry)\s*:\s*(.+)$/i) ?? [];
+    const [, kind, name] = header.match(/^(package|ppe|permit expiry|certificate expiry)\s*:\s*(.+)$/i) ?? [];
     if (!kind) continue;
-    if (kind.toLowerCase() === "permit expiry") {
+    // Files made before permits became certificates still work.
+    if (/expiry/i.test(kind)) {
       const permit = lists.permits.find((p) => same(p, name));
       if (permit) permits.push({ header, name: permit });
-      else headerErrors.push(`The column ${header} is not in your permits.`);
+      else headerErrors.push(`The column ${header} is not in your certificates.`);
     } else if (kind.toLowerCase() === "ppe") {
       const type = lists.ppe.find((p) => same(p.name, name));
       if (type) ppe.push({ header, type });
@@ -166,7 +171,7 @@ export function parseWorkerCsv(text: string, lists: KnownNames, existing: Readon
       if (!trade) return `${typedTrade} is not in your trade list.`;
       row.trade = trade;
     }
-    for (const [key, label] of [["sites", "site"], ["permits", "permit"]] as const) {
+    for (const [key, label] of [["sites", "site"], ["permits", "certificate"]] as const) {
       const names: string[] = [];
       for (const typed of split(cell(key))) {
         const name = lists[key].find((n) => same(n, typed));
@@ -181,7 +186,7 @@ export function parseWorkerCsv(text: string, lists: KnownNames, existing: Readon
       row.permit_expiry = Object.fromEntries(dated.map((p) => [p.name, cell(p.header)]));
       const checked = importRowSchema.safeParse(row);
       if (!checked.success) return checked.error.issues[0].message;
-      // A date also gives the worker that permit. The server adds it to those an existing worker already has.
+      // A date also gives the worker that certificate. The server adds it to those an existing worker already has.
       if (row.permits || !existing.has(worker_code)) row.permits = [...new Set([...(row.permits ?? []), ...dated.map((p) => p.name)])];
     }
 

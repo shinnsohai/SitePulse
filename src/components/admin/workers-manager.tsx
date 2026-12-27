@@ -45,7 +45,7 @@ type WorkerRow = WorkerDetails & {
   permit_expiry: Record<string, string>;
   /** Something has expired, or will within the warning time. */
   expiring: boolean;
-  /** A permit or work permit has no expiry date. */
+  /** Nobody recorded the expiry of a certificate or the work permit. */
   undated: boolean;
   /** A link to the registered face. */
   face: string | null;
@@ -576,8 +576,8 @@ function ImportDialog({ lists, packages, subPackages, ppeTypes, existing, onClos
           >
             Download the template
           </a>
-          . It has a column for each of your current permits, packages and PPE types. For a permit write its
-          expiry date, such as 31/12/2027. For a package write its
+          . It has a column for each of your current certificates, packages and PPE types. For a certificate write its
+          expiry date, such as 31/12/2027, or No expiry. For a package write its
           sub-packages, such as L2;L3, or Yes for the whole package. For PPE write the
           sub-category, or Yes if there is none. Separate several entries with a semicolon. New workers need a Worker ID,
           FIN, name, trade and PIN. If the Worker ID already exists, only the filled cells change. In Excel, format the

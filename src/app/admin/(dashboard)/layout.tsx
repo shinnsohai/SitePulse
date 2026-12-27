@@ -13,6 +13,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     supabase.from("attendance_corrections").select("id", { count: "exact", head: true }).eq("status", "Pending"),
     supabase.from("leave_requests").select("id", { count: "exact", head: true }).eq("status", "Pending"),
     supabase.from("detail_reports").select("id", { count: "exact", head: true }).is("resolved_at", null),
+    supabase.from("certificates").select("id", { count: "exact", head: true }).eq("status", "Waiting"),
+    supabase.from("face_changes").select("id", { count: "exact", head: true }).eq("status", "Waiting"),
     supabase.from("document_expiry").select("worker_id", { count: "exact", head: true }).lte("expires_on", addDays(sgDate(new Date()), 7)),
   ]);
   for (const { error } of counts) if (error) console.error("Could not count alerts", error);

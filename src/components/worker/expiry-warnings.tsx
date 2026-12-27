@@ -19,7 +19,7 @@ export function ExpiryText({ date, today }: { date: string; today: string }) {
     : t("Expires on {date}", { date: format(date) });
 }
 
-/** Permits of this worker that have expired or soon will. It never stops anyone from clocking in. */
+/** Certificates and the work permit of this worker that have expired or soon will. It never stops anyone from clocking in. */
 export function ExpiryWarnings({ documents, today }: { documents: Pick<DocumentExpiry, "permit" | "expires_on">[]; today: string }) {
   const { t } = useTranslator();
   if (documents.length === 0) return null;
@@ -27,7 +27,7 @@ export function ExpiryWarnings({ documents, today }: { documents: Pick<DocumentE
   return (
     <section aria-labelledby="expiry-title" className={cn("space-y-2 rounded-xl bg-card p-5", urgent ? "border-2 border-destructive" : "border border-caution")}>
       <h2 id="expiry-title" className="flex items-center gap-2 text-lg font-semibold">
-        <CalendarClock aria-hidden className="size-5 shrink-0" /> {t("Check these permits")}
+        <CalendarClock aria-hidden className="size-5 shrink-0" /> {t("Check these certificates")}
       </h2>
       <ul className="divide-y">
         {documents.map((d) => (

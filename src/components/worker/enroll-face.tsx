@@ -3,12 +3,13 @@
 import { LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { enrollFace } from "@/app/worker/actions";
+import { enrollFace, sendNewFace } from "@/app/worker/actions";
 import { FaceCamera } from "@/components/worker/face-camera";
 import type { Capture } from "@/lib/face-client";
 import { useTranslator } from "@/lib/i18n/client";
 
-export function EnrollFace() {
+/** Registers the first face, or with `change` sends a new one to be checked. */
+export function EnrollFace({ change }: { change?: boolean }) {
   const { t, say } = useTranslator();
   const router = useRouter();
   const [shot, setShot] = useState<{ capture: Capture; url: string } | null>(null);
@@ -37,8 +38,8 @@ export function EnrollFace() {
       form.set("photo", shot.capture.photo, "photo.jpg");
       form.set("descriptor", JSON.stringify(shot.capture.descriptor));
       try {
-        const result = await enrollFace(form);
-        if (result.ok) router.replace("/worker");
+        const result = await (change ? sendNewFace : enrollFace)(form);
+        if (result.ok) router.replace(change ? "/worker/details" : "/worker");
         else setError(result.error);
       } catch {
         setError("No connection. Check your signal, then try again.");
@@ -62,7 +63,7 @@ export function EnrollFace() {
         onClick={save}
       >
         {saving && <LoaderCircle aria-hidden className="animate-spin" />}
-        {t(saving ? "Saving…" : "Yes, save it")}
+        {t(saving ? "Saving…" : change ? "Yes, send it" : "Yes, save it")}
       </button>
       <button
         type="button"
