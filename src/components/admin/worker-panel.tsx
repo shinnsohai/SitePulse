@@ -86,7 +86,8 @@ function Details({ profile: p, today }: { profile: WorkerProfile; today: string 
   const rows: [string, ReactNode][] = [
     ["Trade / designation", p.trade],
     ["FIN", p.fin && <span className="font-mono">{p.fin}</span>],
-    ["Named employer", p.named_employer],
+    ["Payout company", p.payout_company],
+    ["Work Permit company", p.named_employer],
     ["WP No", p.wp_no && <span className="font-mono">{p.wp_no}</span>],
     ["WP expiry", (p.wp_no || p.wp_expires_on) && expiry(p.wp_expires_on)],
     ["Nationality", p.nationality],
@@ -95,6 +96,7 @@ function Details({ profile: p, today }: { profile: WorkerProfile; today: string 
     ["Date of birth", p.date_of_birth && formatDate(p.date_of_birth)],
     ["Passport No", p.passport_no && <span className="font-mono">{p.passport_no}</span>],
     ["Face enrolled", p.enrolled_at ? formatDateTime(p.enrolled_at) : "Not yet"],
+    ["E-sign", p.signed_up_at ? `Drawn ${formatDateTime(p.signed_up_at)}` : "Not yet"],
     ["Active", p.is_active ? "Yes" : "No"],
   ];
   return (

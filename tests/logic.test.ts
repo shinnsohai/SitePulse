@@ -224,6 +224,7 @@ describe("csv", () => {
     trades: ["Rigger", "Welder"],
     sites: ["North Yard", "South Yard"],
     permits: ["Work at Height", "Hot Work"],
+    companies: ["Example Pte Ltd", "Other Co"],
     packages: [
       { code: "CSA", name: "Civil", site: null, subs: [] },
       { code: "LIFT", name: "Lifting", site: "North Yard", subs: [{ id: L2, code: "L2", name: "Level 2" }, { id: L3, code: "L3", name: "Level 3" }] },
@@ -233,7 +234,7 @@ describe("csv", () => {
   const nobody = new Set<string>();
   it("builds the template from the current PPE types and packages", () => {
     expect(workerTemplate(lists).replace("\uFEFF", "").split("\r\n")[0]).toBe(
-      "Worker ID,FIN,Worker Name,Trade / Designation,Certificate List,Named Employer,WP No,WP Expiry,Nationality,Site,DOB,Passport No,Certificate Expiry: Work at Height,Certificate Expiry: Hot Work," +
+      "Worker ID,FIN,Worker Name,Trade / Designation,Certificate List,WP Company,Payout Company,WP No,WP Expiry,Nationality,Site,DOB,Passport No,Certificate Expiry: Work at Height,Certificate Expiry: Hot Work," +
         "Package: CSA,Package: North Yard > LIFT,PPE: Safety Shoes,PPE: Gloves,PPE Issue Date,PIN",
     );
     expect(parseWorkerCsv(workerTemplate(lists), lists, nobody)).toMatchObject({ rows: [{ worker_code: "W101" }], errors: [] });
@@ -241,7 +242,7 @@ describe("csv", () => {
   it("reads a register with the site office's own headings", () => {
     const csv =
       "Worker ID,FIN,WORKER NAME,Designation,PERMIT LIST,NAMED EMPLOYER,WP NO,NATIONALITY,SITE,DOB,Passport No,PPE Issued,PIN\n" +
-      "W1,g0000001x,Test One,rigger,hot work; Work at Height,Example Pte Ltd,0 1234567,Indian,north yard; South Yard,5/3/1990,p123,gloves;Safety Shoes: size 9,0042";
+      "W1,g0000001x,Test One,rigger,hot work; Work at Height,example pte ltd,0 1234567,Indian,north yard; South Yard,5/3/1990,p123,gloves;Safety Shoes: size 9,0042";
     const { rows, errors } = parseWorkerCsv(csv, lists, nobody);
     expect(errors).toEqual([]);
     expect(importRowSchema.parse(rows[0])).toEqual({
@@ -259,6 +260,11 @@ describe("csv", () => {
       passport_no: "P123",
       ppe: [{ item: "Gloves", sub: null }, { item: "Safety Shoes", sub: "Size 9" }],
     });
+  });
+  it("takes only companies from the list, and still reads the older heading", () => {
+    const { rows, errors } = parseWorkerCsv("Worker ID,Named Employer,Payout Company\nW1,EXAMPLE pte ltd,other co\nW2,,Nobody Ltd", lists, new Set(["W1", "W2"]));
+    expect(rows).toEqual([{ worker_code: "W1", named_employer: "Example Pte Ltd", payout_company: "Other Co" }]);
+    expect(errors).toEqual(["Row 3: Nobody Ltd is not in your companies. A Super Admin can add it."]);
   });
   it("reads package and PPE columns, and changes only the filled cells of a worker who exists", () => {
     const csv =
@@ -341,7 +347,7 @@ describe("csv", () => {
   it("exports a list that imports again without changing anything", () => {
     const worker = {
       worker_code: "W1", full_name: "=Test()", fin: "G0000001X", trade: "Rigger", permits: ["Hot Work", "Work at Height"],
-      named_employer: null, wp_no: "0 1", wp_expires_on: "2027-04-30", permit_expiry: { "Hot Work": "2027-01-31", "Work at Height": "none" }, nationality: "Thai", sites: ["North Yard"], date_of_birth: "1990-03-05",
+      named_employer: "Example Pte Ltd", payout_company: "Other Co", wp_no: "0 1", wp_expires_on: "2027-04-30", permit_expiry: { "Hot Work": "2027-01-31", "Work at Height": "none" }, nationality: "Thai", sites: ["North Yard"], date_of_birth: "1990-03-05",
       passport_no: null, packages: ["LIFT"], sub_packages: [L3], ppe: [{ item: "Safety Shoes", sub: "Size 9" }, { item: "Safety Shoes", sub: null }],
       is_active: true, enrolled_at: null,
     };
@@ -355,7 +361,7 @@ describe("csv", () => {
     const { rows, errors } = parseWorkerCsv(csv, lists, new Set(["W1"]));
     expect(errors).toEqual([]);
     expect(rows[0]).toMatchObject({
-      full_name: "=Test()", trade: "Rigger", permits: worker.permits, packages: ["LIFT"], sub_packages: [L3], ppe: worker.ppe, date_of_birth: "05/03/1990",
+      full_name: "=Test()", trade: "Rigger", named_employer: "Example Pte Ltd", payout_company: "Other Co", permits: worker.permits, packages: ["LIFT"], sub_packages: [L3], ppe: worker.ppe, date_of_birth: "05/03/1990",
       wp_expires_on: "30/04/2027", permit_expiry: { "Hot Work": "31/01/2027", "Work at Height": "No expiry" },
     });
   });
@@ -363,12 +369,12 @@ describe("csv", () => {
 
 it("lists the details a worker still needs, without asking a citizen for a work permit", () => {
   const full = {
-    fin: "G0000001X", permits: ["a"], named_employer: "a", wp_no: "a",
+    fin: "G0000001X", permits: ["a"], named_employer: "a", payout_company: "a", wp_no: "a",
     nationality: "a", sites: ["a"], date_of_birth: "1990-01-01", passport_no: "a", ppe_issued: ["a"],
   };
   expect(missingDetails(full)).toEqual([]);
   expect(missingDetails({ ...full, wp_no: null, sites: [] })).toEqual(["WP No", "Site"]);
-  expect(missingDetails({ ...full, fin: "S0000001X", wp_no: null })).toEqual([]);
+  expect(missingDetails({ ...full, fin: "S0000001X", wp_no: null, named_employer: null })).toEqual([]);
 });
 
 it("sums up PPE by type, with damaged items first", () => {

@@ -8,6 +8,7 @@ export type KnownNames = {
   trades: string[];
   sites: string[];
   permits: string[];
+  companies: string[];
   packages: { code: string; name: string; site: string | null; subs: { id: string; code: string; name: string }[] }[];
   ppe: { name: string; subs: string[] }[];
 };
@@ -35,7 +36,10 @@ const HEADERS: Record<string, string> = {
   certificate: "permits",
   certificates: "permits",
   certificatelist: "permits",
-  namedemployer: "named_employer",
+  namedemployer: "named_employer", // the older heading
+  wpcompany: "named_employer",
+  workpermitcompany: "named_employer",
+  payoutcompany: "payout_company",
   wpno: "wp_no",
   workpermitno: "wp_no",
   wpexpiry: "wp_expires_on",
@@ -51,7 +55,7 @@ const HEADERS: Record<string, string> = {
   ppeissued: "ppe_issued",
   ppeissuedate: "ppe_issued_on",
 };
-const TEXT = ["full_name", "fin", "pin", "named_employer", "wp_no", "wp_expires_on", "nationality", "date_of_birth", "passport_no"] as const;
+const TEXT = ["full_name", "fin", "pin", "named_employer", "payout_company", "wp_no", "wp_expires_on", "nationality", "date_of_birth", "passport_no"] as const;
 
 const packageColumn = (p: { code: string; site: string | null }) => `Package: ${p.site ? `${p.site} > ` : ""}${p.code}`;
 const permitColumn = (name: string) => `Certificate Expiry: ${name}`;
@@ -63,7 +67,8 @@ const DETAIL_COLUMNS = [
   "Worker Name",
   "Trade / Designation",
   "Certificate List",
-  "Named Employer",
+  "WP Company",
+  "Payout Company",
   "WP No",
   "WP Expiry",
   "Nationality",
@@ -87,7 +92,8 @@ export function workerTemplate(lists: KnownNames): string {
     FIN: "G0000000X",
     "Worker Name": "Example Worker",
     "Trade / Designation": lists.trades[0] ?? "",
-    "Named Employer": "Example Pte Ltd",
+    "WP Company": lists.companies[0] ?? "",
+    "Payout Company": lists.companies[0] ?? "",
     Site: lists.sites.slice(0, 2).join(";"),
     DOB: "15/03/1990",
     PIN: "4826",
@@ -170,6 +176,12 @@ export function parseWorkerCsv(text: string, lists: KnownNames, existing: Readon
       const trade = lists.trades.find((t) => same(t, typedTrade));
       if (!trade) return `${typedTrade} is not in your trade list.`;
       row.trade = trade;
+    }
+    for (const key of ["named_employer", "payout_company"] as const) {
+      if (!row[key]) continue;
+      const company = lists.companies.find((c) => same(c, cell(key)));
+      if (!company) return `${cell(key)} is not in your companies. A Super Admin can add it.`;
+      row[key] = company;
     }
     for (const [key, label] of [["sites", "site"], ["permits", "certificate"]] as const) {
       const names: string[] = [];
@@ -254,6 +266,7 @@ export const EMPTY_WORKER = {
   pin: "",
   permits: [],
   named_employer: "",
+  payout_company: "",
   wp_no: "",
   wp_expires_on: "",
   permit_expiry: {},
@@ -272,6 +285,7 @@ export type ExportWorker = {
   trade: string | null;
   permits: string[];
   named_employer: string | null;
+  payout_company: string | null;
   wp_no: string | null;
   wp_expires_on: string | null;
   permit_expiry: Record<string, string>;
@@ -298,6 +312,7 @@ export function exportTable(workers: ExportWorker[], lists: Pick<KnownNames, "pe
       w.trade ?? "",
       w.permits.join(";"),
       w.named_employer ?? "",
+      w.payout_company ?? "",
       w.wp_no ?? "",
       csvDate(w.wp_expires_on),
       w.nationality ?? "",

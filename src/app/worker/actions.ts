@@ -27,6 +27,7 @@ import { identifyDevice, recordDevice } from "@/lib/device";
 import { faceDistance } from "@/lib/face-match";
 import { LANGUAGE_COOKIE, loadLanguage } from "@/lib/i18n/server";
 import { LANGUAGE_CODES } from "@/lib/i18n/translator";
+import { saveSignature } from "@/lib/signatures";
 import { CERTIFICATE_BUCKET, createServiceClient, LEAVE_BUCKET, PPE_BUCKET } from "@/lib/supabase/service";
 import { addedDaySchema, type CertificateInput, certificateSchema, correctionSchema, damageNoteSchema, detailReportSchema, leaveSchema, ownPinSchema, pushSubscriptionSchema, workerPpeSchema } from "@/lib/validation";
 import { endWorkerSession, getWorker, startWorkerSession } from "@/lib/worker-session";
@@ -176,6 +177,20 @@ export async function sendNewFace(form: FormData): Promise<ActionResult> {
     }
   } catch (e) {
     console.error("sendNewFace failed", e);
+    return { ok: false, error: TRY_AGAIN };
+  }
+  revalidatePath("/worker/details");
+  return { ok: true };
+}
+
+/** Saves the e-sign that the worker drew, for signing their timecards. */
+export async function saveMySignature(form: FormData): Promise<ActionResult> {
+  const worker = await getWorker();
+  if (!worker) return { ok: false, error: SIGNED_OUT };
+  try {
+    if (!(await saveSignature({ worker_id: worker.id }, form.get("signature")))) return { ok: false, error: "The e-sign could not be read. Draw it again." };
+  } catch (e) {
+    console.error("saveMySignature failed", e);
     return { ok: false, error: TRY_AGAIN };
   }
   revalidatePath("/worker/details");

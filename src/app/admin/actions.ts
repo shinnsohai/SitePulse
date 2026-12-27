@@ -6,6 +6,7 @@ import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { ActionResult } from "@/lib/action-result";
+import { fail, id, invalid, UNKNOWN } from "@/lib/admin-action";
 import { getAdmin, requireAdmin } from "@/lib/admin-auth";
 import { readPhotos, removePhoto, removePhotos, uploadPhotos } from "@/lib/attendance";
 import { areNewFiles, type UploadLink, uploadLinks } from "@/lib/certificate-files";
@@ -32,19 +33,9 @@ import {
 import { workerSites } from "@/lib/work-scope";
 import { EMPTY_WORKER } from "@/lib/worker-csv";
 
-type DbError = { code?: string; message: string };
-
-function fail(error: DbError, messages: Record<string, string> = {}): { ok: false; error: string } {
-  const known = error.code && messages[error.code];
-  if (!known) console.error("Admin action failed", error);
-  return { ok: false, error: known || "Could not save. Try again." };
-}
-const invalid = (error: z.ZodError) => ({ ok: false as const, error: error.issues[0].message });
-const id = z.uuid();
 const NOT_LISTED = "Something chosen here is not in its list any more. Refresh the page.";
 const FIN_TAKEN = "Another worker already has this FIN.";
 const ALREADY_DECIDED = { ok: false as const, error: "Someone has already decided this, or the worker took it back. Refresh the page." };
-const UNKNOWN = { ok: false as const, error: "This item no longer exists. Refresh the page." };
 
 // ------------------------------------------------------------------ session
 
@@ -281,11 +272,11 @@ export async function importWorkers(
 export async function getWorkerProfile(workerId: string) {
   const { supabase } = await requireAdmin();
   const worker_id = id.parse(workerId);
-  const [worker, ppe, records, { packages, subPackages }, certificates] = await Promise.all([
+  const [worker, ppe, records, { packages, subPackages }, certificates, signature] = await Promise.all([
     supabase
       .from("workers")
       .select(
-        "worker_code, full_name, trade, is_active, enrolled_at, face_reference_url, fin, permits, permit_expiry, named_employer, wp_no, wp_expires_on, nationality, sites, date_of_birth, passport_no, packages, sub_packages",
+        "worker_code, full_name, trade, is_active, enrolled_at, face_reference_url, fin, permits, permit_expiry, named_employer, payout_company, wp_no, wp_expires_on, nationality, sites, date_of_birth, passport_no, packages, sub_packages",
       )
       .eq("id", worker_id)
       .maybeSingle(),
@@ -309,8 +300,9 @@ export async function getWorkerProfile(workerId: string) {
       .is("ended_at", null)
       .neq("status", "Rejected")
       .order("certificate"),
+    supabase.from("signatures").select("created_at").eq("worker_id", worker_id).order("created_at", { ascending: false }).limit(1),
   ]);
-  const error = worker.error ?? ppe.error ?? records.error ?? certificates.error;
+  const error = worker.error ?? ppe.error ?? records.error ?? certificates.error ?? signature.error;
   if (error || !worker.data) {
     if (error) console.error("getWorkerProfile failed", error);
     return null;
@@ -334,6 +326,8 @@ export async function getWorkerProfile(workerId: string) {
     ppe: (ppe.data ?? []).map(({ photos: paths, ...p }) => ({ ...p, photo: photos[paths[0]] ?? null })),
     certificates: (certificates.data ?? []).map((c) => ({ ...c, links: files })),
     records: records.data ?? [],
+    /** When they drew their e-sign. The drawing itself is not shown to admins here. */
+    signed_up_at: signature.data?.[0]?.created_at ?? null,
   };
 }
 export type WorkerProfile = NonNullable<Awaited<ReturnType<typeof getWorkerProfile>>>;

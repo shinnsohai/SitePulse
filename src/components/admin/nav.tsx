@@ -1,6 +1,6 @@
 "use client";
 
-import { BadgeCheck, CalendarOff, ClipboardList, HardHat, LayoutDashboard, LogOut, Megaphone, Menu, Package, PanelLeftClose, PanelLeftOpen, Users } from "lucide-react";
+import { BadgeCheck, Building2, CalendarOff, ClipboardList, HardHat, LayoutDashboard, LogOut, Megaphone, Menu, Package, PanelLeftClose, PanelLeftOpen, UserCog, UserRound, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -19,19 +19,23 @@ const LINKS = [
   { href: "/admin/ppe", label: "PPE", icon: HardHat },
   { href: "/admin/notices", label: "Notices", icon: Megaphone },
   { href: "/admin/packages", label: "Packages", icon: Package },
+  { href: "/admin/companies", label: "Companies", icon: Building2, onlySuper: true },
+  { href: "/admin/admins", label: "Admins", icon: UserCog, onlySuper: true },
 ];
 
 type Props = {
   /** The number of things on the overview that wait for an admin. */
   alerts: number;
   name: string;
+  /** Also shows the pages for Super Admins. */
+  isSuper: boolean;
 };
 
 const ROW = "flex h-11 w-full shrink-0 items-center gap-3 rounded-lg px-3.5 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring";
 const QUIET = "text-muted-foreground hover:bg-muted hover:text-foreground";
 
 /** The side bar on wide screens, and a bar with a menu on narrow ones. */
-export function AdminNav({ alerts, name, collapsed: initial }: Props & { collapsed: boolean }) {
+export function AdminNav({ alerts, name, isSuper, collapsed: initial }: Props & { collapsed: boolean }) {
   const [collapsed, setCollapsed] = useState(initial);
   const [menu, setMenu] = useState(false);
   const toggle = () => {
@@ -46,7 +50,7 @@ export function AdminNav({ alerts, name, collapsed: initial }: Props & { collaps
           {collapsed ? <PanelLeftOpen aria-hidden className="size-4 shrink-0" /> : <PanelLeftClose aria-hidden className="size-4 shrink-0" />}
           <span className={collapsed ? "sr-only" : undefined}>{collapsed ? "Expand side bar" : "Collapse"}</span>
         </button>
-        <Links alerts={alerts} collapsed={collapsed} />
+        <Links alerts={alerts} isSuper={isSuper} collapsed={collapsed} />
         <Account name={name} collapsed={collapsed} />
       </aside>
 
@@ -60,19 +64,19 @@ export function AdminNav({ alerts, name, collapsed: initial }: Props & { collaps
         <DialogContent className="top-0 left-0 flex h-dvh w-72 max-w-full translate-x-0 translate-y-0 flex-col gap-4 rounded-none sm:max-w-72 data-open:zoom-in-100 data-open:slide-in-from-left data-closed:zoom-out-100 data-closed:slide-out-to-left">
           <DialogTitle className="sr-only">Menu</DialogTitle>
           <Brand />
-          <Links alerts={alerts} onChoose={() => setMenu(false)} />
-          <Account name={name} />
+          <Links alerts={alerts} isSuper={isSuper} onChoose={() => setMenu(false)} />
+          <Account name={name} onChoose={() => setMenu(false)} />
         </DialogContent>
       </Dialog>
     </>
   );
 }
 
-function Links({ alerts, collapsed, onChoose }: { alerts: number; collapsed?: boolean; onChoose?: () => void }) {
+function Links({ alerts, isSuper, collapsed, onChoose }: Omit<Props, "name"> & { collapsed?: boolean; onChoose?: () => void }) {
   const pathname = usePathname();
   return (
     <nav aria-label="Admin" className="-mx-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1">
-      {LINKS.map(({ href, label, icon: Icon }) => {
+      {LINKS.filter((l) => isSuper || !l.onlySuper).map(({ href, label, icon: Icon }) => {
         const active = pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`));
         return (
           <Link
@@ -102,10 +106,17 @@ function Count({ alerts }: { alerts: number }) {
   );
 }
 
-function Account({ name, collapsed }: { name: string; collapsed?: boolean }) {
+function Account({ name, collapsed, onChoose }: { name: string; collapsed?: boolean; onChoose?: () => void }) {
+  const active = usePathname() === "/admin/account";
   return (
-    <form action={logoutAdmin} className="border-t pt-3">
-      {!collapsed && <p className="truncate px-3.5 pb-1 text-sm text-muted-foreground">{name}</p>}
+    <form action={logoutAdmin} className="space-y-1 border-t pt-3">
+      <Link
+        href="/admin/account" onClick={onChoose} title={collapsed ? `My account: ${name}` : undefined} aria-current={active ? "page" : undefined}
+        className={cn(ROW, active ? "bg-primary text-primary-foreground" : QUIET)}
+      >
+        <UserRound aria-hidden className="size-4 shrink-0" />
+        <span className={collapsed ? "sr-only" : "min-w-0 truncate"}><span className="sr-only">My account: </span>{name}</span>
+      </Link>
       <button type="submit" title={collapsed ? "Sign out" : undefined} className={cn(ROW, "hover:bg-muted")}>
         <LogOut aria-hidden className="size-4 shrink-0" /> <span className={collapsed ? "sr-only" : undefined}>Sign out</span>
       </button>

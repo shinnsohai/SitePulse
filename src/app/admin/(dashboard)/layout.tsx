@@ -6,7 +6,7 @@ import { addDays, sgDate } from "@/lib/dates";
 import { SIDE_BAR_COOKIE } from "@/lib/side-bar";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const { supabase, name } = await requireAdmin();
+  const { supabase, name, isSuper } = await requireAdmin();
   const counts = await Promise.all([
     supabase.from("location_alerts").select("log_id", { count: "exact", head: true }).is("seen_at", null),
     supabase.from("device_alerts").select("id", { count: "exact", head: true }).is("seen_at", null),
@@ -25,6 +25,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         <AdminNav
           alerts={counts.reduce((sum, { count }) => sum + (count ?? 0), 0)}
           name={name}
+          isSuper={isSuper}
           collapsed={(await cookies()).get(SIDE_BAR_COOKIE)?.value === "collapsed"}
         />
         <main className="mx-auto w-full max-w-[110rem] min-w-0 flex-1 space-y-5 px-4 py-6 sm:px-6">{children}</main>

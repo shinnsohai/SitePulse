@@ -60,7 +60,7 @@ Both ways also create the private storage buckets for photos.
 npm run create-admin -- you@company.com "Your Name"
 ```
 
-It asks for a password. Only accounts created this way can open `/admin`, even if sign-ups are open on your Supabase project. The roles `admin` and `site_admin` currently have the same access.
+It asks for a password. Only accounts created this way can open `/admin`, even if sign-ups are open on your Supabase project. The first account becomes a **Super Admin** when the migrations run after it was made. On a new project, add `super_admin` at the end of the command. After that, add other admins in the app under **Admins**.
 
 ### 5. Run
 
@@ -110,7 +110,13 @@ Workers turn reminders on for their own phone, under **Clock** or **My details**
 
 **Geofence map.** Each package has its own circle, set on a map under **Packages**: tap to place it, drag the pin to move it, drag the white dot or type metres to change the distance. The map is [Leaflet](https://leafletjs.com) with OneMap tiles from the Singapore Land Authority, whose credit line must stay visible. Clicking a distance on an alert or record shows that clocking beside the circle as it is set today.
 
-**Worker details.** Each worker has a FIN, named employer, WP number, nationality, date of birth, passport number, and any number of certificates and packages. Certificate names and sites come from **Workers > Lists**. Only admins can read all of these. Under **My details**, workers see their own name, trade, certificates, face, site, packages and work permit, with most of the work permit number hidden. **Something is wrong** sends a note to **Overview**, where an admin corrects the worker, closes the report and can answer. A worker can have one open report at a time.
+**Worker details.** Each worker has a FIN, a Work Permit company, a payout company, a WP number, nationality, date of birth, passport number, and any number of certificates and packages. Certificate names and sites come from **Workers > Lists**. Only admins can read all of these. Under **My details**, workers see their own name, trade, certificates, face, site, packages and work permit, with most of the work permit number hidden. **Something is wrong** sends a note to **Overview**, where an admin corrects the worker, closes the report and can answer. A worker can have one open report at a time.
+
+**Companies.** A Super Admin keeps the list under **Companies**, each with a logo. Every worker can have a Work Permit company and a payout company, which starts the same. The payout company is the one on the timecard. Employers typed before this was added became the first companies. A new name shows on every worker who has that company. A company that a worker has cannot be deleted, only switched off. In CSV files the headings are **WP Company** and **Payout Company**; the older **Named Employer** still works. Logos are kept in the private `company-logos` bucket.
+
+**Admins and Super Admins.** An admin does everything about attendance, workers and scope. A Super Admin can also manage companies and other admins under **Admins**: add one with a first password, change a role, set a new password, or remove an account. The app sends no emails, so pass the password on yourself. It opens nothing except the page for choosing their own. Nobody can change or remove their own account there, and there is always at least one Super Admin. The older role `site_admin` means the same as `admin`.
+
+**E-signs.** Workers draw theirs once under **My details**, and admins under **My account**. Drawing a new one replaces it; days that were already signed keep the old one. Drawings are kept in the private `signatures` bucket, which even an admin account cannot read directly. Admins can see whether a worker has one, but not the drawing. Timecards, which use the e-signs and the logos, come next.
 
 **Expiry dates.** Each certificate, and the work permit, can have a last valid day, entered on the certificate, on the worker or by CSV. A certificate can also have "No expiry". From 60 days before, workers see a warning on **Clock** and admins see a list on **Overview**. It turns red for admins 30 days before. In the last 7 days, and once expired, it turns red for the worker too and moves above **Clock In**. Nobody is blocked from clocking in. A date that is not filled in shows "Not recorded" to admins and gives no warning. **Workers > Show > Expiry not recorded** lists who still needs one.
 

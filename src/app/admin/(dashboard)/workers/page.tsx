@@ -7,7 +7,7 @@ import { NO_EXPIRY } from "@/lib/certificates";
 import { expiryStep } from "@/lib/expiry";
 import { fetchAll } from "@/lib/fetch-all";
 import { signPhotos } from "@/lib/photos";
-import { loadList, loadPackages, loadPpeTypes } from "@/lib/reference-data";
+import { loadCompanies, loadList, loadPackages, loadPpeTypes } from "@/lib/reference-data";
 import { workerSites } from "@/lib/work-scope";
 import { missingDetails } from "@/lib/worker-details";
 import { FACE_BUCKET } from "@/lib/supabase/service";
@@ -16,7 +16,8 @@ export const metadata: Metadata = { title: "Workers" };
 
 export default async function WorkersPage({ searchParams }: PageProps<"/admin/workers">) {
   const { supabase } = await requireAdmin();
-  const [ppeTypes, trades, sites, permits, { packages, subPackages }, ppe, rows, { show, trade, q }] = await Promise.all([
+  const [companies, ppeTypes, trades, sites, permits, { packages, subPackages }, ppe, rows, { show, trade, q }] = await Promise.all([
+    loadCompanies(),
     loadPpeTypes(),
     loadList("trades"),
     loadList("sites"),
@@ -27,7 +28,7 @@ export default async function WorkersPage({ searchParams }: PageProps<"/admin/wo
       const query = supabase
         .from("workers")
         .select(
-          "id, worker_code, full_name, trade, is_active, enrolled_at, face_reference_url, fin, permits, permit_expiry, named_employer, wp_no, wp_expires_on, nationality, sites, date_of_birth, passport_no, packages, sub_packages",
+          "id, worker_code, full_name, trade, is_active, enrolled_at, face_reference_url, fin, permits, permit_expiry, named_employer, payout_company, wp_no, wp_expires_on, nationality, sites, date_of_birth, passport_no, packages, sub_packages",
         );
       return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
     }),
@@ -54,6 +55,7 @@ export default async function WorkersPage({ searchParams }: PageProps<"/admin/wo
     <WorkersManager
       workers={workers}
       lists={{ trades, sites, permits }}
+      companies={companies}
       key={JSON.stringify([show, trade, q])}
       packages={packages}
       subPackages={subPackages}

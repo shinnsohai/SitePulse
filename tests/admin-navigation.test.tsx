@@ -11,14 +11,23 @@ vi.mock("@/components/brand", () => ({ Brand: () => null }));
 afterEach(cleanup);
 
 it("collapses the side bar to icons that still have names, and remembers it", () => {
-  render(<AdminNav alerts={3} name="Ana Admin" collapsed={false} />);
+  render(<AdminNav alerts={3} name="Ana Admin" isSuper={false} collapsed={false} />);
   const bar = within(screen.getByRole("complementary"));
   expect(bar.getByRole("link", { name: "Workers" }).getAttribute("aria-current")).toBe("page");
   fireEvent.click(bar.getByRole("button", { name: "Collapse" }));
   expect(bar.getByRole("button", { name: "Expand side bar" }).getAttribute("aria-expanded")).toBe("false");
   expect(bar.getByRole("link", { name: "Notices" }).title).toBe("Notices");
   expect(bar.getByRole("link", { name: /Overview ?3 to look at/ })).toBeTruthy();
-  expect(bar.queryByText("Ana Admin")).toBeNull();
+  expect(bar.getByRole("link", { name: /My account: ?Ana Admin/ }).title).toBe("My account: Ana Admin");
+});
+
+it("shows Companies and Admins only to a Super Admin", () => {
+  const { rerender } = render(<AdminNav alerts={0} name="Ana Admin" isSuper={false} collapsed={false} />);
+  const names = () => within(screen.getByRole("complementary")).getAllByRole("link").map((l) => l.textContent?.trim());
+  expect(names()).not.toContain("Companies");
+  expect(names()).not.toContain("Admins");
+  rerender(<AdminNav alerts={0} name="Ana Admin" isSuper collapsed={false} />);
+  expect(names()).toEqual(expect.arrayContaining(["Companies", "Admins"]));
 });
 
 it("closes and opens every group, and leaves groups that a filter hides as they are", () => {

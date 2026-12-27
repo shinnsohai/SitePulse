@@ -1,6 +1,6 @@
 // Creates (or promotes) an admin. The password is typed at the prompt so it
 // never lands in shell history:
-//   npm run create-admin -- you@company.com "Your Name" [admin|site_admin]
+//   npm run create-admin -- you@company.com "Your Name" [admin|super_admin]
 import { createClient } from "@supabase/supabase-js";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
@@ -8,8 +8,8 @@ import { Writable } from "node:stream";
 const [email, fullName = null, role = "admin"] = process.argv.slice(2);
 const { NEXT_PUBLIC_SUPABASE_URL: url, SUPABASE_SERVICE_ROLE_KEY: key } = process.env;
 if (!url || !key) throw new Error("Fill in .env.local first.");
-if (!email || !["admin", "site_admin"].includes(role)) {
-  console.error('Usage: npm run create-admin -- you@company.com "Your Name" [admin|site_admin]');
+if (!email || !["admin", "super_admin"].includes(role)) {
+  console.error('Usage: npm run create-admin -- you@company.com "Your Name" [admin|super_admin]');
   process.exit(1);
 }
 

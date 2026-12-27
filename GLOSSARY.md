@@ -11,8 +11,24 @@ A person whose attendance is recorded. A worker is always registered by an admin
 _Avoid_: User, employee, staff
 
 **Admin**:
-A person who registers workers, sets up packages and reviews attendance.
+A person who registers workers, sets up packages, reviews attendance and signs timecards as supervisor.
 _Avoid_: Supervisor (that is who a worker asks for help on site, not a role here), manager
+
+**Super Admin**:
+An admin who can also manage companies and other admins. There is always at least one.
+_Avoid_: Owner, root
+
+**Work Permit company**:
+The company that holds a worker's work permit.
+_Avoid_: Named employer (the older name), employer
+
+**Payout company**:
+The company that pays a worker, whose logo is on their timecard. Often the same as the Work Permit company.
+_Avoid_: Employer, client
+
+**E-sign**:
+A signature that a worker or an admin drew once and that signs their timecards. A new one replaces it, but what was already signed keeps the old one.
+_Avoid_: Signature image, digital signature
 
 **Worker ID**:
 The preset identifier a worker signs in with, such as a company pass ID or the end of a FIN or passport number.

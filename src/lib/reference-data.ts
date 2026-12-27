@@ -1,6 +1,6 @@
 import "server-only";
 import { unstable_cache } from "next/cache";
-import type { ListItem } from "@/lib/database.types";
+import type { Company, ListItem } from "@/lib/database.types";
 import { createServiceClient } from "@/lib/supabase/service";
 
 // Lists that admins rarely change, kept on the server between requests. Every
@@ -27,6 +27,17 @@ export const loadList = unstable_cache(
     return data;
   },
   ["list", VERSION],
+  options,
+);
+
+/** All companies, including switched-off ones. */
+export const loadCompanies = unstable_cache(
+  async (): Promise<Company[]> => {
+    const { data, error } = await createServiceClient().from("companies").select("*").order("name");
+    if (error) throw new Error(`Could not load companies: ${error.message}`);
+    return data;
+  },
+  ["companies", VERSION],
   options,
 );
 

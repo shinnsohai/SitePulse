@@ -5,6 +5,7 @@ export type WorkerDetails = Pick<
   | "fin"
   | "permits"
   | "named_employer"
+  | "payout_company"
   | "wp_no"
   | "nationality"
   | "sites"
@@ -18,7 +19,8 @@ export type WorkerDetails = Pick<
 const LABELS: Record<keyof WorkerDetails, string> = {
   fin: "FIN",
   permits: "Certificates",
-  named_employer: "Named employer",
+  named_employer: "Work Permit company",
+  payout_company: "Payout company",
   wp_no: "WP No",
   nationality: "Nationality",
   sites: "Site",
@@ -31,7 +33,7 @@ const LABELS: Record<keyof WorkerDetails, string> = {
 export function missingDetails(worker: WorkerDetails): string[] {
   const noPermit = /^[ST]/.test(worker.fin ?? "");
   return (Object.keys(LABELS) as (keyof WorkerDetails)[])
-    .filter((key) => !worker[key]?.length && !(key === "wp_no" && noPermit))
+    .filter((key) => !worker[key]?.length && !((key === "wp_no" || key === "named_employer") && noPermit))
     .map((key) => LABELS[key]);
 }
 

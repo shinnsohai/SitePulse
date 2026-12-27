@@ -15,7 +15,10 @@ export type Worker = {
    * keeps this and permit_expiry in step with the certificates table, both ways.
    */
   permits: string[];
+  /** The Work Permit company, a name from the companies list. */
   named_employer: string | null;
+  /** The company that pays them, whose logo is on their timecard. */
+  payout_company: string | null;
   wp_no: string | null;
   /** The last valid day of the work permit. */
   wp_expires_on: string | null;
@@ -48,6 +51,22 @@ export type ListItem = {
   id: string;
   name: string;
   is_active: boolean;
+  created_at: string;
+};
+
+/** Employs or pays workers. */
+export type Company = ListItem & {
+  /** Path in the company-logos bucket. */
+  logo: string | null;
+};
+
+/** One drawing of an e-sign. The newest is the one in use. */
+export type Signature = {
+  id: string;
+  worker_id: string | null;
+  admin_id: string | null;
+  owner_name: string;
+  file: string;
   created_at: string;
 };
 
@@ -429,10 +448,13 @@ type Table<Row, Required extends keyof Row> = {
   Relationships: [];
 };
 
+export type AdminRole = "admin" | "site_admin" | "super_admin";
 type Profile = {
   id: string;
   full_name: string | null;
-  role: "admin" | "site_admin";
+  /** "site_admin" is an older name for an admin and means the same. */
+  role: AdminRole;
+  must_change_password: boolean;
   created_at: string;
 };
 
@@ -442,6 +464,8 @@ export type Database = {
       profiles: Table<Profile, "id" | "role">;
       workers: Table<Worker, "worker_code" | "full_name" | "pass_hash">;
       trades: Table<ListItem, "name">;
+      companies: Table<Company, "name">;
+      signatures: Table<Signature, "file">;
       sites: Table<ListItem, "name">;
       permits: Table<ListItem, "name">;
       ppe_items: Table<ListItem, "name">;

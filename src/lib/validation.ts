@@ -68,7 +68,8 @@ export const workerSchema = z.object({
   trade: z.string().trim().min(1, "Choose a trade.").max(80, "The trade is too long."),
   pin: pinSchema,
   permits: names,
-  named_employer: optional("named employer", 120),
+  named_employer: optional("Work Permit company", 120),
+  payout_company: optional("payout company", 120),
   wp_no: optional("WP No", 20),
   wp_expires_on: expiryDate,
   /** By the certificate's name. The database drops the date of one that the worker does not have. */
@@ -187,6 +188,18 @@ export const noticeSchema = z.object({
   site: audience.startsWith("site:") ? audience.slice(5) : null,
   package_id: audience.startsWith("package:") ? audience.slice(8) : null,
 }));
+
+export const companyNameSchema = text("company name", 120);
+
+export const adminNameSchema = text("name", 120);
+export const adminPasswordSchema = z.string().min(8, "The password needs at least 8 characters.").max(72, "The password is too long.");
+export const ADMIN_ROLES = ["admin", "super_admin"] as const;
+export const adminSchema = z.object({
+  full_name: adminNameSchema,
+  email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email address.")),
+  role: z.enum(ADMIN_ROLES, "Choose Admin or Super Admin."),
+  password: adminPasswordSchema,
+});
 
 /** A semicolon separates names in the CSV import, so a name cannot hold one. */
 export const listNameSchema = text("name", 80).refine((s) => !s.includes(";"), "The name cannot contain a semicolon.");

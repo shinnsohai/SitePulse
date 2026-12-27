@@ -12,6 +12,7 @@ import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { type Lists, ListsDialog, PermitsField, TradeField } from "@/components/admin/lists";
 import { MultiSelect, named, SHORT } from "@/components/admin/multi-select";
 import { ScopeField, type ScopePackage, type ScopeSubPackage } from "@/components/admin/scope-field";
+import { CompanyFields } from "@/components/admin/company-fields";
 import { useAction } from "@/components/admin/use-action";
 import { Face, WorkerPanel } from "@/components/admin/worker-panel";
 import { Badge } from "@/components/ui/badge";
@@ -76,6 +77,7 @@ const detailsFrom = (v: Record<string, string>, form: FormData): Omit<WorkerInpu
   fin: v.fin,
   permits: form.getAll("permits").map(String),
   named_employer: v.named_employer,
+  payout_company: v.payout_company,
   wp_no: v.wp_no,
   wp_expires_on: v.wp_expires_on,
   permit_expiry: Object.fromEntries(form.getAll("permits").map((name) => [String(name), String(form.get(`expiry:${name}`) ?? "")])),
@@ -97,6 +99,7 @@ async function withTrade(v: Record<string, string>, save: (trade: string) => Pro
 export function WorkersManager({
   workers,
   lists,
+  companies,
   packages,
   subPackages,
   ppeTypes,
@@ -105,6 +108,7 @@ export function WorkersManager({
 }: {
   workers: WorkerRow[];
   lists: Lists;
+  companies: ListItem[];
   packages: ScopePackage[];
   subPackages: ScopeSubPackage[];
   ppeTypes: PpeTypes;
@@ -142,7 +146,7 @@ export function WorkersManager({
       (filter.length === 0 || filter.some((key) => FILTERS[key].test(w))) &&
       (trades.length === 0 || trades.includes(w.trade ?? NO_TRADE)) &&
       inScope(w) &&
-      [w.worker_code, w.full_name, w.trade, w.fin, w.named_employer, w.wp_no, w.passport_no, ...workerSites(w, packages), ...w.permits].some(
+      [w.worker_code, w.full_name, w.trade, w.fin, w.named_employer, w.payout_company, w.wp_no, w.passport_no, ...workerSites(w, packages), ...w.permits].some(
         (value) => value?.toLowerCase().includes(term),
       ),
   );
@@ -177,7 +181,7 @@ export function WorkersManager({
             name="workers"
             count={found.length}
             rows={() => {
-              const known = knownNames(lists, packages, subPackages, ppeTypes);
+              const known = knownNames(lists, companies, packages, subPackages, ppeTypes);
               // A switched-off package or PPE type keeps its column while a worker has it.
               return exportTable(found, {
                 permits: known.permits,
@@ -239,7 +243,7 @@ export function WorkersManager({
               <TableHead>Full name</TableHead>
               <TableHead>FIN</TableHead>
               <TableHead>Trade / designation</TableHead>
-              <TableHead>Named employer</TableHead>
+              <TableHead>Company</TableHead>
               <TableHead>Site</TableHead>
               <TableHead>Face enrolment</TableHead>
               <TableHead>Active</TableHead>
@@ -282,7 +286,10 @@ export function WorkersManager({
                 </TableCell>
                 <TableCell className="font-mono">{w.fin ?? "–"}</TableCell>
                 <TableCell>{w.trade ?? "–"}</TableCell>
-                <TableCell>{w.named_employer ?? "–"}</TableCell>
+                <TableCell className="max-w-56 min-w-40 whitespace-normal">
+                  {w.payout_company ?? "–"}
+                  {w.named_employer && w.named_employer !== w.payout_company && <span className="block text-xs text-muted-foreground">Work Permit: {w.named_employer}</span>}
+                </TableCell>
                 <TableCell className="max-w-48 whitespace-normal">{workerSites(w, packages).join(", ") || "–"}</TableCell>
                 <TableCell>
                   {w.enrolled_at ? (
@@ -372,7 +379,7 @@ export function WorkersManager({
           <div className="grid items-start gap-4 sm:grid-cols-2">
             <Field label="Worker ID" name="worker_code" required maxLength={40} hint="For signing in, such as a company pass ID" />
             <Field label="PIN" {...pinField} required hint="4 to 8 digits. The worker chooses their own at the first sign-in." />
-            <DetailFields lists={lists} packages={packages} subPackages={subPackages} />
+            <DetailFields lists={lists} companies={companies} packages={packages} subPackages={subPackages} />
           </div>
         </FormDialog>
       )}
@@ -392,7 +399,7 @@ export function WorkersManager({
           }
         >
           <div className="grid items-start gap-4 sm:grid-cols-2">
-            <DetailFields lists={lists} packages={packages} subPackages={subPackages} worker={open.worker} />
+            <DetailFields lists={lists} companies={companies} packages={packages} subPackages={subPackages} worker={open.worker} />
             <Field label="New PIN" {...pinField} hint="Leave empty to keep the current PIN. A new PIN also unlocks the worker, who then chooses their own." />
           </div>
         </FormDialog>
@@ -412,6 +419,7 @@ export function WorkersManager({
       {open?.name === "import" && (
         <ImportDialog
           lists={lists}
+          companies={companies}
           packages={packages}
           subPackages={subPackages}
           ppeTypes={ppeTypes}
@@ -459,11 +467,13 @@ function GroupRow({ path, count, open, onToggle }: { path: string[]; count: numb
 
 function DetailFields({
   lists,
+  companies,
   packages,
   subPackages,
   worker: w,
 }: {
   lists: Lists;
+  companies: ListItem[];
   packages: ScopePackage[];
   subPackages: ScopeSubPackage[];
   worker?: WorkerRow;
@@ -473,7 +483,7 @@ function DetailFields({
       <Field label="Worker name" name="full_name" required maxLength={120} defaultValue={w?.full_name} />
       <Field label="FIN" name="fin" required maxLength={9} placeholder="G1234567X" defaultValue={w?.fin ?? ""} />
       <TradeField trades={lists.trades} current={w?.trade ?? ""} />
-      <Field label="Named employer" name="named_employer" maxLength={120} defaultValue={w?.named_employer ?? ""} />
+      <CompanyFields companies={companies} permit={w?.named_employer ?? ""} payout={w?.payout_company ?? ""} />
       <Field label="WP No" name="wp_no" maxLength={20} defaultValue={w?.wp_no ?? ""} />
       <Field label="WP expiry date" name="wp_expires_on" type="date" defaultValue={w?.wp_expires_on ?? ""} />
       <Field label="Passport No" name="passport_no" maxLength={20} defaultValue={w?.passport_no ?? ""} />
@@ -491,10 +501,11 @@ function DetailFields({
 }
 
 /** Everything that is set up, with switched-off entries, since some workers may still have them. */
-function knownNames(lists: Lists, packages: ScopePackage[], subPackages: ScopeSubPackage[], ppeTypes: PpeTypes) {
+function knownNames(lists: Lists, companies: ListItem[], packages: ScopePackage[], subPackages: ScopeSubPackage[], ppeTypes: PpeTypes) {
   const names = (items: ListItem[]) => items.map((i) => i.name);
   return {
     trades: names(lists.trades),
+    companies: names(companies),
     sites: names(lists.sites),
     permits: names(lists.permits),
     // In the same order as the Packages page.
@@ -509,6 +520,7 @@ function knownNames(lists: Lists, packages: ScopePackage[], subPackages: ScopeSu
 
 type ImportProps = {
   lists: Lists;
+  companies: ListItem[];
   packages: ScopePackage[];
   subPackages: ScopeSubPackage[];
   ppeTypes: PpeTypes;
@@ -517,16 +529,17 @@ type ImportProps = {
   onClose: () => void;
 };
 
-function ImportDialog({ lists, packages, subPackages, ppeTypes, existing, onClose }: ImportProps) {
+function ImportDialog({ lists, companies, packages, subPackages, ppeTypes, existing, onClose }: ImportProps) {
   const [parsed, setParsed] = useState<ParsedWorkers | null>(null);
   const [pending, start] = useTransition();
   const BATCH = 50;
-  const known = knownNames(lists, packages, subPackages, ppeTypes);
+  const known = knownNames(lists, companies, packages, subPackages, ppeTypes);
   const template = () => {
     const on = <T extends { is_active: boolean }>(items: T[]) => items.filter((i) => i.is_active);
     return workerTemplate({
       ...known,
       trades: on(lists.trades).map((t) => t.name),
+      companies: on(companies).map((c) => c.name),
       sites: on(lists.sites).map((s) => s.name),
       permits: on(lists.permits).map((p) => p.name),
       packages: on(known.packages),

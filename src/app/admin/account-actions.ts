@@ -1,0 +1,198 @@
+"use server";
+
+import { randomUUID } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+import { revalidatePath, updateTag } from "next/cache";
+import type { ActionResult } from "@/lib/action-result";
+import { fail, id, invalid, UNKNOWN } from "@/lib/admin-action";
+import { requireAdmin, requireSuperAdmin } from "@/lib/admin-auth";
+import { removePhotos } from "@/lib/attendance";
+import { supabaseAnonKey, supabaseUrl } from "@/lib/env";
+import { readPng, uploadPng } from "@/lib/png";
+import { REFERENCE } from "@/lib/reference-data";
+import { removeUnused, saveSignature } from "@/lib/signatures";
+import { createServiceClient, LOGO_BUCKET } from "@/lib/supabase/service";
+import { adminNameSchema, adminPasswordSchema, adminSchema, companyNameSchema } from "@/lib/validation";
+
+// -------------------------------------------------------------- my account
+
+export async function saveMyName(name: string): Promise<ActionResult> {
+  const admin = await requireAdmin();
+  const parsed = adminNameSchema.safeParse(name);
+  if (!parsed.success) return invalid(parsed.error);
+  const { error } = await createServiceClient().from("profiles").update({ full_name: parsed.data }).eq("id", admin.id);
+  if (error) return fail(error);
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+export async function saveMySignature(form: FormData): Promise<ActionResult> {
+  const admin = await requireAdmin();
+  try {
+    if (!(await saveSignature({ admin_id: admin.id }, form.get("signature")))) return { ok: false, error: "The e-sign could not be read. Draw it again." };
+  } catch (e) {
+    console.error("saveMySignature failed", e);
+    return { ok: false, error: "Could not save. Try again." };
+  }
+  revalidatePath("/admin/account");
+  return { ok: true };
+}
+
+export async function changeMyPassword(form: FormData): Promise<ActionResult> {
+  const admin = await requireAdmin({ evenWithGivenPassword: true });
+  const current = String(form.get("current") ?? "");
+  const parsed = adminPasswordSchema.safeParse(form.get("password"));
+  if (!parsed.success) return invalid(parsed.error);
+  if (parsed.data !== form.get("again")) return { ok: false, error: "The two new passwords are not the same." };
+  if (parsed.data === current) return { ok: false, error: "Choose a password that is different from the one you use now." };
+  // Asked again, so that a computer left signed in is not enough. Supabase limits the tries.
+  const check = await createClient(supabaseUrl(), supabaseAnonKey(), { auth: { persistSession: false, autoRefreshToken: false } })
+    .auth.signInWithPassword({ email: admin.email, password: current });
+  if (check.error) {
+    return { ok: false, error: check.error.code === "invalid_credentials" ? "The password you use now is wrong." : "Could not check your password. Try again in a few minutes." };
+  }
+  // With their own session, which stays open. Supabase signs them out on every other device.
+  const changed = await admin.supabase.auth.updateUser({ password: parsed.data });
+  if (changed.error) return passwordError(changed.error);
+  const { error } = await createServiceClient().from("profiles").update({ must_change_password: false }).eq("id", admin.id);
+  return error ? fail(error) : { ok: true };
+}
+
+const passwordError = (error: { code?: string; message: string }) =>
+  fail(error, { weak_password: "This password is too easy to guess. Choose another.", same_password: "Choose a password that is different from the one used now.", reauthentication_needed: "Sign out, sign in again, and then change your password." });
+
+// ------------------------------------------------------------ other admins
+
+const NOT_YOURSELF = { ok: false as const, error: "You cannot do this to your own account. Ask another Super Admin." };
+const LAST_SUPER = "There must be at least one Super Admin.";
+
+/** Creates an account. The new admin chooses their own password at the first sign-in. */
+export async function addAdmin(input: { full_name: string; email: string; role: string; password: string }): Promise<ActionResult> {
+  await requireSuperAdmin();
+  const parsed = adminSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const { full_name, email, role, password } = parsed.data;
+  const db = createServiceClient();
+  const made = await db.auth.admin.createUser({ email, password, email_confirm: true });
+  if (made.error) {
+    if (made.error.code === "email_exists") return { ok: false, error: "This email already has an account." };
+    return passwordError(made.error);
+  }
+  const { error } = await db.from("profiles").insert({ id: made.data.user.id, full_name, role, must_change_password: true });
+  if (error) {
+    await db.auth.admin.deleteUser(made.data.user.id);
+    return fail(error);
+  }
+  revalidatePath("/admin/admins");
+  return { ok: true };
+}
+
+export async function updateAdmin(adminId: string, input: { full_name: string; role: string }): Promise<ActionResult> {
+  const me = await requireSuperAdmin();
+  if (!id.safeParse(adminId).success) return UNKNOWN;
+  if (adminId === me.id) return NOT_YOURSELF;
+  const parsed = adminSchema.pick({ full_name: true, role: true }).safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const { data, error } = await createServiceClient().from("profiles").update(parsed.data).eq("id", adminId).select("id");
+  if (error) return fail(error, { P0001: LAST_SUPER });
+  revalidatePath("/admin/admins");
+  return data.length > 0 ? { ok: true } : UNKNOWN;
+}
+
+/** For an admin who forgot theirs. Signs them out everywhere. They choose their own at the next sign-in. */
+export async function resetAdminPassword(adminId: string, password: string): Promise<ActionResult> {
+  const me = await requireSuperAdmin();
+  if (!id.safeParse(adminId).success) return UNKNOWN;
+  if (adminId === me.id) return NOT_YOURSELF;
+  const parsed = adminPasswordSchema.safeParse(password);
+  if (!parsed.success) return invalid(parsed.error);
+  const db = createServiceClient();
+  // First, so that the given password never opens more than the page for choosing a new one.
+  const { data, error } = await db.from("profiles").update({ must_change_password: true }).eq("id", adminId).select("id");
+  if (error) return fail(error);
+  if (data.length === 0) return UNKNOWN;
+  const changed = await db.auth.admin.updateUserById(adminId, { password: parsed.data });
+  if (changed.error) return passwordError(changed.error);
+  revalidatePath("/admin/admins");
+  return { ok: true };
+}
+
+/** Deletes the account at once. Everything they decided or signed keeps their name. */
+export async function removeAdmin(adminId: string): Promise<ActionResult> {
+  const me = await requireSuperAdmin();
+  if (!id.safeParse(adminId).success) return UNKNOWN;
+  if (adminId === me.id) return NOT_YOURSELF;
+  const db = createServiceClient();
+  const [profile, drawings, supers] = await Promise.all([
+    db.from("profiles").select("role").eq("id", adminId).maybeSingle(),
+    db.from("signatures").select("id, file").eq("admin_id", adminId),
+    db.from("profiles").select("id").eq("role", "super_admin"),
+  ]);
+  const problem = profile.error ?? drawings.error ?? supers.error;
+  if (problem) return fail(problem);
+  // Checked, since the service client can delete any account, also one that is not an admin's.
+  if (!profile.data) return UNKNOWN;
+  if (profile.data.role === "super_admin" && supers.data?.length === 1) return { ok: false, error: LAST_SUPER };
+  const { error } = await db.auth.admin.deleteUser(adminId);
+  if (error) return fail(error);
+  await removeUnused(drawings.data ?? []);
+  revalidatePath("/admin/admins");
+  return { ok: true };
+}
+
+// --------------------------------------------------------------- companies
+
+function companiesChanged(): ActionResult {
+  updateTag(REFERENCE);
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+/** `form` holds "name", and "logo" with a new picture or "remove". */
+export async function saveCompany(companyId: string | null, form: FormData): Promise<ActionResult> {
+  const { supabase } = await requireSuperAdmin();
+  if (companyId !== null && !id.safeParse(companyId).success) return UNKNOWN;
+  const parsed = companyNameSchema.safeParse(form.get("name"));
+  if (!parsed.success) return invalid(parsed.error);
+  const picture = form.get("logo");
+  let logo: string | null | undefined; // left out while it stays the same
+  if (picture === "remove") logo = null;
+  else if (picture) {
+    const bytes = await readPng(picture, { maxBytes: 1024 * 1024, maxSide: 1000 });
+    if (!bytes) return { ok: false, error: "The logo could not be read. Choose another picture." };
+    logo = `${randomUUID()}.png`;
+    try {
+      await uploadPng(logo, bytes, LOGO_BUCKET);
+    } catch (e) {
+      return fail(e as Error);
+    }
+  }
+  const before = companyId ? (await supabase.from("companies").select("logo").eq("id", companyId).maybeSingle()).data : null;
+  const values = { name: parsed.data, ...(logo !== undefined && { logo }) };
+  const { data, error } = companyId
+    ? await supabase.from("companies").update(values).eq("id", companyId).select("id")
+    : await supabase.from("companies").insert(values).select("id");
+  if (error || data.length === 0) {
+    if (logo) await removePhotos([logo], LOGO_BUCKET);
+    return error ? fail(error, { "23505": `${parsed.data} is already in the list.` }) : UNKNOWN;
+  }
+  if (logo !== undefined && before?.logo) await removePhotos([before.logo], LOGO_BUCKET);
+  return companiesChanged();
+}
+
+export async function setCompanyActive(companyId: string, isActive: boolean): Promise<ActionResult> {
+  const { supabase } = await requireSuperAdmin();
+  if (!id.safeParse(companyId).success) return UNKNOWN;
+  const { error } = await supabase.from("companies").update({ is_active: isActive }).eq("id", companyId);
+  return error ? fail(error) : companiesChanged();
+}
+
+export async function deleteCompany(companyId: string): Promise<ActionResult> {
+  const { supabase } = await requireSuperAdmin();
+  if (!id.safeParse(companyId).success) return UNKNOWN;
+  const { data, error } = await supabase.from("companies").delete().eq("id", companyId).select("logo");
+  const inUse = "Workers still have this company, so it cannot be deleted. Switch it off instead.";
+  if (error) return fail(error, { "23503": inUse, "23001": inUse });
+  if (data[0]?.logo) await removePhotos([data[0].logo], LOGO_BUCKET);
+  return companiesChanged();
+}
