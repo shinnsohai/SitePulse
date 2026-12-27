@@ -119,13 +119,36 @@ describe("notices", () => {
     expect(await shown()).toBe(false);
   });
 
-  it("is for admins, who cannot change the words or fake a reader", async () => {
+  it("becomes unread when its words or photos change, but not when its last day does", async () => {
+    const id = await post();
+    const read = () => db.exec(`insert into notice_reads (notice_id, worker_id) select '${id}', id from workers where worker_code = 'W001'`);
+    const report = async () => (await as<object>(ADMIN, "select read_count, edited_at is not null as edited, edited_by_name from notices_report"))[0];
+    await read();
+    await as(ADMIN, "update notices set ends_on = '2099-01-01', site = 'East Yard'");
+    expect(await report()).toEqual({ read_count: 1, edited: false, edited_by_name: null });
+    await as(ADMIN, "update notices set body = 'Gate 3 is closed'");
+    expect(await report()).toEqual({ read_count: 0, edited: true, edited_by_name: "Ana Admin" });
+    await read();
+    await as(ADMIN, "update notices set photos = '{a.jpg}'");
+    expect(await report()).toMatchObject({ read_count: 0 });
+    await expect(as(ADMIN, "update notices set photos = '{a,b,c,d,e,f}'")).rejects.toThrow(/check constraint/);
+  });
+
+  it("is for admins, who can delete one but cannot fake a reader or its author", async () => {
     const id = await post();
     await expect(as(OUTSIDER, "insert into notices (body) values ('x')")).rejects.toThrow(/row-level security/);
     expect(await as(OUTSIDER, "select * from notices_report")).toEqual([]);
-    await expect(as(ADMIN, "update notices set body = 'Changed'")).rejects.toThrow(/permission denied/);
+    await as(OUTSIDER, "update notices set body = 'Changed'");
+    await as(OUTSIDER, "delete from notices");
+    expect(await rows("select body from notices")).toEqual([{ body: "Gate 2 is closed" }]);
+    for (const column of ["created_by_name", "edited_by_name"]) {
+      await expect(as(ADMIN, `update notices set ${column} = 'Someone else'`)).rejects.toThrow(/permission denied/);
+    }
     await expect(as(ADMIN, `insert into notice_reads (notice_id, worker_id) select '${id}', id from workers`)).rejects.toThrow(/permission denied/);
     await expect(post(", site, package_id", ", 'East Yard', (select id from packages where code = 'CSA')")).rejects.toThrow(/check constraint/);
+    await db.exec(`insert into notice_reads (notice_id, worker_id) select '${id}', id from workers`);
+    await as(ADMIN, "delete from notices");
+    expect(await rows("select * from notice_reads")).toEqual([]);
   });
 });
 

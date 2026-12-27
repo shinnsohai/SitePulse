@@ -7,7 +7,6 @@ import { ExpiryText } from "@/components/worker/expiry-warnings";
 import type { DetailReport } from "@/lib/database.types";
 import { isUrgent } from "@/lib/expiry";
 import { useTranslator } from "@/lib/i18n/client";
-import type { WorkerNotice } from "@/lib/notices";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -25,14 +24,12 @@ type Props = {
   };
   /** The latest report that something is wrong. */
   report: Pick<DetailReport, "note" | "created_at" | "resolved_at" | "reply"> | null;
-  /** Notices that the worker has read and that still count. */
-  notices: WorkerNotice[];
   today: string;
   /** Shown after the details. */
   children?: React.ReactNode;
 };
 
-export function MyDetails({ details: d, report, notices, today, children }: Props) {
+export function MyDetails({ details: d, report, today, children }: Props) {
   const { t, dateTime } = useTranslator();
   const [writing, setWriting] = useState(false);
   const none = <span className="font-normal text-muted-foreground">{t("Not recorded")}</span>;
@@ -78,20 +75,6 @@ export function MyDetails({ details: d, report, notices, today, children }: Prop
       )}
 
       {children}
-
-      {notices.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="text-xl font-semibold">{t("Notices you have read")}</h2>
-          <ul className="divide-y rounded-xl border bg-card px-5">
-            {notices.map((n) => (
-              <li key={n.id} className="py-4">
-                <p className="text-base text-muted-foreground">{dateTime(n.created_at)}</p>
-                <p lang={n.language} className="text-lg break-words whitespace-pre-line">{n.body}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
     </div>
   );
 }

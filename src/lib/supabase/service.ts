@@ -12,5 +12,6 @@ export function createServiceClient() {
 
 export const FACE_BUCKET = "face-captures";
 export const PPE_BUCKET = "ppe-photos";
+export const NOTICE_BUCKET = "notice-photos";
 /** Medical certificates. No one can read this bucket directly, not even an admin: see leave-photos.ts. */
 export const LEAVE_BUCKET = "leave-photos";

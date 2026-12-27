@@ -39,7 +39,7 @@ A worker's note that something in their own details is wrong. It is open until a
 _Avoid_: Correction (that is about attendance times), complaint
 
 **Notice**:
-A message an admin posts to everyone, one site or one package. It is shown until its last day or until an admin takes it down, and keeps who has read it.
+A message an admin posts to everyone, one site or one package. It is shown until its last day or until an admin takes it down, and keeps who has read it. If its words or photos change, it is unread again for everyone.
 _Avoid_: Announcement, alert (alerts go to admins)
 
 **Site**:

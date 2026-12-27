@@ -4,11 +4,11 @@ import mark from "@/assets/clarity-mark.png";
 import { cn } from "@/lib/utils";
 
 /** The product name beside the company symbol, for page headers. The symbol has a white background. */
-export function Brand({ className }: { className?: string }) {
+export function Brand({ className, compact }: { className?: string; compact?: boolean }) {
   return (
     <span className={cn("inline-flex items-center gap-2.5", className)}>
       <Image src={mark} alt="" loading="eager" className="size-10 shrink-0" />
-      <span className="flex flex-col leading-tight">
+      <span className={compact ? "sr-only" : "flex flex-col leading-tight"}>
         <span className="font-heading text-xl font-semibold tracking-tight">Site Pulse</span>
         <span className="text-xs text-muted-foreground">by Clarity E&amp;C</span>
       </span>

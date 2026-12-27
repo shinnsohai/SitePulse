@@ -1,8 +1,13 @@
 "use client";
 
-import { CalendarOff, ClipboardList, HardHat, LayoutDashboard, Megaphone, Package, Users } from "lucide-react";
+import { CalendarOff, ClipboardList, HardHat, LayoutDashboard, LogOut, Megaphone, Menu, Package, PanelLeftClose, PanelLeftOpen, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
+import { logoutAdmin } from "@/app/admin/actions";
+import { Brand } from "@/components/brand";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { SIDE_BAR_COOKIE } from "@/lib/side-bar";
 import { cn } from "@/lib/utils";
 
 const LINKS = [
@@ -15,34 +20,94 @@ const LINKS = [
   { href: "/admin/packages", label: "Packages", icon: Package },
 ];
 
-/** `alerts` is the number of things on the overview that wait for an admin. */
-export function AdminNav({ alerts }: { alerts: number }) {
-  const pathname = usePathname();
-  const links = LINKS.map((link) => ({
-    ...link,
-    active: pathname === link.href || (link.href !== "/admin" && pathname.startsWith(`${link.href}/`)),
-  }));
+type Props = {
+  /** The number of things on the overview that wait for an admin. */
+  alerts: number;
+  name: string;
+};
+
+const ROW = "flex h-11 w-full shrink-0 items-center gap-3 rounded-lg px-3.5 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring";
+const QUIET = "text-muted-foreground hover:bg-muted hover:text-foreground";
+
+/** The side bar on wide screens, and a bar with a menu on narrow ones. */
+export function AdminNav({ alerts, name, collapsed: initial }: Props & { collapsed: boolean }) {
+  const [collapsed, setCollapsed] = useState(initial);
+  const [menu, setMenu] = useState(false);
+  const toggle = () => {
+    document.cookie = `${SIDE_BAR_COOKIE}=${collapsed ? "open" : "collapsed"}; path=/admin; max-age=31536000; samesite=lax`;
+    setCollapsed(!collapsed);
+  };
   return (
-    <nav aria-label="Admin" className="-mx-1 flex gap-1 overflow-x-auto [scrollbar-width:none]">
-      {links.map(({ href, label, icon: Icon, active }) => (
-        <Link
-          key={href}
-          href={href}
-          aria-current={active ? "page" : undefined}
-          className={cn(
-            "flex h-11 shrink-0 items-center gap-2 rounded-full px-3.5 text-sm font-medium",
-            active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
-          )}
-        >
-          <Icon aria-hidden className="size-4" /> {label}
-          {href === "/admin" && alerts > 0 && (
-            <span className="min-w-5 rounded-full bg-destructive px-1.5 text-center text-xs leading-5 font-semibold text-white tabular-nums">
-              {alerts > 99 ? "99+" : alerts}
-              <span className="sr-only"> to look at</span>
-            </span>
-          )}
-        </Link>
-      ))}
+    <>
+      <aside className={cn("sticky top-0 hidden h-dvh shrink-0 flex-col gap-4 border-r bg-card px-2.5 py-4 lg:flex", collapsed ? "w-17" : "w-60")}>
+        <Brand compact={collapsed} className="px-1" />
+        <button type="button" aria-expanded={!collapsed} onClick={toggle} className={cn(ROW, QUIET)} title={collapsed ? "Expand side bar" : undefined}>
+          {collapsed ? <PanelLeftOpen aria-hidden className="size-4 shrink-0" /> : <PanelLeftClose aria-hidden className="size-4 shrink-0" />}
+          <span className={collapsed ? "sr-only" : undefined}>{collapsed ? "Expand side bar" : "Collapse"}</span>
+        </button>
+        <Links alerts={alerts} collapsed={collapsed} />
+        <Account name={name} collapsed={collapsed} />
+      </aside>
+
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b bg-card px-4 py-2.5 lg:hidden">
+        <Brand />
+        <button type="button" onClick={() => setMenu(true)} className="flex h-11 items-center gap-2 rounded-full border border-input px-4 text-sm font-medium">
+          <Menu aria-hidden className="size-4" /> Menu <Count alerts={alerts} />
+        </button>
+      </header>
+      <Dialog open={menu} onOpenChange={setMenu}>
+        <DialogContent className="top-0 left-0 flex h-dvh w-72 max-w-full translate-x-0 translate-y-0 flex-col gap-4 rounded-none sm:max-w-72 data-open:zoom-in-100 data-open:slide-in-from-left data-closed:zoom-out-100 data-closed:slide-out-to-left">
+          <DialogTitle className="sr-only">Menu</DialogTitle>
+          <Brand />
+          <Links alerts={alerts} onChoose={() => setMenu(false)} />
+          <Account name={name} />
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function Links({ alerts, collapsed, onChoose }: { alerts: number; collapsed?: boolean; onChoose?: () => void }) {
+  const pathname = usePathname();
+  return (
+    <nav aria-label="Admin" className="-mx-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1">
+      {LINKS.map(({ href, label, icon: Icon }) => {
+        const active = pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`));
+        return (
+          <Link
+            key={href}
+            href={href}
+            onClick={onChoose}
+            title={collapsed ? label : undefined}
+            aria-current={active ? "page" : undefined}
+            className={cn(ROW, "relative", active ? "bg-primary text-primary-foreground" : QUIET)}
+          >
+            <Icon aria-hidden className="size-4 shrink-0" />
+            <span className={collapsed ? "sr-only" : "flex-1"}>{label}</span>{" "}
+            {href === "/admin" && <span className={collapsed ? "absolute top-0 right-0" : undefined}><Count alerts={alerts} /></span>}
+          </Link>
+        );
+      })}
     </nav>
+  );
+}
+
+function Count({ alerts }: { alerts: number }) {
+  if (alerts === 0) return null;
+  return (
+    <span className="block min-w-5 rounded-full bg-destructive px-1.5 text-center text-xs leading-5 font-semibold text-white tabular-nums">
+      {alerts > 99 ? "99+" : alerts} <span className="sr-only">to look at</span>
+    </span>
+  );
+}
+
+function Account({ name, collapsed }: { name: string; collapsed?: boolean }) {
+  return (
+    <form action={logoutAdmin} className="border-t pt-3">
+      {!collapsed && <p className="truncate px-3.5 pb-1 text-sm text-muted-foreground">{name}</p>}
+      <button type="submit" title={collapsed ? "Sign out" : undefined} className={cn(ROW, "hover:bg-muted")}>
+        <LogOut aria-hidden className="size-4 shrink-0" /> <span className={collapsed ? "sr-only" : undefined}>Sign out</span>
+      </button>
+    </form>
   );
 }

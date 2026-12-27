@@ -23,7 +23,8 @@ import { correctionTimes } from "@/lib/corrections";
 import type { AttendanceStatus, Shift } from "@/lib/database.types";
 import { sgTimestamp } from "@/lib/dates";
 import { identifyDevice, recordDevice } from "@/lib/device";
-import { LANGUAGE_COOKIE, loadLanguage, offeredLanguages } from "@/lib/i18n/server";
+import { LANGUAGE_COOKIE, loadLanguage } from "@/lib/i18n/server";
+import { LANGUAGE_CODES } from "@/lib/i18n/translator";
 import { createServiceClient, LEAVE_BUCKET, PPE_BUCKET } from "@/lib/supabase/service";
 import { addedDaySchema, correctionSchema, damageNoteSchema, detailReportSchema, leaveSchema, ownPinSchema, pushSubscriptionSchema, workerPpeSchema } from "@/lib/validation";
 import { endWorkerSession, getWorker, startWorkerSession } from "@/lib/worker-session";
@@ -36,7 +37,7 @@ const DUMMY_HASH = "$2b$10$m72tsWu66j.VPD8kakEfFe3jOQaLeOJwi7K.6Wj9.idHO4hvSfVOW
 
 /** Kept on this phone for a year. Set here, because iPhones delete cookies that a page sets itself after 7 days. */
 export async function chooseLanguage(form: FormData) {
-  const language = offeredLanguages().find((l) => l === form.get("language"));
+  const language = LANGUAGE_CODES.find((l) => l === form.get("language"));
   if (!language) return;
   (await cookies()).set(LANGUAGE_COOKIE, language, {
     httpOnly: true,
@@ -487,13 +488,20 @@ export async function forgetReminderPhone(endpoint: string): Promise<ActionResul
   return { ok: true };
 }
 
-/** Only for a notice that is meant for this worker. */
-export async function markNoticeRead(noticeId: string): Promise<ActionResult> {
+/** Only for a notice that is meant for this worker. `editedAt` tells which version was on their screen. */
+export async function markNoticeRead(noticeId: string, editedAt: string | null): Promise<ActionResult> {
   const worker = await getWorker();
   if (!worker) return { ok: false, error: SIGNED_OUT };
   if (!z.uuid().safeParse(noticeId).success) return { ok: false, error: TRY_AGAIN };
   const db = createServiceClient();
-  const { data, error } = await db.from("notice_audience").select("read_at").eq("notice_id", noticeId).eq("worker_id", worker.id).maybeSingle();
+  const [{ data, error }, version] = await Promise.all([
+    db.from("notice_audience").select("read_at").eq("notice_id", noticeId).eq("worker_id", worker.id).maybeSingle(),
+    db.from("notices").select("edited_at").eq("id", noticeId).maybeSingle(),
+  ]);
+  if (version.data && version.data.edited_at !== editedAt) {
+    revalidatePath("/worker", "layout");
+    return { ok: false, error: "This notice has changed. Read it again." };
+  }
   if (data && !data.read_at) {
     const saved = await db.from("notice_reads").insert({ notice_id: noticeId, worker_id: worker.id });
     // 23505: read a moment ago, in another tab.
@@ -505,7 +513,7 @@ export async function markNoticeRead(noticeId: string): Promise<ActionResult> {
     console.error("markNoticeRead failed", error);
     return { ok: false, error: TRY_AGAIN };
   }
-  revalidatePath("/worker");
+  revalidatePath("/worker", "layout");
   return { ok: true };
 }
 

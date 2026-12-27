@@ -151,10 +151,14 @@ export const noticeSchema = z.object({
   body_bn: translation,
   body_ta: translation,
   body_zh: translation,
-  site: z.string().max(80).nullable(),
-  package_id: z.uuid("Choose the package.").nullable(),
+  /** "all", "site:" with its name, or "package:" with its ID. */
+  audience: z.string().regex(/^(all|site:.{1,80}|package:[0-9a-f-]{36})$/, "Choose who it is for."),
   ends_on: z.union([z.literal("").transform(() => null), z.string().refine(isRealDate, "Check the last day.")]),
-});
+}).transform(({ audience, ...notice }) => ({
+  ...notice,
+  site: audience.startsWith("site:") ? audience.slice(5) : null,
+  package_id: audience.startsWith("package:") ? audience.slice(8) : null,
+}));
 
 /** A semicolon separates names in the CSV import, so a name cannot hold one. */
 export const listNameSchema = text("name", 80).refine((s) => !s.includes(";"), "The name cannot contain a semicolon.");

@@ -1,8 +1,9 @@
 "use client";
 
-import { Building2, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
+import { Building2, ChevronDown, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { deleteItem, saveListItem, savePackage, saveSubPackage, setItemActive } from "@/app/admin/actions";
+import { ExpandAll } from "@/components/admin/expand-all";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { PackageDialog } from "@/components/admin/package-dialog";
 import { useAction } from "@/components/admin/use-action";
@@ -10,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import type { ListItem, Package, SubPackage } from "@/lib/database.types";
+import { cn } from "@/lib/utils";
 import { NO_SITE, workTree } from "@/lib/work-scope";
 
 type DialogState =
@@ -21,6 +23,8 @@ type DialogState =
 export function PackagesManager({ packages, subPackages, sites }: { packages: Package[]; subPackages: SubPackage[]; sites: ListItem[] }) {
   const { pending, run } = useAction();
   const [open, setOpen] = useState<DialogState>(null);
+  /** IDs of the packages whose location and sub-packages are hidden. */
+  const [closed, setClosed] = useState<string[]>([]);
   const close = () => setOpen(null);
 
   const controls = (table: "packages" | "sub_packages", row: Package | SubPackage, onEdit: () => void) => (
@@ -53,11 +57,25 @@ export function PackagesManager({ packages, subPackages, sites }: { packages: Pa
       <CardContent className="space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className={pkg.is_active ? "min-w-0" : "min-w-0 text-muted-foreground"}>
-            <h3 className="font-heading text-xl font-semibold">{pkg.name}</h3>
-            <p>{pkg.code}</p>
+            <h3 className="font-heading text-xl font-semibold">
+              <button
+                type="button"
+                aria-expanded={!closed.includes(pkg.id)}
+                className="flex items-start gap-2 rounded text-left outline-none focus-visible:ring-3 focus-visible:ring-ring"
+                onClick={() => setClosed(closed.includes(pkg.id) ? closed.filter((id) => id !== pkg.id) : [...closed, pkg.id])}
+              >
+                <ChevronDown aria-hidden className={cn("mt-1.5 size-4 shrink-0 transition-transform", closed.includes(pkg.id) && "-rotate-90")} />
+                {pkg.name}
+              </button>
+            </h3>
+            <p className="pl-6">
+              {pkg.code}
+              {closed.includes(pkg.id) && <span className="text-muted-foreground">, {areas.length} {areas.length === 1 ? "sub-package" : "sub-packages"}</span>}
+            </p>
           </div>
           {controls("packages", pkg, () => setOpen({ name: "package", pkg, site: null }))}
         </div>
+        {!closed.includes(pkg.id) && (<>
         <p className="flex items-center gap-1.5">
           <MapPin aria-hidden className="size-4 shrink-0" />
           {pkg.site_lat !== null && pkg.site_lng !== null ? (
@@ -86,6 +104,7 @@ export function PackagesManager({ packages, subPackages, sites }: { packages: Pa
         <Button variant="outline" onClick={() => setOpen({ name: "sub", pkg, sub: null })}>
           <Plus aria-hidden /> Add sub-package
         </Button>
+        </>)}
       </CardContent>
     </Card>
   );
@@ -98,6 +117,7 @@ export function PackagesManager({ packages, subPackages, sites }: { packages: Pa
           <Plus aria-hidden /> Add package
         </Button>
       </div>
+      <ExpandAll keys={packages.map((p) => p.id)} closed={closed} onChange={setClosed} />
       {packages.length === 0 && (
         <p className="py-16 text-center text-muted-foreground">No packages yet. Add one so workers can clock in.</p>
       )}

@@ -12,10 +12,10 @@ import { correctionTimes } from "@/lib/corrections";
 import type { LeavePhotoView, NoticeReader } from "@/lib/database.types";
 import { sgDate } from "@/lib/dates";
 import { fetchAll } from "@/lib/fetch-all";
-import { MAX_PHOTOS } from "@/lib/photo-limits";
+import { MAX_NOTICE_PHOTOS, MAX_PHOTOS } from "@/lib/photo-limits";
 import { signPhotos } from "@/lib/photos";
 import { type ListTable, loadPackages, loadPpeTypes, REFERENCE } from "@/lib/reference-data";
-import { FACE_BUCKET, PPE_BUCKET } from "@/lib/supabase/service";
+import { FACE_BUCKET, NOTICE_BUCKET, PPE_BUCKET } from "@/lib/supabase/service";
 import { createSessionClient } from "@/lib/supabase/server";
 import {
   type ImportRow,
@@ -551,14 +551,63 @@ export async function resolveDetailReport(reportId: string, reply: string): Prom
 
 // --------------------------------------------------------------------- notices
 
-/** A posted notice cannot be edited, since workers may have read it. */
-export async function postNotice(input: z.input<typeof noticeSchema>): Promise<ActionResult> {
+/**
+ * Posts a notice, or changes one. `copyOf` is the past notice that a new one repeats,
+ * so that its photos can be kept.
+ */
+export async function saveNotice(noticeId: string | null, form: FormData, copyOf: string | null = null): Promise<ActionResult> {
   const { supabase } = await requireAdmin();
-  const parsed = noticeSchema.safeParse(input);
+  if (![noticeId, copyOf].every((v) => v === null || id.safeParse(v).success)) return UNKNOWN;
+  const parsed = noticeSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return invalid(parsed.error);
-  if (parsed.data.ends_on && parsed.data.ends_on < sgDate(new Date())) return { ok: false, error: "The last day has passed." };
-  const { error } = await supabase.from("notices").insert(parsed.data);
-  if (error) return fail(error, { "23503": NOT_LISTED });
+
+  const from = noticeId ?? copyOf;
+  const old = from ? await supabase.from("notices").select("photos, ends_on").eq("id", from).maybeSingle() : null;
+  if (old && (old.error || !old.data)) return UNKNOWN;
+  const sameLastDay = noticeId !== null && old?.data?.ends_on === parsed.data.ends_on;
+  if (parsed.data.ends_on && parsed.data.ends_on < sgDate(new Date()) && !sameLastDay) return { ok: false, error: "The last day has passed." };
+
+  const before = old?.data?.photos ?? [];
+  const kept = before.filter((path) => form.getAll("keep").includes(path));
+  const added = await readPhotos(form);
+  if (!added) return { ok: false, error: "A photo could not be read. Choose another one." };
+  if (kept.length + added.length > MAX_NOTICE_PHOTOS) return { ok: false, error: `Add at most ${MAX_NOTICE_PHOTOS} photos.` };
+  let uploaded: string[];
+  try {
+    uploaded = await uploadPhotos(added, () => `${randomUUID()}.jpg`, NOTICE_BUCKET);
+  } catch (e) {
+    console.error("saveNotice upload failed", e);
+    return { ok: false, error: "The photos could not be saved. Try again." };
+  }
+  const values = { ...parsed.data, photos: [...kept, ...uploaded] };
+  const { data, error } = noticeId
+    ? await supabase.from("notices").update(values).eq("id", noticeId).select("id")
+    : await supabase.from("notices").insert(values).select("id");
+  if (error || data.length === 0) {
+    await removePhotos(uploaded, NOTICE_BUCKET);
+    return error ? fail(error, { "23503": NOT_LISTED }) : UNKNOWN;
+  }
+  if (noticeId) await removeNoticePhotos(before.filter((path) => !kept.includes(path)));
+  revalidatePath("/admin/notices");
+  return { ok: true };
+}
+
+/** A notice that was posted again shares its photos with the first one, so only unused ones go. */
+async function removeNoticePhotos(paths: string[]) {
+  if (paths.length === 0) return;
+  const { supabase } = await requireAdmin();
+  const { data, error } = await supabase.from("notices").select("photos").overlaps("photos", paths);
+  if (error) return console.error("Could not check which notice photos are in use", error);
+  const used = new Set(data.flatMap((n) => n.photos));
+  await removePhotos(paths.filter((path) => !used.has(path)), NOTICE_BUCKET);
+}
+
+export async function deleteNotice(noticeId: string): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  if (!id.safeParse(noticeId).success) return UNKNOWN;
+  const { data, error } = await supabase.from("notices").delete().eq("id", noticeId).select("photos");
+  if (error) return fail(error);
+  await removeNoticePhotos(data.flatMap((n) => n.photos));
   revalidatePath("/admin/notices");
   return { ok: true };
 }

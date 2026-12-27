@@ -43,6 +43,8 @@ export const PHRASES = {
   December: { bn: "ডিসেম্বর", ta: "டிசம்பர்", zh: "12月" },
 
   // Every page
+  "New languages are on trial. If the words look wrong, tell your supervisor.": { bn: "নতুন ভাষাগুলো পরীক্ষামূলক। কোনো লেখা ভুল মনে হলে সুপারভাইজারকে জানান।", ta: "புதிய மொழிகள் சோதனையில் உள்ளன. சொற்கள் தவறாக இருந்தால் மேற்பார்வையாளரிடம் சொல்லுங்கள்.", zh: "新语言正在试用。如果文字有误，请告诉您的主管。" },
+  "Trial": { bn: "পরীক্ষামূলক", ta: "சோதனை", zh: "试用" },
   Language: { bn: "ভাষা", ta: "மொழி", zh: "语言" },
   Exit: { bn: "বের হন", ta: "வெளியேறு", zh: "退出" },
   Clock: { bn: "ক্লক", ta: "கிளாக்", zh: "打卡" },
@@ -358,6 +360,11 @@ export const PHRASES = {
   // Notices
   Notice: { bn: "নোটিশ", ta: "அறிவிப்பு", zh: "通知" },
   "I have read this": { bn: "আমি পড়েছি", ta: "படித்துவிட்டேன்", zh: "我已阅读" },
+  Notices: { bn: "নোটিশ", ta: "அறிவிப்பு", zh: "通知" },
+  "Old notices": { bn: "পুরোনো নোটিশ", ta: "பழைய அறிவிப்புகள்", zh: "过往通知" },
+  "There are no notices for you.": { bn: "আপনার জন্য কোনো নোটিশ নেই।", ta: "உங்களுக்கு அறிவிப்புகள் எதுவும் இல்லை.", zh: "没有给您的通知。" },
+  "Changed {date}": { bn: "পরিবর্তন {date}", ta: "மாற்றப்பட்டது {date}", zh: "{date}有修改" },
+  "This notice has changed. Read it again.": { bn: "এই নোটিশটি বদলেছে। আবার পড়ুন।", ta: "இந்த அறிவிப்பு மாறியுள்ளது. மீண்டும் படியுங்கள்.", zh: "此通知已修改，请重新阅读。" },
   "Notices you have read": { bn: "আপনার পড়া নোটিশ", ta: "நீங்கள் படித்த அறிவிப்புகள்", zh: "您已阅读的通知" },
 
   // Leave

@@ -6,6 +6,7 @@ import { Fragment, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createWorker, importWorkers, resetFace, saveListItem, setWorkerActive, updateWorker } from "@/app/admin/actions";
 import { GOOD } from "@/components/admin/badge-tones";
+import { ExpandAll } from "@/components/admin/expand-all";
 import { ExportMenu } from "@/components/admin/export-menu";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { type Lists, ListsDialog, PermitsField, TradeField } from "@/components/admin/lists";
@@ -24,7 +25,7 @@ import { formatDateTime } from "@/lib/dates";
 import { WARN_DAYS } from "@/lib/expiry";
 import type { WorkerInput } from "@/lib/validation";
 import { exportTable, type ParsedWorkers, parseWorkerCsv, workerTemplate } from "@/lib/worker-csv";
-import { maskFin, type WorkerDetails } from "@/lib/worker-details";
+import type { WorkerDetails } from "@/lib/worker-details";
 import { groupWorkers, NOT_ASSIGNED, type ScopeChoice, scopeOptions, workerSites, workTree } from "@/lib/work-scope";
 import { NO_TRADE } from "@/lib/attendance-report";
 import { cn } from "@/lib/utils";
@@ -54,6 +55,8 @@ type PpeTypes = { items: ListItem[]; subItems: PpeSubItem[] };
 type DialogState = { name: "add" | "lists" | "import" } | { name: "view" | "edit" | "reset"; worker: WorkerRow } | null;
 
 const SHOW_STEP = 100;
+/** Stays in view when a narrow window makes the table scroll sideways. */
+const ACTIONS = "sm:sticky sm:right-0 sm:border-l sm:bg-card";
 
 const FILTERS: Record<string, { label: string; test: (w: WorkerRow) => boolean }> = {
   enrolled: { label: "Face enrolled", test: (w) => w.enrolled_at !== null },
@@ -196,7 +199,10 @@ export function WorkersManager({
           placeholder="Search ID, name, FIN, trade or site"
           className="max-w-xs"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setClosed([]); // or a match could sit unseen in a closed group
+          }}
         />
         <MultiSelect
           label="Site" all="All sites" className={SHORT} options={options.sites.map(named)}
@@ -223,7 +229,9 @@ export function WorkersManager({
         />
       </div>
 
-      <div className="rounded-xl border bg-card">
+      <ExpandAll keys={groups.map((g) => g.key)} closed={closed} onChange={setClosed} />
+
+      <div className="overflow-hidden rounded-xl border bg-card">
         <Table>
           <TableHeader>
             <TableRow>
@@ -235,7 +243,7 @@ export function WorkersManager({
               <TableHead>Site</TableHead>
               <TableHead>Face enrolment</TableHead>
               <TableHead>Active</TableHead>
-              <TableHead><span className="sr-only">Actions</span></TableHead>
+              <TableHead className={ACTIONS}><span className="sr-only">Actions</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -272,7 +280,7 @@ export function WorkersManager({
                     </div>
                   </div>
                 </TableCell>
-                <TableCell className="font-mono">{w.fin ? maskFin(w.fin) : "–"}</TableCell>
+                <TableCell className="font-mono">{w.fin ?? "–"}</TableCell>
                 <TableCell>{w.trade ?? "–"}</TableCell>
                 <TableCell>{w.named_employer ?? "–"}</TableCell>
                 <TableCell className="max-w-48 whitespace-normal">{workerSites(w, packages).join(", ") || "–"}</TableCell>
@@ -302,7 +310,7 @@ export function WorkersManager({
                     }
                   />
                 </TableCell>
-                <TableCell>
+                <TableCell className={ACTIONS}>
                   <div className="flex justify-end gap-2">
                     <Link
                       href={`/admin/ppe?q=${encodeURIComponent(w.worker_code)}`}
@@ -312,8 +320,8 @@ export function WorkersManager({
                       PPE ({w.ppe_issued.length})
                     </Link>
                     {w.enrolled_at && (
-                      <Button variant="outline" size="sm" onClick={() => setOpen({ name: "reset", worker: w })}>
-                        <ScanFace aria-hidden /> Reset face
+                      <Button variant="outline" size="icon-sm" title="Reset face" aria-label={`Reset face of ${w.full_name}`} onClick={() => setOpen({ name: "reset", worker: w })}>
+                        <ScanFace aria-hidden />
                       </Button>
                     )}
                     <Button variant="outline" size="sm" onClick={() => setOpen({ name: "edit", worker: w })}>

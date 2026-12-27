@@ -170,6 +170,10 @@ export type Notice = {
   ends_on: string | null;
   /** When an admin took it down. */
   ended_at: string | null;
+  photos: string[];
+  /** When its words or photos last changed. Everyone is asked to read it again. */
+  edited_at: string | null;
+  edited_by_name: string | null;
   created_by: string | null;
   created_by_name: string | null;
   created_at: string;

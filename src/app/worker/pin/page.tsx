@@ -5,7 +5,7 @@ import { logoutWorker } from "@/app/worker/actions";
 import { BrandIntro } from "@/components/brand";
 import { LanguagePicker } from "@/components/worker/language";
 import { PinForm } from "@/components/worker/pin-form";
-import { getTranslator, offeredLanguages } from "@/lib/i18n/server";
+import { getTranslator } from "@/lib/i18n/server";
 import { getWorker } from "@/lib/worker-session";
 
 export const metadata: Metadata = { title: "Choose your PIN" };
@@ -17,7 +17,7 @@ export default async function PinPage() {
   const { t } = await getTranslator();
   return (
     <main className="mx-auto w-full max-w-md space-y-5 px-5 py-4">
-      <LanguagePicker offered={offeredLanguages()} />
+      <LanguagePicker />
       <BrandIntro />
       <PinForm />
       {worker.must_change_pin ? (

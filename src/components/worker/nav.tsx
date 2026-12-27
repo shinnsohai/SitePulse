@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, Clock, HardHat } from "lucide-react";
+import { CalendarDays, Clock, HardHat, Megaphone } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslator } from "@/lib/i18n/client";
@@ -10,25 +10,30 @@ const LINKS = [
   { href: "/worker", label: "Clock", icon: Clock },
   { href: "/worker/attendance", label: "My days", icon: CalendarDays },
   { href: "/worker/ppe", label: "My PPE", icon: HardHat },
+  { href: "/worker/notices", label: "Notices", icon: Megaphone },
 ] as const;
 
-export function WorkerNav() {
+/** `unread` is the number of notices the worker has not read. */
+export function WorkerNav({ unread }: { unread: number }) {
   const pathname = usePathname();
   const { t } = useTranslator();
   const current = LINKS.find((l) => l.href === pathname)?.href;
   return (
-    <nav aria-label="Worker" className="mx-auto flex w-full max-w-md gap-2 px-5 pb-3">
+    <nav aria-label="Worker" className="mx-auto flex w-full max-w-md gap-1.5 px-5 pb-3">
       {LINKS.map(({ href, label, icon: Icon }) => (
         <Link
           key={href}
           href={href}
           aria-current={href === current ? "page" : undefined}
           className={cn(
-            "flex h-16 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl text-base font-semibold whitespace-nowrap [&:lang(ta)]:text-sm",
+            "relative flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl text-center text-base leading-tight font-semibold [&:lang(bn)]:text-sm [&:lang(ta)]:text-[0.8125rem]",
             href === current ? "bg-primary text-primary-foreground" : "border border-input",
           )}
         >
           <Icon aria-hidden className="size-5 shrink-0" /> {t(label)}
+          {href === "/worker/notices" && unread > 0 && (
+            <span className="absolute top-1 right-1 min-w-6 rounded-full bg-destructive px-1.5 text-center text-sm leading-6 font-semibold text-white tabular-nums">{unread > 99 ? "99+" : unread}</span>
+          )}
         </Link>
       ))}
     </nav>

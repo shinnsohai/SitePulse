@@ -4,6 +4,9 @@ import type { Phrase } from "@/lib/i18n/phrases";
 /** Each language by its own name, so that a worker can find theirs. */
 export const LANGUAGES = { en: "English", bn: "বাংলা", ta: "தமிழ்", zh: "中文" } as const;
 export type Language = keyof typeof LANGUAGES;
+/** Take a language out once someone who speaks it has checked every phrase. */
+export const ON_TRIAL: readonly Language[] = ["bn", "ta", "zh"];
+export const LANGUAGE_CODES = Object.keys(LANGUAGES) as Language[];
 type Values = Record<string, string | number>;
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;

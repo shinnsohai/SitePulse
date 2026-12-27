@@ -5,12 +5,14 @@ import { Brand } from "@/components/brand";
 import { PrefetchLoadingLogo } from "@/components/page-loading";
 import { LanguagePicker } from "@/components/worker/language";
 import { WorkerNav } from "@/components/worker/nav";
-import { getTranslator, offeredLanguages } from "@/lib/i18n/server";
+import { getTranslator } from "@/lib/i18n/server";
+import { loadWorkerNotices } from "@/lib/notices";
 import { requireWorker } from "@/lib/worker-session";
 
 export default async function WorkerLayout({ children }: { children: React.ReactNode }) {
   const worker = await requireWorker();
-  const { t } = await getTranslator();
+  const { t, language } = await getTranslator();
+  const notices = await loadWorkerNotices(worker.id, language);
   return (
     <>
       <PrefetchLoadingLogo />
@@ -32,11 +34,11 @@ export default async function WorkerLayout({ children }: { children: React.React
             </button>
           </form>
         </div>
-        <WorkerNav />
+        <WorkerNav unread={notices.filter((n) => !n.read_at).length} />
       </header>
       <main className="mx-auto w-full max-w-md px-5 py-6">{children}</main>
       <footer className="mt-auto flex flex-col items-center gap-2 border-t bg-card px-5 py-4">
-        <div className="w-full max-w-md"><LanguagePicker offered={offeredLanguages()} /></div>
+        <div className="w-full max-w-md"><LanguagePicker footer /></div>
         {!worker.pin_changed_at && <p className="text-center text-base">{t("Choose your own PIN, so nobody can clock in for you.")}</p>}
         <div className="flex flex-wrap justify-center gap-x-8">
           <Link href="/worker/details" className="flex min-h-12 items-center gap-2 text-lg font-semibold underline underline-offset-4">

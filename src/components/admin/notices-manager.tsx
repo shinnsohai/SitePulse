@@ -2,11 +2,12 @@
 
 import { Plus } from "lucide-react";
 import { useEffect, useId, useState } from "react";
-import { endNotice, getNoticeReaders, postNotice } from "@/app/admin/actions";
+import { deleteNotice, endNotice, getNoticeReaders, saveNotice } from "@/app/admin/actions";
 import { GOOD } from "@/components/admin/badge-tones";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { NativeSelect } from "@/components/admin/native-select";
 import { useAction } from "@/components/admin/use-action";
+import { PhotoPicker, usePhotoDraft } from "@/components/photo-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -15,13 +16,14 @@ import { Label } from "@/components/ui/label";
 import type { NoticeReader, NoticeRow } from "@/lib/database.types";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { LANGUAGES } from "@/lib/i18n/translator";
+import { MAX_NOTICE_PHOTOS } from "@/lib/photo-limits";
 
-type Props = { notices: NoticeRow[]; sites: string[]; packages: { id: string; name: string }[]; today: string };
-type Open = { name: "post" } | { name: "readers" | "end"; notice: NoticeRow } | null;
+type Props = { notices: NoticeRow[]; photos: Record<string, string>; sites: string[]; packages: { id: string; name: string }[]; today: string };
+type Open = { name: "post" } | { name: "readers" | "end" | "edit" | "repeat" | "delete"; notice: NoticeRow } | null;
 
 const audience = (n: NoticeRow) => n.site ?? (n.package_id ? [n.package_site, n.package_name].filter(Boolean).join(" > ") : "Everyone");
 
-export function NoticesManager({ notices, sites, packages, today }: Props) {
+export function NoticesManager({ notices, photos, sites, packages, today }: Props) {
   const { pending, run } = useAction();
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
@@ -38,16 +40,22 @@ export function NoticesManager({ notices, sites, packages, today }: Props) {
                 <p className="text-muted-foreground">
                   For {audience(n)}. Posted {formatDateTime(n.created_at)}{n.created_by_name && ` by ${n.created_by_name}`}.{" "}
                   {n.ended_at ? `Taken down ${formatDateTime(n.ended_at)}.` : n.ends_on ? `Last day ${formatDate(n.ends_on)}.` : "Shown until you take it down."}
+                  {n.edited_at && ` Edited ${formatDateTime(n.edited_at)}${n.edited_by_name ? ` by ${n.edited_by_name}` : ""}.`}
                 </p>
                 <p className="text-muted-foreground">Languages: {["English", ...(["bn", "ta", "zh"] as const).filter((l) => n[`body_${l}`]).map((l) => LANGUAGES[l])].join(", ")}</p>
+                <Photos paths={n.photos} links={photos} />
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" size="sm" onClick={() => setOpen({ name: "readers", notice: n })}>
                   Read by {n.read_count} of {n.audience_count}
                 </Button>
-                {n.is_shown && (
+                <Button variant="outline" size="sm" onClick={() => setOpen({ name: "edit", notice: n })}>Edit</Button>
+                {n.is_shown ? (
                   <Button variant="outline" size="sm" onClick={() => setOpen({ name: "end", notice: n })}>Take down</Button>
+                ) : (
+                  <Button variant="outline" size="sm" onClick={() => setOpen({ name: "repeat", notice: n })}>Post again</Button>
                 )}
+                <Button variant="outline" size="sm" onClick={() => setOpen({ name: "delete", notice: n })}>Delete</Button>
               </div>
             </li>
           ))}
@@ -68,47 +76,42 @@ export function NoticesManager({ notices, sites, packages, today }: Props) {
       {shown.length > 0 ? list(shown) : <Card><CardContent><p className="py-8 text-center text-muted-foreground">No notices are shown to workers now.</p></CardContent></Card>}
       {past.length > 0 && <section className="space-y-3"><h2 className="text-lg font-semibold">Past notices</h2>{list(past)}</section>}
 
-      {open?.name === "post" && (
-        <FormDialog
-          title="Post notice"
-          description="You cannot change the words later, since workers may have read them. Take the notice down and post a new one instead."
-          submitLabel="Post notice"
+      {(open?.name === "post" || open?.name === "edit" || open?.name === "repeat") && (
+        <NoticeForm
+          mode={open.name}
+          from={open.name === "post" ? null : open.notice}
+          photos={photos}
+          sites={sites}
+          packages={packages}
+          today={today}
           pending={pending}
           onClose={close}
-          onSubmit={(v) => {
-            const [kind, ...rest] = v.audience.split(":");
-            const target = rest.join(":");
+          onSubmit={(form) =>
             run(
-              () => postNotice({
-                body: v.body, body_bn: v.body_bn, body_ta: v.body_ta, body_zh: v.body_zh, ends_on: v.ends_on,
-                site: kind === "site" ? target : null,
-                package_id: kind === "package" ? target : null,
-              }),
-              "Notice posted",
+              () => saveNotice(open.name === "edit" ? open.notice.id : null, form, open.name === "repeat" ? open.notice.id : null),
+              open.name === "edit" ? "Changes saved" : "Notice posted",
               close,
-            );
-          }}
+            )
+          }
+        />
+      )}
+      {open?.name === "delete" && (
+        <FormDialog
+          title="Delete this notice?"
+          description="It goes from your list and from workers' phones, with its photos and the record of who has read it. This cannot be undone."
+          submitLabel="Delete"
+          destructive
+          pending={pending}
+          onClose={close}
+          onSubmit={() => run(() => deleteNotice(open.notice.id), "Notice deleted", close)}
         >
-          <Audience sites={sites} packages={packages} />
-          <TextArea label="Notice in English" name="body" required />
-          <details className="rounded-lg border p-3">
-            <summary className="cursor-pointer font-medium">Add your own translations</summary>
-            <p className="my-2 text-muted-foreground">
-              Optional. The app does not translate notices. Workers who use a language without a translation see the English.
-            </p>
-            <div className="space-y-3">
-              <TextArea label="Bengali" name="body_bn" lang="bn" />
-              <TextArea label="Tamil" name="body_ta" lang="ta" />
-              <TextArea label="Chinese" name="body_zh" lang="zh" />
-            </div>
-          </details>
-          <Field label="Last day to show it" name="ends_on" type="date" min={today} hint="Leave empty to show it until you take it down." />
+          <p className="break-words whitespace-pre-line">{open.notice.body}</p>
         </FormDialog>
       )}
       {open?.name === "end" && (
         <FormDialog
           title="Take this notice down?"
-          description="Workers will not see it any more. It stays in your list, with who has read it."
+          description="It moves to the old notices on workers' phones. It stays in your list, with who has read it."
           submitLabel="Take down"
           pending={pending}
           onClose={close}
@@ -122,14 +125,84 @@ export function NoticesManager({ notices, sites, packages, today }: Props) {
   );
 }
 
-function Audience({ sites, packages }: Pick<Props, "sites" | "packages">) {
+type FormProps = Pick<Props, "photos" | "sites" | "packages" | "today"> & {
+  mode: "post" | "edit" | "repeat";
+  from: NoticeRow | null;
+  pending: boolean;
+  onClose: () => void;
+  onSubmit: (form: FormData) => void;
+};
+
+function NoticeForm({ mode, from, photos, sites, packages, today, pending, onClose, onSubmit }: FormProps) {
+  const [saved] = useState(() => (from?.photos ?? []).map((path) => ({ path, url: photos[path] ?? null })));
+  const draft = usePhotoDraft(MAX_NOTICE_PHOTOS, saved);
+  return (
+    <FormDialog
+      title={mode === "edit" ? "Edit notice" : mode === "repeat" ? "Post again" : "Post notice"}
+      description={mode === "edit" ? "If you change the words or photos, workers see it as changed and are asked to read it again." : undefined}
+      submitLabel={mode === "edit" ? "Save changes" : "Post notice"}
+      pending={pending}
+      disabled={draft.busy}
+      onClose={onClose}
+      onSubmit={(_, form) => {
+        draft.appendTo(form);
+        onSubmit(form);
+      }}
+    >
+      <Audience sites={sites} packages={packages} from={from} />
+      <TextArea label="Notice in English" name="body" required defaultValue={from?.body} />
+      <details className="rounded-lg border p-3" open={Boolean(from?.body_bn || from?.body_ta || from?.body_zh)}>
+        <summary className="cursor-pointer font-medium">Add your own translations</summary>
+        <p className="my-2 text-muted-foreground">
+          Optional. The app does not translate notices. Workers who use a language without a translation see the English.
+        </p>
+        <div className="space-y-3">
+          <TextArea label="Bengali" name="body_bn" lang="bn" defaultValue={from?.body_bn ?? ""} />
+          <TextArea label="Tamil" name="body_ta" lang="ta" defaultValue={from?.body_ta ?? ""} />
+          <TextArea label="Chinese" name="body_zh" lang="zh" defaultValue={from?.body_zh ?? ""} />
+        </div>
+      </details>
+      <PhotoPicker label="Photos" hint="Optional. Workers see them under the words." draft={draft} />
+      <Field
+        label="Last day to show it" name="ends_on" type="date" min={mode === "edit" ? undefined : today}
+        defaultValue={mode === "edit" ? (from?.ends_on ?? "") : ""} hint="Leave empty to show it until you take it down."
+      />
+    </FormDialog>
+  );
+}
+
+function Photos({ paths, links }: { paths: string[]; links: Record<string, string> }) {
+  if (paths.length === 0) return null;
+  return (
+    <ul className="flex flex-wrap gap-2 pt-1">
+      {paths.map((path, i) => (
+        <li key={path} className="flex size-20 items-center justify-center overflow-hidden rounded-lg border bg-muted">
+          {links[path] ? (
+            <a href={links[path]} target="_blank" rel="noreferrer" className="size-full">
+              {/* eslint-disable-next-line @next/next/no-img-element -- a private link that expires, so it cannot be optimised */}
+              <img src={links[path]} alt={`Photo ${i + 1}`} loading="lazy" className="size-full object-cover" />
+            </a>
+          ) : (
+            <span className="p-1 text-center text-xs text-muted-foreground">Could not be loaded</span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Audience({ sites, packages, from }: Pick<Props, "sites" | "packages"> & { from: NoticeRow | null }) {
   const id = useId();
+  const current = !from ? "" : from.package_id ? `package:${from.package_id}` : from.site ? `site:${from.site}` : "all";
+  // A site or package that has been switched off stays a choice for the notice that has it.
+  const listed = !from || current === "all" || (from.site ? sites.includes(from.site) : packages.some((p) => p.id === from.package_id));
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>Who is it for?</Label>
-      <NativeSelect id={id} name="audience" required defaultValue="">
+      <NativeSelect id={id} name="audience" required defaultValue={current}>
         <option value="">Choose</option>
         <option value="all">Everyone</option>
+        {!listed && from && <option value={current}>{audience(from)}</option>}
         <optgroup label="One site">
           {sites.map((s) => <option key={s} value={`site:${s}`}>{s}</option>)}
         </optgroup>

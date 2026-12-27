@@ -1,7 +1,7 @@
 import "server-only";
 import { generateVAPIDKeys, sendNotification } from "web-push";
 import { formatTime } from "@/lib/dates";
-import { offeredLanguages } from "@/lib/i18n/server";
+import { LANGUAGE_CODES } from "@/lib/i18n/translator";
 import { PHRASES } from "@/lib/i18n/phrases";
 import { createTranslator } from "@/lib/i18n/translator";
 import { deliver } from "@/lib/reminders";
@@ -60,7 +60,7 @@ export async function sendClockReminders(origin: string): Promise<number> {
   if (due.length === 0) return 0;
 
   const { sent, failed, gone, missed } = await deliver(due, (phone) => {
-    const language = offeredLanguages().find((l) => l === phone.language) ?? "en";
+    const language = LANGUAGE_CODES.find((l) => l === phone.language) ?? "en";
     const { t } = createTranslator(
       language,
       language === "en" ? {} : Object.fromEntries(Object.entries(PHRASES).map(([english, p]) => [english, p[language]])),

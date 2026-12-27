@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { LanguagePicker } from "@/components/worker/language";
 import { MyDetails } from "@/components/worker/my-details";
 import { ClockReminders } from "@/components/worker/clock-reminders";
 import { sgDate } from "@/lib/dates";
 import { getTranslator } from "@/lib/i18n/server";
-import { loadWorkerNotices } from "@/lib/notices";
+import { ON_TRIAL } from "@/lib/i18n/translator";
 import { loadReminderSetup } from "@/lib/push";
 import { loadPackages } from "@/lib/reference-data";
 import { createServiceClient } from "@/lib/supabase/service";
@@ -15,12 +16,11 @@ export const metadata: Metadata = { title: "My details" };
 
 export default async function WorkerDetailsPage() {
   const worker = await requireWorker();
-  const { language } = await getTranslator();
+  const { t } = await getTranslator();
   const db = createServiceClient();
-  const [details, report, notices, { packages, subPackages }, reminders] = await Promise.all([
+  const [details, report, { packages, subPackages }, reminders] = await Promise.all([
     db.from("workers").select("permits, permit_expiry, wp_no, wp_expires_on, sites").eq("id", worker.id).single(),
     db.from("detail_reports").select("note, created_at, resolved_at, reply").eq("worker_id", worker.id).order("created_at", { ascending: false }).limit(1),
-    loadWorkerNotices(worker.id, language),
     loadPackages(),
     loadReminderSetup(worker.id),
   ]);
@@ -44,9 +44,13 @@ export default async function WorkerDetailsPage() {
         wp_expires_on,
       }}
       report={report.data?.[0] ?? null}
-      notices={notices.filter((n) => n.read_at)}
       today={sgDate(new Date())}
     >
+      <section className="space-y-3 rounded-xl border bg-card p-5">
+        <h2 className="text-xl font-semibold">{t("Language")}</h2>
+        <LanguagePicker large />
+        {ON_TRIAL.length > 0 && <p className="text-base text-muted-foreground">{t("New languages are on trial. If the words look wrong, tell your supervisor.")}</p>}
+      </section>
       {reminders && <ClockReminders setup={reminders} />}
     </MyDetails>
   );

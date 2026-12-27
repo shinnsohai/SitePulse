@@ -10,10 +10,12 @@ import { cn } from "@/lib/utils";
 /** A new picture holds a blob; one that is already saved holds its path. */
 type Photo = { key: string; url: string | null; blob?: Blob; path?: string };
 
+const savedPhoto = ({ path, url }: { path: string; url: string | null }): Photo => ({ key: path, path, url });
+
 /** Photos being put together before a form is submitted. Nothing is uploaded until then. */
-export function usePhotoDraft(max = MAX_PHOTOS) {
+export function usePhotoDraft(max = MAX_PHOTOS, saved: { path: string; url: string | null }[] = []) {
   const { t } = useTranslator();
-  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [photos, setPhotos] = useState<Photo[]>(() => saved.map(savedPhoto));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const urls = useRef<string[]>([]);
@@ -55,7 +57,7 @@ export function usePhotoDraft(max = MAX_PHOTOS) {
     remove: (key: string) => setPhotos((list) => list.filter((p) => p.key !== key)),
     /** Starts from photos that are already saved. */
     load: (links: { path: string; url: string | null }[]) =>
-      setPhotos(links.map(({ path, url }) => ({ key: path, path, url }))),
+      setPhotos(links.map(savedPhoto)),
     /** Adds new photos as "photos" and saved ones to keep as "keep". */
     appendTo(form: FormData) {
       for (const p of photos) {

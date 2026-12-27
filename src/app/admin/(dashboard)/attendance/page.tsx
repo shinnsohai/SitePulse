@@ -113,8 +113,7 @@ async function Dashboard({ supabase, params }: { supabase: Awaited<ReturnType<ty
   ];
 
   return (
-    // Wider than other pages, so that a large screen shows the whole month.
-    <div className="space-y-5 xl:relative xl:left-1/2 xl:w-[min(100vw-4rem,108rem)] xl:-translate-x-1/2">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-heading text-3xl font-semibold">Attendance dashboard</h1>
         <ViewSwitch current="dashboard" />
