@@ -242,6 +242,13 @@ export const mealBreakSchema = z
 export const holidaySchema = z.object({ day: calendarDay, name: text("name of the holiday", 80) });
 /** Why an admin changes or signs something. The worker sees it. */
 export const reasonSchema = z.string().trim().min(1, "Write the reason.").max(300, "The reason is too long.");
+export const earlyClosingSchema = z
+  .object({
+    last_day: z.iso.date("Choose the last working day."),
+    kind: z.enum(["Leave", "Resigned", "Other"], "Choose why."),
+    note: z.string().trim().max(300, "The note is too long."),
+  })
+  .refine((v) => v.kind !== "Other" || v.note !== "", { message: "Write why you close this month early.", path: ["note"] });
 export const monthSchema = z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/, "Choose a month.");
 /** What was on the screen when someone signed. */
 export const seenSchema = z.record(z.string().max(40), z.string().max(400)).refine((s) => Object.keys(s).length > 0, "Choose at least one.");

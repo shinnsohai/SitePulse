@@ -29,7 +29,7 @@ import { LANGUAGE_COOKIE, loadLanguage } from "@/lib/i18n/server";
 import { LANGUAGE_CODES } from "@/lib/i18n/translator";
 import { saveSignature } from "@/lib/signatures";
 import { CERTIFICATE_BUCKET, createServiceClient, LEAVE_BUCKET, PPE_BUCKET } from "@/lib/supabase/service";
-import type { SheetCard } from "@/lib/timecard";
+import { forWorker, type SheetCard } from "@/lib/timecard";
 import { loadSheets } from "@/lib/timecards";
 import { addedDaySchema, type CertificateInput, certificateSchema, correctionSchema, damageNoteSchema, detailReportSchema, leaveSchema, monthSchema, ownPinSchema, pushSubscriptionSchema, seenSchema, workerPpeSchema } from "@/lib/validation";
 import { endWorkerSession, getWorker, startWorkerSession } from "@/lib/worker-session";
@@ -235,7 +235,7 @@ export async function loadMySheet(month: string): Promise<ActionResult<SheetCard
   const parsed = monthSchema.safeParse(month);
   if (!parsed.success) return { ok: false, error: TRY_AGAIN };
   try {
-    return { ok: true, data: await loadSheets(createServiceClient(), parsed.data, [worker.id]) };
+    return { ok: true, data: (await loadSheets(createServiceClient(), parsed.data, [worker.id])).map(forWorker) };
   } catch (e) {
     console.error("loadMySheet failed", e);
     return { ok: false, error: TRY_AGAIN };

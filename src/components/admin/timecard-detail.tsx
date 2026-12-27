@@ -1,9 +1,10 @@
 "use client";
 
-import { ArrowLeft, CircleCheck, LockOpen, Pencil, Signature } from "lucide-react";
+import { ArrowLeft, CalendarCheck, CircleCheck, LockOpen, Pencil, Signature } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { adjustTimecard, approveTimecards, correctTimes, decideLate, loadTimecardSheets, reopenTimecard, signOnBehalf } from "@/app/admin/timecard-actions";
+import { adjustTimecard, approveTimecards, cancelEarlyClosing, correctTimes, decideLate, loadTimecardSheets, reopenTimecard, signOnBehalf } from "@/app/admin/timecard-actions";
+import { EarlyClosingDialog, earlyWords } from "@/components/admin/early-closing";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { MonthLinks } from "@/components/admin/month-links";
 import { ExtraHours, StateBadge } from "@/components/admin/timecard-state";
@@ -13,7 +14,7 @@ import { TimecardSheet } from "@/components/timecard-sheets";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import type { PublicHoliday, Timecard, TimecardApproval, TimecardDay, TimecardRecord, TimecardSign } from "@/lib/database.types";
+import type { PublicHoliday, Timecard, TimecardApproval, TimecardDay, TimecardEarlyClosing, TimecardRecord, TimecardSign } from "@/lib/database.types";
 import { formatDateTime, formatDay, formatTime } from "@/lib/dates";
 import { monthDays } from "@/lib/month-grid";
 import { FIRST_MONTH, seenDays, toSign } from "@/lib/timecard";
@@ -31,9 +32,10 @@ type Props = {
   /** Every signing, newest first. */
   signs: TimecardSign[];
   approvals: TimecardApproval[];
+  closings: TimecardEarlyClosing[];
 };
 type Open =
-  | { name: "behalf" | "approve" | "reopen" }
+  | { name: "behalf" | "approve" | "reopen" | "early" }
   | { name: "other"; day: string; now: TimecardDay | undefined }
   | { name: "times"; day: string; record: TimecardRecord }
   | { name: "late"; day: string; record: TimecardRecord }
@@ -42,7 +44,7 @@ type Open =
 const fixed = (hours: number | null | undefined, digits: number) => (hours === null || hours === undefined ? "" : hours.toFixed(digits));
 const REASON = { label: "Reason", name: "reason", required: true, maxLength: 300, hint: "The worker sees this before signing." };
 
-export function TimecardDetail({ card, month, today, holidays, isSuper, hasSignature, signs, approvals }: Props) {
+export function TimecardDetail({ card, month, today, holidays, isSuper, hasSignature, signs, approvals, closings }: Props) {
   const { pending, run } = useAction();
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
@@ -50,6 +52,8 @@ export function TimecardDetail({ card, month, today, holidays, isSuper, hasSigna
   const waiting = toSign(card.days);
   const canChange = card.state !== "approved" && month >= FIRST_MONTH;
   const canApprove = card.state === "ready" || card.state === "worker";
+  const isOver = month < today.slice(0, 7);
+  const pastClosings = closings.filter((c) => c.cancelled_at);
   const old = signs.filter((s) => byDay.get(s.day)?.content !== s.content);
   const reopened = approvals.filter((a) => a.reopened_at);
 
@@ -77,9 +81,20 @@ export function TimecardDetail({ card, month, today, holidays, isSuper, hasSigna
               {card.approved_at ? `Approved by ${card.admin_name}, ${formatDateTime(card.approved_at)}. Nothing in this month can change.` : card.worker_signed_at ? `The worker signed the month on ${formatDateTime(card.worker_signed_at)}.` : month < FIRST_MONTH ? "You can look at these hours, but signing starts with January 2027." : ""}
             </p>
             {canChange && waiting.length > 0 && <Button variant="outline" disabled={!hasSignature} onClick={() => setOpen({ name: "behalf" })}><Signature aria-hidden /> Sign for the worker</Button>}
+            {canChange && !isOver && (
+              <Button variant="outline" onClick={() => setOpen({ name: "early" })}><CalendarCheck aria-hidden /> {card.early_last_day ? "Change early closing" : "Close early"}</Button>
+            )}
             {canApprove && <Button disabled={!hasSignature} onClick={() => setOpen({ name: "approve" })}><CircleCheck aria-hidden /> Approve</Button>}
             {card.state === "approved" && isSuper && <Button variant="outline" onClick={() => setOpen({ name: "reopen" })}><LockOpen aria-hidden /> Open again</Button>}
           </div>
+          {card.early_last_day && (
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <span><strong className="font-semibold">Closed early by {card.early_by}.</strong> {earlyWords(card)}.</span>
+              {canChange && !isOver && (
+                <Button variant="link" className="h-auto p-0" disabled={pending} onClick={() => run(() => cancelEarlyClosing(card.id, month), "The month runs to its end again")}>Undo early closing</Button>
+              )}
+            </p>
+          )}
           {!hasSignature && canChange && (
             <p className="text-sm">You have no e-sign yet, so you cannot approve or sign. <Link href="/admin/account" className="font-medium underline underline-offset-4">Draw it in My account</Link>.</p>
           )}
@@ -144,13 +159,18 @@ export function TimecardDetail({ card, month, today, holidays, isSuper, hasSigna
         </CardContent>
       </Card>
 
-      {(old.length > 0 || reopened.length > 0) && (
+      {(old.length > 0 || reopened.length > 0 || pastClosings.length > 0) && (
         <Card>
           <CardHeader><CardTitle className="text-lg font-semibold">History</CardTitle></CardHeader>
           <CardContent>
             <ul className="divide-y">
               {reopened.map((a) => (
                 <li key={a.id} className="py-2.5">Approved by {a.admin_name}, {formatDateTime(a.approved_at)}. Opened again by {a.reopened_by_name}, {formatDateTime(a.reopened_at!)}: {a.reopen_reason}</li>
+              ))}
+              {pastClosings.map((c) => (
+                <li key={c.id} className="py-2.5">
+                  Closed early by {c.closed_by_name}, {formatDateTime(c.closed_at)}. {earlyWords({ early_last_day: c.last_day, early_kind: c.kind, early_note: c.note })}. Ended by {c.cancelled_by_name}, {formatDateTime(c.cancelled_at!)}.
+                </li>
               ))}
               {old.map((s) => (
                 <li key={s.id} className="py-2.5">
@@ -215,10 +235,12 @@ export function TimecardDetail({ card, month, today, holidays, isSuper, hasSigna
           description="Your e-sign goes on the timecard. After that nothing in the month can change, unless a Super Admin opens it again."
           onSubmit={() => run(() => approveTimecards(month, { [card.id]: card.content! }), "Timecard approved", close)}
         >
+          {!isOver && <p className="text-sm">The month is not over. If this worker clocks in again before it ends, it opens by itself and needs a new approval.</p>}
           {card.state === "worker" && <Warning>The worker signed every day but not the month. The Employee Signature box will be empty.</Warning>}
           {card.late > 0 && <Warning>{card.late === 1 ? "1 late clock-in is not decided. It counts" : `${card.late} late clock-ins are not decided. They count`} from the real clock-in.</Warning>}
         </FormDialog>
       )}
+      {open?.name === "early" && <EarlyClosingDialog workers={[{ id: card.id, name: card.worker_name }]} month={month} today={today} now={card} onClose={close} />}
       {open?.name === "reopen" && (
         <FormDialog
           title="Open this month again?" submitLabel="Open again" destructive pending={pending} onClose={close}

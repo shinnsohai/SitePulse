@@ -6,7 +6,7 @@ import { sgDate } from "@/lib/dates";
 import { parseMonth } from "@/lib/month-grid";
 import { loadSignature } from "@/lib/signatures";
 import { createServiceClient } from "@/lib/supabase/service";
-import { FIRST_MONTH } from "@/lib/timecard";
+import { FIRST_MONTH, forWorker } from "@/lib/timecard";
 import { loadTimecard } from "@/lib/timecards";
 import { requireWorker } from "@/lib/worker-session";
 
@@ -24,5 +24,5 @@ export default async function MyTimecardPage({ searchParams }: { searchParams: P
     loadSignature({ worker_id: worker.id }),
   ]);
   if (!card) throw new Error("This worker has no timecard");
-  return <MyTimecard key={month} card={card} month={month} thisMonth={thisMonth} signature={signature?.url ?? null} hasSignature={signature !== null} />;
+  return <MyTimecard key={month} card={forWorker(card)} month={month} thisMonth={thisMonth} signature={signature?.url ?? null} hasSignature={signature !== null} />;
 }

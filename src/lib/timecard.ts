@@ -15,6 +15,9 @@ export const seenDays = (days: Pick<TimecardDay, "day" | "content">[]): Record<s
 
 export const toSign = (days: TimecardDay[]) => days.filter((d) => d.state === "unsigned");
 
+/** Why a month was closed early is for admins only, so it is taken out before a worker's phone gets the timecard. */
+export const forWorker = <T extends Timecard>(c: T): T => ({ ...c, early_kind: null, early_note: null, early_by: null });
+
 /** "Jan-27", as on the company's sheet. */
 export const sheetMonth = (month: string) =>
   `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(month.slice(5, 7)) - 1]}-${month.slice(2, 4)}`;

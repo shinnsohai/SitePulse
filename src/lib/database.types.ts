@@ -523,6 +523,27 @@ export type Timecard = {
   admin_signature_id: string | null;
   approved_at: string | null;
   days: TimecardDay[];
+  /** Only when an admin closed the month early. */
+  early_last_day: string | null;
+  early_kind: EarlyKind | null;
+  early_note: string | null;
+  early_by: string | null;
+};
+
+export type EarlyKind = "Leave" | "Resigned" | "Other";
+
+/** A month closed before its end, for someone who goes on leave or resigns. */
+export type TimecardEarlyClosing = {
+  id: string;
+  worker_id: string;
+  month: string;
+  last_day: string;
+  kind: EarlyKind;
+  note: string | null;
+  closed_by_name: string;
+  closed_at: string;
+  cancelled_at: string | null;
+  cancelled_by_name: string | null;
 };
 
 /** A late clock-in that no admin has decided. */
@@ -598,6 +619,7 @@ export type Database = {
       public_holidays: Table<PublicHoliday, keyof PublicHoliday>;
       timecard_signs: Table<TimecardSign, never>;
       timecard_approvals: Table<TimecardApproval, never>;
+      timecard_early_closings: Table<TimecardEarlyClosing, never>;
       permits: Table<ListItem, "name">;
       ppe_items: Table<ListItem, "name">;
       ppe_sub_items: Table<PpeSubItem, "name" | "ppe_item_id">;
@@ -646,6 +668,7 @@ export type Database = {
       document_expiry: { Row: DocumentExpiry; Relationships: [] };
       notice_audience: { Row: NoticeReader; Relationships: [] };
       notices_report: { Row: NoticeRow; Relationships: [] };
+      early_closings_to_review: { Row: TimecardEarlyClosing & { worker_code: string; worker_name: string }; Relationships: [] };
       late_clock_ins: { Row: LateClockIn; Relationships: [] };
       leave_report: { Row: LeaveRow; Relationships: [] };
       still_clocked_in: { Row: StillClockedIn; Relationships: [] };
@@ -680,6 +703,8 @@ export type Database = {
       sign_timecard_on_behalf: { Args: { p_worker: string; p_seen: Record<string, string>; p_reason: string }; Returns: undefined };
       approve_timecards: { Args: { p_month: string; p_seen: Record<string, string> }; Returns: undefined };
       reopen_timecard: { Args: { p_worker: string; p_month: string; p_reason: string }; Returns: undefined };
+      close_timecards_early: { Args: { p_workers: string[]; p_last_day: string; p_kind: EarlyKind; p_note?: string }; Returns: undefined };
+      cancel_early_closing: { Args: { p_worker: string; p_month: string }; Returns: undefined };
       open_leave_photo: { Args: { p_id: string }; Returns: string | null };
       claim_clock_reminders: { Args: Record<never, never>; Returns: DueReminder[] };
       resolve_detail_report: {

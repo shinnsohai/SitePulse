@@ -1,10 +1,11 @@
 "use client";
 
-import { CircleCheck, FileSpreadsheet, FileText, LoaderCircle, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import { CalendarCheck, CircleCheck, FileSpreadsheet, FileText, LoaderCircle, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { approveTimecards, loadTimecardSheets } from "@/app/admin/timecard-actions";
+import { EarlyClosingDialog, earlyWords } from "@/components/admin/early-closing";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { MonthLinks } from "@/components/admin/month-links";
 import { NativeSelect } from "@/components/admin/native-select";
@@ -14,7 +15,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { TimecardState } from "@/lib/database.types";
-import type { SheetCard } from "@/lib/timecard";
+import { FIRST_MONTH, type SheetCard } from "@/lib/timecard";
 import type { TimecardSummary } from "@/lib/timecards";
 import { cn } from "@/lib/utils";
 
@@ -22,20 +23,21 @@ const PER_REQUEST = 25;
 const canApprove = (c: TimecardSummary) => c.state === "ready" || c.state === "worker";
 const people = (n: number) => `${n} ${n === 1 ? "worker" : "workers"}`;
 
-export function TimecardsManager({ month, cards }: { month: string; cards: TimecardSummary[] }) {
+export function TimecardsManager({ month, today, cards }: { month: string; today: string; cards: TimecardSummary[] }) {
   const { pending, run } = useAction();
   const [find, setFind] = useState("");
-  const [state, setState] = useState<"work" | "all" | TimecardState>("work");
+  const [state, setState] = useState<"work" | "all" | "early" | TimecardState>("work");
   const [company, setCompany] = useState("");
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [approving, setApproving] = useState(false);
+  const [closing, setClosing] = useState(false);
   const [making, setMaking] = useState<string | null>(null);
 
   const words = find.trim().toLowerCase();
   const hasWork = (c: TimecardSummary) => c.days_recorded > 0 || c.unsigned > 0 || c.blocked > 0 || c.state === "approved";
   const shown = cards.filter(
     (c) =>
-      (state === "all" || (state === "work" ? hasWork(c) : c.state === state)) &&
+      (state === "all" || (state === "early" && c.early_last_day !== null) || (state === "work" ? hasWork(c) : c.state === state)) &&
       (!company || c.payout_company === company) &&
       [c.worker_name, c.worker_code, c.trade ?? ""].some((text) => text.toLowerCase().includes(words)),
   );
@@ -44,6 +46,8 @@ export function TimecardsManager({ month, cards }: { month: string; cards: Timec
   const ticked = shown.filter((c) => chosen.has(c.id));
   const meant = ticked.length > 0 ? ticked : shown;
   const ready = meant.filter(canApprove);
+  // Only those who are ticked: closing everyone early is never meant.
+  const closable = month >= FIRST_MONTH && month >= today.slice(0, 7) ? ticked.filter((c) => c.state !== "approved") : [];
   const notSigned = ready.filter((c) => c.state === "worker").length;
   const late = ready.reduce((sum, c) => sum + c.late, 0);
   const tick = (ids: string[], on: boolean) => {
@@ -84,7 +88,7 @@ export function TimecardsManager({ month, cards }: { month: string; cards: Timec
         </div>
       </div>
       <p className="max-w-3xl text-muted-foreground">
-        Workers sign each day, then the month. You approve a month after it ends, which locks it. Hours, not money.
+        Workers sign each day, then the month. You approve a month after it ends, which locks it. For someone who goes on leave or resigns, close it early. Hours, not money.
       </p>
       <section aria-label="Timecards of this month" className="rounded-xl border bg-card">
         <div className="flex flex-wrap items-center gap-2 p-4 pb-3">
@@ -92,6 +96,7 @@ export function TimecardsManager({ month, cards }: { month: string; cards: Timec
           <NativeSelect aria-label="Status" className="w-auto" value={state} onChange={(e) => setState(e.target.value as typeof state)}>
             <option value="work">With hours</option>
             <option value="all">All workers</option>
+            {cards.some((c) => c.early_last_day) && <option value="early">Closed early</option>}
             {(Object.keys(STATES) as TimecardState[]).filter((s) => cards.some((c) => c.state === s)).map((s) => <option key={s} value={s}>{STATES[s].label}</option>)}
           </NativeSelect>
           {companies.length > 1 && (
@@ -102,6 +107,11 @@ export function TimecardsManager({ month, cards }: { month: string; cards: Timec
           )}
           <Button variant="outline" disabled={meant.length === 0 || making !== null} onClick={() => void save("excel")}>{icon("excel", FileSpreadsheet)} Excel</Button>
           <Button variant="outline" disabled={meant.length === 0 || making !== null} onClick={() => void save("pdf")}>{icon("pdf", FileText)} PDF</Button>
+          {month >= today.slice(0, 7) && (
+            <Button variant="outline" disabled={closable.length === 0} title={closable.length === 0 ? "Tick workers first" : undefined} onClick={() => setClosing(true)}>
+              <CalendarCheck aria-hidden /> Close early {closable.length > 0 && closable.length}
+            </Button>
+          )}
           <Button disabled={ready.length === 0} onClick={() => setApproving(true)}><CircleCheck aria-hidden /> Approve {ready.length > 0 && ready.length}</Button>
         </div>
         <p className="px-4 pb-3 text-sm text-muted-foreground" aria-live="polite">
@@ -146,6 +156,7 @@ export function TimecardsManager({ month, cards }: { month: string; cards: Timec
                 <TableCell className="text-right"><ExtraHours card={c} /></TableCell>
                 <TableCell className="space-y-1">
                   <StateBadge state={c.state} />
+                  {c.early_last_day && <span className="block max-w-64 text-sm whitespace-normal">{earlyWords(c)}</span>}
                   {(c.unsigned > 0 || c.blocked > 0 || c.late > 0) && (
                     <span className="block text-sm text-muted-foreground">
                       {[c.unsigned > 0 && `${c.unsigned} to sign`, c.blocked > 0 && `${c.blocked} to correct`, c.late > 0 && `${c.late} late to decide`].filter(Boolean).join(", ")}
@@ -159,6 +170,12 @@ export function TimecardsManager({ month, cards }: { month: string; cards: Timec
         {shown.length === 0 && <p className="py-12 text-center text-muted-foreground">No timecards match.</p>}
       </section>
 
+      {closing && (
+        <EarlyClosingDialog
+          workers={closable.map((c) => ({ id: c.id, name: c.worker_name }))} month={month} today={today}
+          onClose={() => setClosing(false)} onDone={() => setChosen(new Set())}
+        />
+      )}
       {approving && (
         <FormDialog
           title={`Approve ${people(ready.length)}?`} submitLabel="Approve and sign" pending={pending} onClose={() => setApproving(false)}

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, CircleCheck, Hourglass, LoaderCircle, Lock, Signature, TriangleAlert } from "lucide-react";
+import { CalendarCheck, ChevronLeft, ChevronRight, CircleCheck, Hourglass, LoaderCircle, Lock, Signature, TriangleAlert } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
 import { useState, useTransition } from "react";
 import { loadMySheet, signMyDays, signMyMonth } from "@/app/worker/actions";
@@ -94,6 +94,12 @@ export function MyTimecard({ card, month, thisMonth, signature, hasSignature }: 
             <p className="flex items-start gap-3 rounded-xl border border-go bg-go/10 p-4 text-lg">
               <Lock aria-hidden className="mt-0.5 size-6 shrink-0" />
               <span>{t("Approved by {name}, {time}.", { name: card.admin_name ?? "", time: dateTime(card.approved_at!) })}</span>
+            </p>
+          )}
+          {card.early_last_day && card.state !== "approved" && (
+            <p className="flex items-start gap-3 rounded-xl border-2 border-foreground bg-card p-4 text-lg">
+              <CalendarCheck aria-hidden className="mt-0.5 size-6 shrink-0" />
+              <span>{t("This month closes early for you. Last day: {date}. Sign all your days, then the month.", { date: dayName(card.early_last_day) })}</span>
             </p>
           )}
           {!hasSignature && (waiting.length > 0 || card.state === "worker") && (

@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database, LateClockIn, PublicHoliday, Timecard } from "@/lib/database.types";
+import type { Database, LateClockIn, PublicHoliday, Timecard, TimecardEarlyClosing, TimecardState } from "@/lib/database.types";
 import { addDays, sgDate } from "@/lib/dates";
 import { fetchAll } from "@/lib/fetch-all";
 import { monthDays } from "@/lib/month-grid";
@@ -16,6 +16,7 @@ export type TimecardSummary = Omit<Timecard, "days">;
 const SUMMARY = [
   "id", "worker_code", "worker_name", "trade", "fin", "wp_company", "payout_company", "nt", "ot", "bonus", "other", "days_recorded",
   "unsigned", "blocked", "late", "state", "content", "worker_signature_id", "worker_signed_at", "approval_id", "admin_name", "admin_signature_id", "approved_at",
+  "early_last_day", "early_kind", "early_note", "early_by",
 ] as const satisfies (keyof TimecardSummary)[];
 
 const numbers = <T extends TimecardSummary>(c: T): T => ({ ...c, nt: Number(c.nt), ot: Number(c.ot), bonus: Number(c.bonus), other: Number(c.other) });
@@ -88,7 +89,7 @@ export async function loadSheets(db: Db, month: string, workerIds: string[]): Pr
 }
 
 /** What this worker still has to sign, this month and last month. */
-export async function loadToSign(workerId: string): Promise<{ days: number; month: string } | null> {
+export async function loadToSign(workerId: string): Promise<{ days: number; month: string; lastMonth: boolean } | null> {
   const today = sgDate(new Date());
   const thisMonth = today.slice(0, 7);
   const lastMonth = addDays(`${thisMonth}-01`, -1).slice(0, 7);
@@ -96,9 +97,19 @@ export async function loadToSign(workerId: string): Promise<{ days: number; mont
   const cards = await Promise.all(months.map((m) => loadTimecard(createServiceClient(), workerId, m)));
   // The older month first: it is waiting to be paid.
   for (const [i, card] of cards.entries()) {
-    if (card && (card.unsigned > 0 || card.state === "worker")) return { days: card.unsigned, month: months[i] };
+    if (card && (card.unsigned > 0 || card.state === "worker")) return { days: card.unsigned, month: months[i], lastMonth: months[i] === lastMonth };
   }
   return null;
+}
+
+export type EarlyClosing = TimecardEarlyClosing & { worker_code: string; worker_name: string; state: TimecardState };
+const REVIEWED = 20;
+/** Months closed early that nobody has approved, with what each waits for. */
+export async function loadEarlyClosings(db: Db): Promise<{ closings: EarlyClosing[]; total: number }> {
+  const { data, count, error } = await db.from("early_closings_to_review").select("*", { count: "exact" }).order("last_day").order("id").limit(REVIEWED);
+  if (error) throw new Error(`Could not load the months closed early: ${error.message}`);
+  const cards = await Promise.all(data.map((c) => loadTimecard(db, c.worker_id, c.month.slice(0, 7))));
+  return { closings: data.map((c, i) => ({ ...c, state: cards[i]?.state ?? "empty" })), total: count ?? data.length };
 }
 
 const SHOWN = 50;

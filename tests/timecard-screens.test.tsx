@@ -7,11 +7,12 @@ import { TimecardsManager } from "@/components/admin/timecards-manager";
 import { MyTimecard } from "@/components/worker/my-timecard";
 import type { LateClockIn, Timecard, TimecardDay, TimecardRecord } from "@/lib/database.types";
 import { LanguageProvider } from "@/lib/i18n/client";
+import { forWorker } from "@/lib/timecard";
 import { PHRASES } from "@/lib/i18n/phrases";
 
 const worker = vi.hoisted(() => ({ signMyDays: vi.fn(), signMyMonth: vi.fn(), loadMySheet: vi.fn(), saveMySignature: vi.fn() }));
 const admin = vi.hoisted(() => ({
-  adjustTimecard: vi.fn(), approveTimecards: vi.fn(), correctTimes: vi.fn(), decideLate: vi.fn(), loadTimecardSheets: vi.fn(), reopenTimecard: vi.fn(), signOnBehalf: vi.fn(),
+  adjustTimecard: vi.fn(), approveTimecards: vi.fn(), correctTimes: vi.fn(), decideLate: vi.fn(), loadTimecardSheets: vi.fn(), reopenTimecard: vi.fn(), closeEarly: vi.fn(), cancelEarlyClosing: vi.fn(), signOnBehalf: vi.fn(),
 }));
 vi.mock("@/app/worker/actions", () => worker);
 vi.mock("@/app/admin/timecard-actions", () => admin);
@@ -33,7 +34,7 @@ const day = (date: string, d: Partial<TimecardDay> = {}): TimecardDay => ({
 const card = (c: Partial<Timecard> = {}): Timecard => ({
   id: "w1", worker_code: "W001", worker_name: "Ali Test", trade: "Rigger", fin: null, wp_company: null, payout_company: "Example Pte Ltd",
   nt: 16, ot: 4, bonus: 2, other: 0, days_recorded: 2, unsigned: 0, blocked: 0, late: 0, state: "days", content: "month", worker_signature_id: null, worker_signed_at: null,
-  approval_id: null, admin_name: null, admin_signature_id: null, approved_at: null, days: [], ...c,
+  approval_id: null, admin_name: null, admin_signature_id: null, approved_at: null, days: [], early_last_day: null, early_kind: null, early_note: null, early_by: null, ...c,
 });
 const mine = (c: Partial<Timecard>, hasSignature = true) => (
   <MyTimecard card={card(c)} month="2027-01" thisMonth="2027-02" signature={null} hasSignature={hasSignature} />
@@ -87,7 +88,7 @@ it("approves only what is ready among the ticked workers, after its warnings", a
   const summary: Omit<Timecard, "days"> = card();
   render(
     <TimecardsManager
-      month="2027-01"
+      month="2027-01" today="2027-02-02"
       cards={[
         { ...summary, state: "ready", content: "a" },
         { ...summary, id: "w2", worker_name: "Bo Test", worker_code: "W002", state: "worker", content: "b", late: 1 },
@@ -107,8 +108,8 @@ it("approves only what is ready among the ticked workers, after its warnings", a
   await waitFor(() => expect(admin.approveTimecards).toHaveBeenCalledWith("2027-01", { w1: "a", w2: "b" }));
 });
 
-const detail = (c: Partial<Timecard>, isSuper = false) => (
-  <TimecardDetail card={card(c)} month="2027-01" today="2027-02-02" holidays={[{ day: "2027-01-01", name: "New Year's Day" }]} isSuper={isSuper} hasSignature signs={[]} approvals={[]} />
+const detail = (c: Partial<Timecard>, isSuper = false, today = "2027-02-02") => (
+  <TimecardDetail card={card(c)} month="2027-01" today={today} holidays={[{ day: "2027-01-01", name: "New Year's Day" }]} isSuper={isSuper} hasSignature signs={[]} approvals={[]} closings={[]} />
 );
 
 it("signs on behalf only for the ticked days, with a warning and a reason", async () => {
@@ -147,4 +148,34 @@ it("lets an admin accept a late clock-in with a reason, or none of them", async 
   dialog = await screen.findByRole("dialog");
   fireEvent.click(within(dialog).getByRole("button", { name: "Accept none" }));
   await waitFor(() => expect(admin.decideLate).toHaveBeenLastCalledWith(["a", "b"], false, ""));
+});
+
+it("closes the month early for the ticked workers, with a last day and why", async () => {
+  const summary: Omit<Timecard, "days"> = card({ state: "running" });
+  render(<TimecardsManager month="2027-01" today="2027-01-12" cards={[summary, { ...summary, id: "w2", worker_name: "Bo Test" }, { ...summary, id: "w3", worker_name: "Cy Test" }]} />);
+  expect((button("Close early") as HTMLButtonElement).disabled).toBe(true);
+  for (const name of ["Ali", "Bo"]) fireEvent.click(screen.getByRole("checkbox", { name: `Tick ${name} Test` }));
+  fireEvent.click(button("Close early 2"));
+  const dialog = await screen.findByRole("dialog");
+  expect((within(dialog).getByLabelText("Last working day") as HTMLInputElement).value).toBe("2027-01-12");
+  fireEvent.change(within(dialog).getByLabelText("Why"), { target: { value: "Resigned" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close early" }));
+  await waitFor(() => expect(admin.closeEarly).toHaveBeenCalledWith(["w1", "w2"], { last_day: "2027-01-12", kind: "Resigned", note: "" }));
+});
+
+it("offers early closing only while the month runs, and can undo it", async () => {
+  const { unmount } = render(detail({}));
+  expect(screen.queryByRole("button", { name: "Close early" })).toBeNull();
+  unmount();
+  render(detail({ early_last_day: "2027-01-11", early_kind: "Leave", early_by: "Ben" }, false, "2027-01-12"));
+  expect(screen.getByText(/Last day 11 Jan 2027, going on leave/)).toBeTruthy();
+  fireEvent.click(button("Undo early closing"));
+  await waitFor(() => expect(admin.cancelEarlyClosing).toHaveBeenCalledWith("w1", "2027-01"));
+});
+
+it("tells the worker that the month closes early, but not why", () => {
+  const closed = forWorker(card({ days: [day("2027-01-04")], early_last_day: "2027-01-11", early_kind: "Resigned", early_note: "Private" }));
+  expect(JSON.stringify(closed)).not.toMatch(/Resigned|Private/);
+  render(mine(closed));
+  expect(screen.getByText(/closes early for you. Last day: Mon 11 Jan/)).toBeTruthy();
 });

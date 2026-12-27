@@ -8,7 +8,7 @@ import { requireAdmin, requireSuperAdmin } from "@/lib/admin-auth";
 import { correctionTimes } from "@/lib/corrections";
 import type { SheetCard } from "@/lib/timecard";
 import { loadSheets } from "@/lib/timecards";
-import { holidaySchema, mealBreakSchema, monthSchema, reasonSchema, seenSchema } from "@/lib/validation";
+import { earlyClosingSchema, holidaySchema, mealBreakSchema, monthSchema, reasonSchema, seenSchema } from "@/lib/validation";
 
 type DbError = { code?: string; message: string } | null;
 
@@ -88,6 +88,24 @@ export async function reopenTimecard(workerId: string, month: string, reason: st
   const parsed = z.object({ workerId: id, month: monthSchema, reason: reasonSchema }).safeParse({ workerId, month, reason });
   if (!parsed.success) return invalid(parsed.error);
   const { error } = await supabase.rpc("reopen_timecard", { p_worker: parsed.data.workerId, p_month: `${parsed.data.month}-01`, p_reason: parsed.data.reason });
+  return done(error);
+}
+
+/** Lets these workers sign and be approved before the month ends. All of them, or none. */
+export async function closeEarly(workerIds: string[], input: z.input<typeof earlyClosingSchema>): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const parsed = z.object({ workerIds: z.array(id).min(1).max(200), input: earlyClosingSchema }).safeParse({ workerIds, input });
+  if (!parsed.success) return invalid(parsed.error);
+  const { last_day, kind, note } = parsed.data.input;
+  const { error } = await supabase.rpc("close_timecards_early", { p_workers: parsed.data.workerIds, p_last_day: last_day, p_kind: kind, p_note: note });
+  return done(error);
+}
+
+export async function cancelEarlyClosing(workerId: string, month: string): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const parsed = z.object({ workerId: id, month: monthSchema }).safeParse({ workerId, month });
+  if (!parsed.success) return UNKNOWN;
+  const { error } = await supabase.rpc("cancel_early_closing", { p_worker: parsed.data.workerId, p_month: `${parsed.data.month}-01` });
   return done(error);
 }
 

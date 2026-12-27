@@ -6,6 +6,7 @@ import { Corrections } from "@/components/admin/corrections";
 import { DetailReports } from "@/components/admin/detail-reports";
 import { DeviceAlerts } from "@/components/admin/device-alerts";
 import { ExpiringDocuments } from "@/components/admin/expiry";
+import { EarlyClosings } from "@/components/admin/early-closing";
 import { LateClockIns } from "@/components/admin/late-clock-ins";
 import { PendingLeave } from "@/components/admin/leave";
 import { LocationAlerts } from "@/components/admin/location-alerts";
@@ -32,7 +33,7 @@ import {
 } from "@/lib/attendance-report";
 import { addDays, formatDay, sgDate } from "@/lib/dates";
 import { loadList, loadPackages } from "@/lib/reference-data";
-import { loadLateClockIns } from "@/lib/timecards";
+import { loadEarlyClosings, loadLateClockIns } from "@/lib/timecards";
 import type { AttendanceStatus } from "@/lib/database.types";
 import { cn } from "@/lib/utils";
 
@@ -49,7 +50,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const week = Array.from({ length: 7 }, (_, i) => addDays(day, i - 6));
 
   const activeWorkers = supabase.from("workers").select("id", { count: "exact", head: true }).eq("is_active", true);
-  const [{ packages, subPackages }, trades, active, ppe, location, devices, corrections, leave, stillIn, reports, expiring, waiting, faces, late, rows, trend] = await Promise.all([
+  const [{ packages, subPackages }, trades, active, ppe, location, devices, corrections, leave, stillIn, reports, expiring, waiting, faces, late, early, rows, trend] = await Promise.all([
     loadPackages(),
     loadList("trades"),
     filters.trades.length ? activeWorkers.or(tradeCondition(filters.trades)) : activeWorkers,
@@ -64,6 +65,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
     loadWaitingCertificates(supabase),
     loadWaitingFaces(supabase),
     loadLateClockIns(supabase),
+    loadEarlyClosings(supabase),
     fetchReport(supabase, filters),
     Promise.all(
       week.map(async (date) => {
@@ -101,6 +103,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
         </Link>
       </div>
       <Corrections {...corrections} />
+      <EarlyClosings {...early} />
       <LateClockIns {...late} />
       <PendingLeave {...leave} />
       <WaitingCertificates {...waiting} today={today} />

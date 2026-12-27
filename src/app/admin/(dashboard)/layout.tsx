@@ -11,6 +11,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     supabase.from("location_alerts").select("log_id", { count: "exact", head: true }).is("seen_at", null),
     supabase.from("device_alerts").select("id", { count: "exact", head: true }).is("seen_at", null),
     supabase.from("attendance_corrections").select("id", { count: "exact", head: true }).eq("status", "Pending"),
+    supabase.from("early_closings_to_review").select("id", { count: "exact", head: true }),
     supabase.from("late_clock_ins").select("id", { count: "exact", head: true }),
     supabase.from("leave_requests").select("id", { count: "exact", head: true }).eq("status", "Pending"),
     supabase.from("detail_reports").select("id", { count: "exact", head: true }).is("resolved_at", null),

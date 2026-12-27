@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 const SUPER = "00000000-0000-4000-8000-000000000001";
 const ADMIN = "00000000-0000-4000-8000-000000000002";
@@ -51,7 +51,7 @@ const seen = async (who = worker) => {
   return JSON.stringify(Object.fromEntries(waiting.map((d) => [d.day, d.content])));
 };
 const signAll = async (who = worker) => server(`select sign_timecard_days('${who}', '${await seen(who)}')`);
-type Card = { id: string; state: string; content: string; worker_name: string; nt: string; days: Day[]; admin_name: string | null; days_recorded: number };
+type Card = { id: string; state: string; content: string; worker_name: string; nt: string; days: Day[]; admin_name: string | null; days_recorded: number; early_kind: string | null; early_by: string | null };
 const card = async (who = worker) => (await as<Card>(ADMIN, `select * from timecards('${MONTH}', '${who}')`))[0];
 const signMonth = async (who = worker) => server(`select sign_timecard_month('${who}', '${MONTH}', '${(await card(who)).content}')`);
 const approve = async (...who: string[]) => {
@@ -77,7 +77,7 @@ beforeAll(async () => {
 }, 30_000);
 
 beforeEach(async () => {
-  await db.exec(`delete from timecard_approvals; delete from timecard_month_signs; delete from timecard_signs; delete from timecard_adjustments;
+  await db.exec(`delete from timecard_early_closings; delete from timecard_approvals; delete from timecard_month_signs; delete from timecard_signs; delete from timecard_adjustments;
     delete from late_decisions; delete from attendance_corrections; delete from attendance_logs; delete from leave_requests; delete from signatures;
     delete from package_times where from_date > '2000-01-01'; delete from meal_breaks where from_date > '2000-01-01';
     insert into signatures (worker_id, file) values ('${worker}', 'w1.png'), ('${other}', 'w2.png');
@@ -317,4 +317,96 @@ it("lets admins keep the public holidays", async () => {
   await as(ADMIN, "insert into public_holidays values ('2028-01-01', 'New Year''s Day')");
   await as(ADMIN, "delete from public_holidays where day = '2028-01-01'");
   await expect(as(OUTSIDER, "insert into public_holidays values ('2028-01-01', 'x')")).rejects.toThrow(/row-level security/);
+});
+
+describe("closing a month early", () => {
+  /** Pretends that it is this day of the month. */
+  const today = (n: number) => db.exec(`create or replace function public.sg_today() returns date language sql stable as $$ select date '${day(n)}' $$`);
+  const close = (n: number, { who = [worker], kind = "Leave", note = "", uid = ADMIN } = {}) =>
+    as(uid, `select close_timecards_early('{${who.join(",")}}', '${day(n)}', '${kind}', '${note}')`);
+  afterAll(() => db.exec("create or replace function public.sg_today() returns date language sql stable as $$ select (now() at time zone 'Asia/Singapore')::date $$"));
+
+  it("lets the worker sign and an admin approve before the month ends", async () => {
+    await today(12);
+    await clock(10, "08:00", "20:00");
+    await signAll();
+    expect((await card()).state).toBe("running");
+    await close(11);
+    expect((await card()).state).toBe("worker");
+    await signMonth();
+    await approve(worker);
+    expect(await card()).toMatchObject({ state: "approved", early_kind: "Leave", early_by: "Ben Admin" });
+  });
+  it("waits for the last day, and on that day until the worker has finished", async () => {
+    await today(12);
+    await clock(10, "08:00", "20:00");
+    await close(13);
+    expect((await card()).state).toBe("running");
+    await today(13);
+    expect((await card()).state).toBe("running");
+    await clock(13, "08:00", "17:00");
+    expect((await card()).state).toBe("days");
+  });
+  it("closes several workers at once, but nobody who worked after the last day", async () => {
+    await today(12);
+    await clock(10, "08:00", "20:00");
+    await clock(12, "08:00", "17:00", { who: other });
+    await expect(close(11, { who: [worker, other] })).rejects.toThrow("has attendance after this day");
+    expect(await count("timecard_early_closings")).toBe(0);
+    await close(12, { who: [worker, other], kind: "Resigned" });
+    expect(await count("early_closings_to_review")).toBe(2);
+  });
+  it("lets a worker who comes back clock in, which opens the month again and keeps the signed days", async () => {
+    await today(12);
+    await clock(10, "08:00", "20:00");
+    await close(10);
+    await signAll();
+    await approve(worker);
+    await today(20);
+    await clock(20, "08:00", null);
+    const now = await card();
+    expect([now.state, now.days.map((d) => d.state)]).toEqual(["running", ["signed", "open"]]);
+    const [past] = await as<{ reopen_reason: string; reopened_by_name: string }>(ADMIN, "select reopen_reason, reopened_by_name from timecard_approvals");
+    expect(past).toEqual({ reopen_reason: "The worker clocked in again on 20 Nov 2026.", reopened_by_name: "Site Pulse" });
+    expect(await count("early_closings_to_review")).toBe(0);
+  });
+  it("takes a second shift on the last day, and stays closed early", async () => {
+    await today(12);
+    await clock(12, "08:00", "17:00");
+    await close(12);
+    await signAll();
+    await approve(worker);
+    await clock(12, "19:50", "23:00", { shift: "Night" });
+    expect((await card()).state).toBe("days");
+  });
+  it("keeps the lock on days before the last one", async () => {
+    await today(12);
+    await clock(10, "08:00", "20:00");
+    await close(11);
+    await signAll();
+    await approve(worker);
+    await expect(clock(9, "08:00", "17:00")).rejects.toThrow("is approved");
+  });
+  it("can be given another day or taken back, until it is approved", async () => {
+    await today(12);
+    await clock(10, "08:00", "20:00");
+    await close(11);
+    await close(15);
+    expect((await card()).state).toBe("running");
+    await as(ADMIN, `select cancel_early_closing('${worker}', '${MONTH}')`);
+    await expect(as(ADMIN, `select cancel_early_closing('${worker}', '${MONTH}')`)).rejects.toThrow("not closed early any more");
+    await close(11);
+    await signAll();
+    await approve(worker);
+    await expect(as(ADMIN, `select cancel_early_closing('${worker}', '${MONTH}')`)).rejects.toThrow("is approved");
+    await expect(close(12)).rejects.toThrow("is approved");
+  });
+  it("needs a reason for Other, a month that is not over, and an admin", async () => {
+    await today(12);
+    await expect(close(11, { kind: "Other" })).rejects.toThrow("Write why");
+    await expect(as(ADMIN, `select close_timecards_early('{${worker}}', '2026-10-30', 'Leave')`)).rejects.toThrow("already over");
+    await expect(close(11, { uid: OUTSIDER })).rejects.toThrow("Only an admin");
+    await expect(server(`select close_timecards_early('{${worker}}', '${day(11)}', 'Leave')`)).rejects.toThrow("permission denied");
+    expect(await as(OUTSIDER, "select * from early_closings_to_review")).toEqual([]);
+  });
 });

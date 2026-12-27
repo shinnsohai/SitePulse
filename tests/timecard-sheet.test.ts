@@ -12,7 +12,7 @@ const day = (date: string, more: Partial<TimecardDay> = {}): TimecardDay => ({
 const card = (days: TimecardDay[], more: Partial<SheetCard> = {}): SheetCard => ({
   id: "1", worker_code: "W001", worker_name: "Ali Test", trade: null, fin: "G0000001X", wp_company: "Example Pte Ltd", payout_company: "Other Pte Ltd",
   nt: 0, ot: 0, bonus: 0, other: 0, days_recorded: days.filter((d) => d.nt !== null).length, unsigned: 0, blocked: 0, late: 0, state: "approved", content: "x",
-  worker_signature_id: "mine", worker_signed_at: null, approval_id: null, admin_name: "Ben Admin", admin_signature_id: "boss", approved_at: null, days,
+  worker_signature_id: "mine", worker_signed_at: null, approval_id: null, admin_name: "Ben Admin", admin_signature_id: "boss", approved_at: null, early_last_day: null, early_kind: null, early_note: null, early_by: null, days,
   month: "2027-01", holidays: ["2027-01-01"], logo: "logo.png", signatures: { mine: "mine.png", boss: "boss.png" }, ...more,
 });
 const at = (sheet: Sheet, address: string) => {
