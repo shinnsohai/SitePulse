@@ -1,0 +1,131 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import type { ActionResult } from "@/lib/action-result";
+import { fail, id, invalid, UNKNOWN } from "@/lib/admin-action";
+import { requireAdmin, requireSuperAdmin } from "@/lib/admin-auth";
+import { correctionTimes } from "@/lib/corrections";
+import type { SheetCard } from "@/lib/timecard";
+import { loadSheets } from "@/lib/timecards";
+import { holidaySchema, mealBreakSchema, monthSchema, reasonSchema, seenSchema } from "@/lib/validation";
+
+type DbError = { code?: string; message: string } | null;
+
+/** The database words its refusals for people. */
+function done(error: DbError, messages: Record<string, string> = {}): ActionResult {
+  if (error?.code === "P0001") return { ok: false, error: error.message };
+  if (error) return fail(error, messages);
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+/** Accepted, the day counts from the start time. Otherwise it counts from the real clock-in. */
+export async function decideLate(logIds: string[], accept: boolean, reason: string): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const parsed = z.object({ logIds: z.array(id).min(1).max(100), reason: z.string().trim().max(300, "The reason is too long.") }).safeParse({ logIds, reason });
+  if (!parsed.success) return invalid(parsed.error);
+  const results = await Promise.all(
+    parsed.data.logIds.map((p_log) => supabase.rpc("decide_late", { p_log, p_accept: accept, p_reason: parsed.data.reason })),
+  );
+  return done(results.find((r) => r.error)?.error ?? null);
+}
+
+export async function adjustTimecard(workerId: string, day: string, hours: string, reason: string): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const parsed = z
+    .object({
+      workerId: id,
+      day: z.iso.date("Choose a day."),
+      hours: z.coerce.number("Enter the hours, such as 1.5 or -2.").min(-24, "Enter 24 hours or less.").max(24, "Enter 24 hours or less.")
+        .refine((h) => Number.isInteger(h * 4), "Use quarter hours, such as 1.25 or -0.5."),
+      reason: reasonSchema,
+    })
+    .safeParse({ workerId, day, hours: hours.trim() === "" ? NaN : hours, reason });
+  if (!parsed.success) return invalid(parsed.error);
+  const { error } = await supabase.rpc("adjust_timecard", {
+    p_worker: parsed.data.workerId, p_day: parsed.data.day, p_hours: parsed.data.hours, p_reason: parsed.data.reason,
+  });
+  return done(error);
+}
+
+/** Puts the times of a record right without waiting for the worker to ask. */
+export async function correctTimes(logId: string, from: string, to: string, reason: string): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const parsed = z.object({ logId: id, reason: reasonSchema }).safeParse({ logId, reason });
+  if (!parsed.success) return invalid(parsed.error);
+  const { data: log, error: loadError } = await supabase
+    .from("attendance_logs").select("attendance_date, shift, clock_in_at, clock_out_at").eq("id", parsed.data.logId).maybeSingle();
+  if (loadError) return fail(loadError);
+  if (!log) return UNKNOWN;
+  const times = correctionTimes({
+    date: log.attendance_date, shift: log.shift, from, to, originalIn: log.clock_in_at, originalOut: log.clock_out_at,
+  });
+  if (!times) return { ok: false, error: "Enter the start and the finish." };
+  const { error } = await supabase.rpc("correct_times", { p_log: parsed.data.logId, p_in: times.inAt, p_out: times.outAt, p_reason: parsed.data.reason });
+  return done(error);
+}
+
+export async function signOnBehalf(workerId: string, seen: Record<string, string>, reason: string): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const parsed = z.object({ workerId: id, seen: seenSchema, reason: reasonSchema }).safeParse({ workerId, seen, reason });
+  if (!parsed.success) return invalid(parsed.error);
+  const { error } = await supabase.rpc("sign_timecard_on_behalf", { p_worker: parsed.data.workerId, p_seen: parsed.data.seen, p_reason: parsed.data.reason });
+  return done(error);
+}
+
+/** Approves all of them, or none if one has changed. */
+export async function approveTimecards(month: string, seen: Record<string, string>): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const parsed = z.object({ month: monthSchema, seen: seenSchema }).safeParse({ month, seen });
+  if (!parsed.success) return invalid(parsed.error);
+  const { error } = await supabase.rpc("approve_timecards", { p_month: `${parsed.data.month}-01`, p_seen: parsed.data.seen });
+  return done(error);
+}
+
+export async function reopenTimecard(workerId: string, month: string, reason: string): Promise<ActionResult> {
+  const { supabase } = await requireSuperAdmin();
+  const parsed = z.object({ workerId: id, month: monthSchema, reason: reasonSchema }).safeParse({ workerId, month, reason });
+  if (!parsed.success) return invalid(parsed.error);
+  const { error } = await supabase.rpc("reopen_timecard", { p_worker: parsed.data.workerId, p_month: `${parsed.data.month}-01`, p_reason: parsed.data.reason });
+  return done(error);
+}
+
+/** What the browser needs to draw the sheets and make the files. */
+export async function loadTimecardSheets(month: string, workerIds: string[]): Promise<ActionResult<SheetCard[]>> {
+  const { supabase } = await requireAdmin();
+  const parsed = z.object({ month: monthSchema, workerIds: z.array(id).min(1).max(50) }).safeParse({ month, workerIds });
+  if (!parsed.success) return invalid(parsed.error);
+  try {
+    return { ok: true, data: await loadSheets(supabase, parsed.data.month, parsed.data.workerIds) };
+  } catch (e) {
+    console.error("loadTimecardSheets failed", e);
+    return { ok: false, error: "Could not load the timecards. Try again." };
+  }
+}
+
+// ----------------------------------------------------------------------- rules
+
+export async function saveMealBreak(input: z.input<typeof mealBreakSchema>): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const parsed = mealBreakSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const { error } = await supabase.rpc("set_meal_break", { p_from: parsed.data.from, p_hours: parsed.data.hours, p_over: parsed.data.over });
+  return done(error);
+}
+
+export async function addHoliday(input: z.input<typeof holidaySchema>): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const parsed = holidaySchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const { error } = await supabase.from("public_holidays").insert(parsed.data);
+  return done(error, { "23505": "This day is already in the list." });
+}
+
+export async function removeHoliday(day: string): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const parsed = z.iso.date().safeParse(day);
+  if (!parsed.success) return UNKNOWN;
+  const { error } = await supabase.from("public_holidays").delete().eq("day", parsed.data);
+  return done(error);
+}

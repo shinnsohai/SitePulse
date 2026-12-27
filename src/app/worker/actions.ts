@@ -29,7 +29,9 @@ import { LANGUAGE_COOKIE, loadLanguage } from "@/lib/i18n/server";
 import { LANGUAGE_CODES } from "@/lib/i18n/translator";
 import { saveSignature } from "@/lib/signatures";
 import { CERTIFICATE_BUCKET, createServiceClient, LEAVE_BUCKET, PPE_BUCKET } from "@/lib/supabase/service";
-import { addedDaySchema, type CertificateInput, certificateSchema, correctionSchema, damageNoteSchema, detailReportSchema, leaveSchema, ownPinSchema, pushSubscriptionSchema, workerPpeSchema } from "@/lib/validation";
+import type { SheetCard } from "@/lib/timecard";
+import { loadSheets } from "@/lib/timecards";
+import { addedDaySchema, type CertificateInput, certificateSchema, correctionSchema, damageNoteSchema, detailReportSchema, leaveSchema, monthSchema, ownPinSchema, pushSubscriptionSchema, seenSchema, workerPpeSchema } from "@/lib/validation";
 import { endWorkerSession, getWorker, startWorkerSession } from "@/lib/worker-session";
 
 const SIGNED_OUT = "You have been signed out. Please sign in again.";
@@ -194,7 +196,50 @@ export async function saveMySignature(form: FormData): Promise<ActionResult> {
     return { ok: false, error: TRY_AGAIN };
   }
   revalidatePath("/worker/details");
+  revalidatePath("/worker/timecard");
   return { ok: true };
+}
+
+/** Signs days or a whole month with the worker's own e-sign. The database refuses hours that are not as they were shown. */
+async function signTimecard(sign: (workerId: string) => PromiseLike<{ error: { code?: string; message: string } | null }>): Promise<ActionResult> {
+  const worker = await getWorker();
+  if (!worker) return { ok: false, error: SIGNED_OUT };
+  const { error } = await sign(worker.id);
+  if (error) {
+    if (error.code !== "P0001") console.error("signTimecard failed", error);
+    revalidatePath("/worker/timecard");
+    return { ok: false, error: error.code === "P0001" ? error.message : TRY_AGAIN };
+  }
+  revalidatePath("/worker", "layout");
+  return { ok: true };
+}
+
+export async function signMyDays(seen: Record<string, string>): Promise<ActionResult> {
+  const parsed = seenSchema.safeParse(seen);
+  if (!parsed.success) return { ok: false, error: TRY_AGAIN };
+  return signTimecard((p_worker) => createServiceClient().rpc("sign_timecard_days", { p_worker, p_seen: parsed.data }));
+}
+
+export async function signMyMonth(month: string, content: string): Promise<ActionResult> {
+  const parsed = z.object({ month: monthSchema, content: z.string().min(1).max(100) }).safeParse({ month, content });
+  if (!parsed.success) return { ok: false, error: TRY_AGAIN };
+  return signTimecard((p_worker) =>
+    createServiceClient().rpc("sign_timecard_month", { p_worker, p_month: `${parsed.data.month}-01`, p_seen: parsed.data.content }),
+  );
+}
+
+/** The worker's own sheet, to look at or save. */
+export async function loadMySheet(month: string): Promise<ActionResult<SheetCard[]>> {
+  const worker = await getWorker();
+  if (!worker) return { ok: false, error: SIGNED_OUT };
+  const parsed = monthSchema.safeParse(month);
+  if (!parsed.success) return { ok: false, error: TRY_AGAIN };
+  try {
+    return { ok: true, data: await loadSheets(createServiceClient(), parsed.data, [worker.id]) };
+  } catch (e) {
+    console.error("loadMySheet failed", e);
+    return { ok: false, error: TRY_AGAIN };
+  }
 }
 
 /** Links to send the photos or PDFs of a certificate to, before sending the certificate itself. */

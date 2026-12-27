@@ -140,6 +140,32 @@ _Avoid_: Proof photo (that is for PPE), attachment
 A message to a worker's phone, 12 and 14 hours after clocking in, that their record is still open. Workers turn it on themselves.
 _Avoid_: Alert (alerts go to admins), notice
 
+### Timecards
+
+**Timecard**:
+One worker's hours for one month, day by day, as printed on the company's Monthly Timesheet.
+_Avoid_: Payslip, claim
+
+**NT**, **OT** and **Bonus**:
+The hours of a day in order: the first 8, the next 2, and all beyond. They are hours, not money.
+_Avoid_: Pay, allowance
+
+**Other**:
+Hours that an admin adds to a day or takes off it, with a reason that the worker sees.
+_Avoid_: Correction (that changes the times of a record)
+
+**Late clock-in**:
+A clock-in after the package's start time. It counts from the real time, unless an admin accepts it with a reason.
+_Avoid_: Violation, penalty
+
+**Signed on behalf**:
+Said of a day that an admin signed, with their own e-sign and a reason, because the worker did not.
+_Avoid_: Signed for (it hides who signed)
+
+**Approved timecard**:
+A month that an admin signed as supervisor. It is locked, until a Super Admin opens it again.
+_Avoid_: Closed, final
+
 ### Verification
 
 **Enrolment**:

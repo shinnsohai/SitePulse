@@ -9,7 +9,7 @@ import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { NativeSelect } from "@/components/admin/native-select";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import type { ListItem, Package } from "@/lib/database.types";
+import type { ListItem, Package, PackageTimes } from "@/lib/database.types";
 import { type LatLng, parseCoordinates } from "@/lib/geo";
 import { getPosition } from "@/lib/geo-client";
 
@@ -19,6 +19,9 @@ const GeofenceEditor = dynamic(() => import("@/components/admin/leaflet-map").th
 });
 
 export type PackageValues = Parameters<typeof savePackage>[1];
+type Hours = Parameters<typeof savePackage>[2];
+const USUAL = { day_start: "08:00", day_end: "20:00", night_start: "20:00", night_end: "08:00" };
+const SHIFT_TIMES = [["day_start", "Day starts"], ["day_end", "Day ends"], ["night_start", "Night starts"], ["night_end", "Night ends"]] as const;
 const NEW_SITE = "\0new";
 const written = (p: LatLng | null) => (p ? `${p.lat}, ${p.lng}` : "");
 
@@ -27,9 +30,12 @@ export function PackageDialog(p: {
   sites: ListItem[];
   /** The site chosen when the dialog was opened from that site. */
   site: string | null;
+  /** The latest hours. */
+  times: PackageTimes | null;
+  today: string;
   pending: boolean;
   onClose: () => void;
-  onSubmit: (values: PackageValues, newSite: string | null) => void;
+  onSubmit: (values: PackageValues, newSite: string | null, hours: Hours) => void;
 }) {
   const siteId = useId();
   const current = p.pkg?.site ?? p.site ?? "";
@@ -39,6 +45,9 @@ export function PackageDialog(p: {
   const [typed, setTyped] = useState(written(saved));
   const [radius, setRadius] = useState(String(p.pkg?.geofence_radius_m ?? 500));
   const [locating, setLocating] = useState(false);
+  const was = Object.fromEntries(SHIFT_TIMES.map(([key]) => [key, (p.times?.[key] ?? USUAL[key]).slice(0, 5)])) as typeof USUAL;
+  const [hours, setHours] = useState(was);
+  const changed = SHIFT_TIMES.some(([key]) => hours[key] !== was[key]);
   const badCoordinates = typed.trim() !== "" && !parseCoordinates(typed);
   const metres = Number(radius);
 
@@ -81,6 +90,8 @@ export function PackageDialog(p: {
             geofence_radius_m: radius,
           },
           site === NEW_SITE ? v.new_site : null,
+          // A new package has no days yet, so its hours count for all of them.
+          changed ? { ...hours, from: p.pkg ? v.hours_from : "2000-01-01" } : null,
         )
       }
     >
@@ -101,6 +112,21 @@ export function PackageDialog(p: {
         </div>
         {site === NEW_SITE && <Field label="New site" name="new_site" required maxLength={80} autoFocus />}
       </div>
+      <fieldset className="space-y-3">
+        <legend className="mb-1 text-sm font-medium">Working hours</legend>
+        <p className="text-sm text-muted-foreground">Timecards count from the start time, and up to the real clock-out.</p>
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          {SHIFT_TIMES.map(([key, label]) => (
+            <Field key={key} label={label} type="time" required value={hours[key]} onChange={(e) => setHours({ ...hours, [key]: e.target.value })} />
+          ))}
+        </div>
+        {changed && p.pkg && (
+          <Field
+            label="Count the new hours from" name="hours_from" type="date" required min="2000-01-02" defaultValue={p.today}
+            hint="Days before this keep the hours they had. Signed days that change are asked again. Approved months stay."
+          />
+        )}
+      </fieldset>
       <fieldset className="space-y-3">
         <legend className="mb-1 text-sm font-medium">Where workers may clock in and out</legend>
         <p className="text-sm text-muted-foreground">

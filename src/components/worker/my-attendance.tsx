@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarOff, ChevronLeft, ChevronRight, CircleCheck, Hourglass, LoaderCircle, Pencil, TriangleAlert } from "lucide-react";
+import { CalendarOff, ChevronLeft, ChevronRight, CircleCheck, Hourglass, LoaderCircle, Pencil, Signature, TriangleAlert } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
 import { useState, useTransition } from "react";
 import type { LeaveDays, MyRecord, MyRequest } from "@/app/worker/(portal)/attendance/page";
@@ -32,16 +32,19 @@ type Props = {
   leave?: LeaveDays[];
   /** The last month to go to: this one, or a later one with leave. */
   lastMonth?: string;
+  /** The day to open with. */
+  chosen?: string;
+  hasTimecard?: boolean;
 };
 
 /** One month of the signed-in worker's own records, and what they asked to correct. */
-export function MyAttendance({ month, today, records, requests, scope, leave = [], lastMonth = today.slice(0, 7) }: Props) {
+export function MyAttendance({ month, today, records, requests, scope, leave = [], lastMonth = today.slice(0, 7), chosen: opened, hasTimecard = false }: Props) {
   const translator = useTranslator();
   const { t, day: dayName, month: monthName } = translator;
   const days = monthDays(month);
   const grid = monthGrid(records, month);
   const mine = grid.workers[0];
-  const [day, setDay] = useState(today.startsWith(month) ? today : (records.at(-1)?.attendance_date ?? days[0]));
+  const [day, setDay] = useState(opened ?? (today.startsWith(month) ? today : (records.at(-1)?.attendance_date ?? days[0])));
   /** The record being corrected, or the day being added. */
   const [asking, setAsking] = useState<string | null>(null);
   const chosen = records.filter((r) => r.attendance_date === day);
@@ -148,6 +151,11 @@ export function MyAttendance({ month, today, records, requests, scope, leave = [
           canAsk && chosen.length === 0 && forDay?.status !== "Pending" && <AskButton onClick={() => setAsking(day)}>{t("I worked on this day")}</AskButton>
         )}
       </section>
+      {hasTimecard && (
+        <Link href={`/worker/timecard?month=${month}`} className="btn-big w-full border-2 border-input bg-card">
+          <Signature aria-hidden /> {t("My timecard")}
+        </Link>
+      )}
       <Link href="/worker/leave" className="btn-big w-full border-2 border-input bg-card">
         <CalendarOff aria-hidden /> {t("Leave and MC")}
       </Link>
@@ -186,9 +194,9 @@ function Request({ request: q }: { request: MyRequest }) {
         <Icon aria-hidden className="size-6 shrink-0" />
         {t(({ Pending: "Waiting for an answer", Approved: q.adds_day ? "This day was added for you" : "These times were corrected", Rejected: "Not approved" } as const)[q.status])}
       </p>
-      <p>{t("You asked for {from} to {to}.", span(q.asked_in_at, q.asked_out_at))} {q.reason}</p>
+      <p>{t(q.by_admin ? "Your supervisor changed it to {from} to {to}." : "You asked for {from} to {to}.", span(q.asked_in_at, q.asked_out_at))} {q.reason}</p>
       {q.status === "Approved" && !q.adds_day && <p>{t("Before, it was {from} to {to}.", span(q.original_in_at, q.original_out_at))}</p>}
-      {q.decision_note && <p><span className="text-muted-foreground">{t("Answer:")}</span> {q.decision_note}</p>}
+      {q.decision_note && !q.by_admin && <p><span className="text-muted-foreground">{t("Answer:")}</span> {q.decision_note}</p>}
       {error && <p role="alert" className="notice-bad">{say(error)}</p>}
       {q.status === "Pending" && (
         <button

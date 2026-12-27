@@ -160,6 +160,8 @@ export type Correction = {
   decided_by: string | null;
   decided_by_name: string | null;
   decision_note: string | null;
+  /** An admin put the times right without being asked. */
+  by_admin: boolean;
   created_at: string;
 };
 export type CorrectionRow = Correction & {
@@ -441,6 +443,130 @@ export type AttendanceReportRow = AttendanceLog & Fence & {
   correction: Correction | null;
 };
 
+/** The hours of a package from a day on, as HH:MM:SS. */
+export type PackageTimes = {
+  package_id: string;
+  from_date: string;
+  day_start: string;
+  day_end: string;
+  night_start: string;
+  night_end: string;
+};
+export type MealBreak = { from_date: string; break_hours: number; meal_over: number };
+export type PublicHoliday = { day: string; name: string };
+
+/** One attendance record on a timecard. */
+export type TimecardRecord = {
+  id: string;
+  shift: Shift;
+  package: string;
+  in: string;
+  out: string | null;
+  counts_from: string;
+  /** Only for a late clock-in. "accepted" is empty until an admin decides. */
+  late_minutes: number | null;
+  late_accepted: boolean | null;
+  late_reason: string | null;
+  late_decided_by: string | null;
+};
+
+/** One day with something on it. See timecard_days in the database, which works out the hours. */
+export type TimecardDay = {
+  day: string;
+  state: "open" | "waiting" | "missed" | "leave" | "unsigned" | "signed";
+  /** Empty while a clock-out is missing. */
+  nt: number | null;
+  ot: number | null;
+  bonus: number | null;
+  /** An adjustment by an admin. */
+  other: number | null;
+  other_reason: string | null;
+  other_by: string | null;
+  packages: string | null;
+  records: TimecardRecord[];
+  leave_kind: LeaveRequest["kind"] | null;
+  /** Identifies exactly these hours. It is sent back when signing. */
+  content: string;
+  signature_id: string | null;
+  signed_at: string | null;
+  on_behalf_name: string | null;
+  on_behalf_reason: string | null;
+};
+
+export type TimecardState = "before" | "empty" | "running" | "fix" | "days" | "worker" | "ready" | "approved";
+
+/** One worker's month. */
+export type Timecard = {
+  /** The worker's. */
+  id: string;
+  worker_code: string;
+  worker_name: string;
+  trade: string | null;
+  fin: string | null;
+  wp_company: string | null;
+  payout_company: string | null;
+  nt: number;
+  ot: number;
+  bonus: number;
+  other: number;
+  days_recorded: number;
+  /** Days to sign, days that an admin must settle first, and late clock-ins to decide. */
+  unsigned: number;
+  blocked: number;
+  late: number;
+  state: TimecardState;
+  content: string | null;
+  worker_signature_id: string | null;
+  worker_signed_at: string | null;
+  approval_id: string | null;
+  admin_name: string | null;
+  admin_signature_id: string | null;
+  approved_at: string | null;
+  days: TimecardDay[];
+};
+
+/** A late clock-in that no admin has decided. */
+export type LateClockIn = {
+  id: string;
+  worker_id: string;
+  worker_code: string;
+  worker_name: string;
+  attendance_date: string;
+  shift: Shift;
+  package_code: string;
+  clock_in_at: string;
+  starts_at: string;
+  late_minutes: number;
+};
+
+/** One signing of one day, as it was then. */
+export type TimecardSign = {
+  id: string;
+  worker_id: string;
+  day: string;
+  nt: number;
+  ot: number;
+  bonus: number;
+  other: number;
+  packages: string;
+  content: string;
+  signature_id: string;
+  on_behalf_by: string | null;
+  on_behalf_name: string | null;
+  reason: string | null;
+  signed_at: string;
+};
+export type TimecardApproval = {
+  id: string;
+  worker_id: string;
+  month: string;
+  admin_name: string;
+  approved_at: string;
+  reopened_at: string | null;
+  reopened_by_name: string | null;
+  reopen_reason: string | null;
+};
+
 type Table<Row, Required extends keyof Row> = {
   Row: Row;
   Insert: Pick<Row, Required> & Partial<Row>;
@@ -467,6 +593,11 @@ export type Database = {
       companies: Table<Company, "name">;
       signatures: Table<Signature, "file">;
       sites: Table<ListItem, "name">;
+      package_times: Table<PackageTimes, "package_id" | "from_date">;
+      meal_breaks: Table<MealBreak, keyof MealBreak>;
+      public_holidays: Table<PublicHoliday, keyof PublicHoliday>;
+      timecard_signs: Table<TimecardSign, never>;
+      timecard_approvals: Table<TimecardApproval, never>;
       permits: Table<ListItem, "name">;
       ppe_items: Table<ListItem, "name">;
       ppe_sub_items: Table<PpeSubItem, "name" | "ppe_item_id">;
@@ -515,6 +646,7 @@ export type Database = {
       document_expiry: { Row: DocumentExpiry; Relationships: [] };
       notice_audience: { Row: NoticeReader; Relationships: [] };
       notices_report: { Row: NoticeRow; Relationships: [] };
+      late_clock_ins: { Row: LateClockIn; Relationships: [] };
       leave_report: { Row: LeaveRow; Relationships: [] };
       still_clocked_in: { Row: StillClockedIn; Relationships: [] };
       device_alerts_report: { Row: DeviceAlertRow; Relationships: [] };
@@ -534,6 +666,20 @@ export type Database = {
         Args: { p_id: string; p_approve: boolean; p_note?: string };
         Returns: undefined;
       };
+      timecards: { Args: { p_month: string; p_worker?: string }; Returns: Timecard[] };
+      set_package_times: {
+        Args: { p_package: string; p_from: string; p_day_start: string; p_day_end: string; p_night_start: string; p_night_end: string };
+        Returns: undefined;
+      };
+      set_meal_break: { Args: { p_from: string; p_hours: number; p_over: number }; Returns: undefined };
+      correct_times: { Args: { p_log: string; p_in: string; p_out: string; p_reason: string }; Returns: undefined };
+      decide_late: { Args: { p_log: string; p_accept: boolean; p_reason?: string }; Returns: undefined };
+      adjust_timecard: { Args: { p_worker: string; p_day: string; p_hours: number; p_reason: string }; Returns: undefined };
+      sign_timecard_days: { Args: { p_worker: string; p_seen: Record<string, string> }; Returns: undefined };
+      sign_timecard_month: { Args: { p_worker: string; p_month: string; p_seen: string }; Returns: undefined };
+      sign_timecard_on_behalf: { Args: { p_worker: string; p_seen: Record<string, string>; p_reason: string }; Returns: undefined };
+      approve_timecards: { Args: { p_month: string; p_seen: Record<string, string> }; Returns: undefined };
+      reopen_timecard: { Args: { p_worker: string; p_month: string; p_reason: string }; Returns: undefined };
       open_leave_photo: { Args: { p_id: string }; Returns: string | null };
       claim_clock_reminders: { Args: Record<never, never>; Returns: DueReminder[] };
       resolve_detail_report: {

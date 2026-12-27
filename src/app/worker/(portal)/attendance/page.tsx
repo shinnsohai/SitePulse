@@ -7,6 +7,7 @@ import { sgDate } from "@/lib/dates";
 import { MONTH_COLUMNS, monthDays, parseMonth } from "@/lib/month-grid";
 import { loadPackages } from "@/lib/reference-data";
 import { createServiceClient } from "@/lib/supabase/service";
+import { FIRST_MONTH } from "@/lib/timecard";
 import { clockScope } from "@/lib/work-scope";
 import { requireWorker } from "@/lib/worker-session";
 
@@ -16,7 +17,7 @@ const COLUMNS = ["id", "package_name", "sub_package_name", ...MONTH_COLUMNS] as 
 export type MyRecord = Pick<AttendanceReportRow, (typeof COLUMNS)[number]>;
 const REQUEST_COLUMNS = [
   "id", "log_id", "adds_day", "attendance_date", "status", "reason", "decision_note",
-  "asked_in_at", "asked_out_at", "original_in_at", "original_out_at",
+  "by_admin", "asked_in_at", "asked_out_at", "original_in_at", "original_out_at",
 ] as const;
 export type MyRequest = Pick<Correction, (typeof REQUEST_COLUMNS)[number]>;
 export type LeaveDays = Pick<LeaveRequest, "kind" | "from_date" | "to_date" | "status">;
@@ -25,7 +26,8 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
   const worker = await requireWorker();
   await flagMissedClockOuts(worker.id);
   const today = sgDate(new Date());
-  const asked = parseMonth(await searchParams, today);
+  const params = await searchParams;
+  const asked = parseMonth(params, today);
   // This client skips row level security, so the worker's own ID is what limits it to their records.
   const db = createServiceClient();
   const leave = await db
@@ -60,9 +62,11 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
   if (error) throw new Error(`Could not load the worker's attendance: ${error.message}`);
   return (
     <MyAttendance
-      key={month}
+      key={`${month} ${params.date}`}
       month={month}
       today={today}
+      chosen={days.find((d) => d === params.date)}
+      hasTimecard={today.slice(0, 7) >= FIRST_MONTH}
       lastMonth={lastMonth}
       leave={leave.data}
       records={(records.data ?? []) satisfies MyRecord[]}

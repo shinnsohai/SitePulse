@@ -226,6 +226,26 @@ export const packageSchema = z
   })
   .refine((p) => (p.site_lat === null) === (p.site_lng === null), "Enter both latitude and longitude, or neither.");
 
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:00)?$/, "Enter each time as hours and minutes.");
+const calendarDay = z.string().refine((d) => /^20\d\d-/.test(d) && isRealDate(d), "Choose a date.");
+/** The hours of a package, and the first day that they count for. */
+export const packageTimesSchema = z
+  .object({ from: calendarDay, day_start: time, day_end: time, night_start: time, night_end: time })
+  .refine((t) => t.day_start !== t.day_end && t.night_start !== t.night_end, "The start and the end cannot be the same.");
+export const mealBreakSchema = z
+  .object({
+    from: calendarDay,
+    hours: z.coerce.number("Enter the meal break in hours.").min(0, "The meal break cannot be less than 0.").max(4, "The meal break can be 4 hours at most."),
+    over: z.coerce.number("Enter the hours.").min(0, "The hours cannot be less than 0.").max(24, "Enter 24 hours or less."),
+  })
+  .refine((m) => m.hours <= m.over, "The meal break cannot be longer than the hours it is taken from.");
+export const holidaySchema = z.object({ day: calendarDay, name: text("name of the holiday", 80) });
+/** Why an admin changes or signs something. The worker sees it. */
+export const reasonSchema = z.string().trim().min(1, "Write the reason.").max(300, "The reason is too long.");
+export const monthSchema = z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/, "Choose a month.");
+/** What was on the screen when someone signed. */
+export const seenSchema = z.record(z.string().max(40), z.string().max(400)).refine((s) => Object.keys(s).length > 0, "Choose at least one.");
+
 export const subPackageSchema = z.object({
   code: code("sub-package code"),
   name: text("sub-package name", 120),

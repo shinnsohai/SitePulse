@@ -39,12 +39,16 @@ it("has a phrase for every message a worker can be sent", () => {
   const messages = [
     ...sentences(read("src/app/worker/actions.ts")),
     ...sentences(read("src/lib/geo-client.ts")),
-    ...["pin-form", "enroll-face", "face-camera", "ppe-list", "correction-form", "my-attendance", "clock-panel", "my-details", "expiry-warnings", "notices", "my-leave", "clock-reminders"].flatMap((f) =>
+    ...["pin-form", "enroll-face", "face-camera", "ppe-list", "correction-form", "my-attendance", "clock-panel", "my-details", "expiry-warnings", "notices", "my-leave", "clock-reminders", "my-timecard", "sign-reminder"].flatMap((f) =>
       sentences(read(`src/components/worker/${f}.tsx`)),
     ),
     ...["010_corrections_pin", "011_expiry_notices_details", "012_leave_reminders"].flatMap((f) =>
       [...read(`supabase/migrations/${f}.sql`).matchAll(/raise exception '([A-Z][^']*\.)'/g)].map((m) => m[1]),
     ),
+    // Of the timecard's messages, those that a worker can meet. The rest are for admins.
+    ...[...read("supabase/migrations/016_timecards.sql").matchAll(/raise exception '([A-Z][^']*\.)'/g)]
+      .map((m) => m[1])
+      .filter((m) => /before you sign|e-sign first|cannot be signed yet|already approved|is approved/.test(m)),
     ...[
       ownPinSchema.safeParse("12"),
       ownPinSchema.safeParse("1234"),

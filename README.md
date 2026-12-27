@@ -116,7 +116,21 @@ Workers turn reminders on for their own phone, under **Clock** or **My details**
 
 **Admins and Super Admins.** An admin does everything about attendance, workers and scope. A Super Admin can also manage companies and other admins under **Admins**: add one with a first password, change a role, set a new password, or remove an account. The app sends no emails, so pass the password on yourself. It opens nothing except the page for choosing their own. Nobody can change or remove their own account there, and there is always at least one Super Admin. The older role `site_admin` means the same as `admin`.
 
-**E-signs.** Workers draw theirs once under **My details**, and admins under **My account**. Drawing a new one replaces it; days that were already signed keep the old one. Drawings are kept in the private `signatures` bucket, which even an admin account cannot read directly. Admins can see whether a worker has one, but not the drawing. Timecards, which use the e-signs and the logos, come next.
+**E-signs.** Workers draw theirs once under **My details**, and admins under **My account**. Drawing a new one replaces it; days that were already signed keep the old one. Drawings are kept in the private `signatures` bucket, which even an admin account cannot read directly. Admins can see whether a worker has one, but not the drawing.
+
+**Timecards.** They start in January 2027. The hours of a day are worked out in the database, from the attendance records and the start and end times of the package (**Packages > Edit**):
+
+- Coming early adds nothing, and staying late counts up to the real clock-out.
+- A late clock-in, even by a minute, counts from the real time and is listed on **Overview**. An admin can accept it with a reason, and then it counts from the start time.
+- The meal break comes off once a day (1 hour when the day is over 6 hours).
+- The rest is rounded down to the half hour. The first 8 hours are NT, the next 2 are OT, and what is left is Bonus.
+- **Other** holds hours that an admin adds or takes off, with a reason that the worker sees.
+
+New package times and a new meal break count from a date you choose. **Timecards > Rules** has the meal break and the public holidays, which only colour the day. Add each new year's holidays there once the Ministry of Manpower has published them.
+
+Under **My days > My timecard**, workers sign each finished day, or all at once, and then the month after it ends. When the hours of a signed day change, its signature goes and the worker is asked again. After a warning, an admin can sign a day for a worker: the sheet then shows the admin's own e-sign, marked "on behalf". A day without a clock-out cannot be signed until its times are corrected.
+
+Under **Timecards**, admins approve one or many workers after the month ends. That stores a copy and locks the month, until a Super Admin opens it again. The list warns when hours beyond 8 a day come near or pass 72 in the month, the usual limit for overtime. The Excel file has one sheet for each worker, and the PDF one page, both in the company's own layout.
 
 **Expiry dates.** Each certificate, and the work permit, can have a last valid day, entered on the certificate, on the worker or by CSV. A certificate can also have "No expiry". From 60 days before, workers see a warning on **Clock** and admins see a list on **Overview**. It turns red for admins 30 days before. In the last 7 days, and once expired, it turns red for the worker too and moves above **Clock In**. Nobody is blocked from clocking in. A date that is not filled in shows "Not recorded" to admins and gives no warning. **Workers > Show > Expiry not recorded** lists who still needs one.
 
@@ -172,4 +186,5 @@ The look follows `DESIGN.md`, the words used in the code are defined in `GLOSSAR
 - **Shared phones raise alerts.** There is no kiosk mode yet for one phone that a whole crew uses.
 - **Phone checks can be avoided.** Someone can clear the browser, which shows as a new phone, or hand over their own phone. Compare the photos.
 - **Personal data.** FINs, passport and work permit numbers, dates of birth, IP addresses, face data and photos are personal data under Singapore's PDPA. Get consent and decide how long to keep them. The app deletes leave photos after 12 months, but no other photos.
-- **No free editing of attendance.** Admins can only change a record by approving a worker's correction.
+- **No silent editing of attendance.** Admins change a record by approving a worker's correction, or on the worker's timecard with a reason. The old times are kept.
+- **Timecards show hours, not pay.** Sundays and public holidays count like any other day and only differ in colour.

@@ -29,6 +29,7 @@ import {
   listNameSchema,
   noticeSchema,
   packageSchema,
+  packageTimesSchema,
   ppeIssueSchema, pinSchema, subPackageSchema, workerSchema, type WorkerInput } from "@/lib/validation";
 import { workerSites } from "@/lib/work-scope";
 import { EMPTY_WORKER } from "@/lib/worker-csv";
@@ -457,16 +458,28 @@ export type CertificateWithHistory = NonNullable<Awaited<ReturnType<typeof getCe
 export async function savePackage(
   packageId: string | null,
   input: z.input<typeof packageSchema>,
+  /** Only when they were changed. */
+  times: z.input<typeof packageTimesSchema> | null,
 ): Promise<ActionResult> {
   const { supabase } = await requireAdmin();
   if (packageId !== null && !id.safeParse(packageId).success) return UNKNOWN;
   const parsed = packageSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
-  const { error } = packageId
-    ? await supabase.from("packages").update(parsed.data).eq("id", packageId)
-    : await supabase.from("packages").insert(parsed.data);
+  const hours = packageTimesSchema.nullable().safeParse(times);
+  if (!hours.success) return invalid(hours.error);
+  const { data, error } = packageId
+    ? await supabase.from("packages").update(parsed.data).eq("id", packageId).select("id")
+    : await supabase.from("packages").insert(parsed.data).select("id");
   if (error) {
     return fail(error, { "23505": `Package code ${parsed.data.code} already exists.`, "23503": NOT_LISTED });
+  }
+  if (data.length === 0) return UNKNOWN;
+  if (hours.data) {
+    const { from, day_start, day_end, night_start, night_end } = hours.data;
+    const set = await supabase.rpc("set_package_times", {
+      p_package: data[0].id, p_from: from, p_day_start: day_start, p_day_end: day_end, p_night_start: night_start, p_night_end: night_end,
+    });
+    if (set.error) return fail(set.error);
   }
   updateTag(REFERENCE);
   revalidatePath("/admin", "layout");

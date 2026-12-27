@@ -10,7 +10,7 @@ import { useAction } from "@/components/admin/use-action";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
-import type { ListItem, Package, SubPackage } from "@/lib/database.types";
+import type { ListItem, Package, PackageTimes, SubPackage } from "@/lib/database.types";
 import { cn } from "@/lib/utils";
 import { NO_SITE, workTree } from "@/lib/work-scope";
 
@@ -20,7 +20,16 @@ type DialogState =
   | { name: "delete"; table: "packages" | "sub_packages"; id: string; label: string }
   | null;
 
-export function PackagesManager({ packages, subPackages, sites }: { packages: Package[]; subPackages: SubPackage[]; sites: ListItem[] }) {
+type Props = {
+  packages: Package[];
+  subPackages: SubPackage[];
+  sites: ListItem[];
+  /** The newest first. */
+  times: PackageTimes[];
+  today: string;
+};
+
+export function PackagesManager({ packages, subPackages, sites, times, today }: Props) {
   const { pending, run } = useAction();
   const [open, setOpen] = useState<DialogState>(null);
   /** IDs of the packages whose location and sub-packages are hidden. */
@@ -142,15 +151,17 @@ export function PackagesManager({ packages, subPackages, sites }: { packages: Pa
       {open?.name === "package" && (
         <PackageDialog
           pkg={open.pkg}
+          times={times.find((t) => t.package_id === open.pkg?.id) ?? null}
+          today={today}
           site={open.site}
           sites={sites}
           pending={pending}
           onClose={close}
-          onSubmit={(values, newSite) =>
+          onSubmit={(values, newSite, hours) =>
             run(
               async () => {
                 const added = newSite === null ? null : await saveListItem("sites", null, newSite);
-                return added && !added.ok ? added : savePackage(open.pkg?.id ?? null, values);
+                return added && !added.ok ? added : savePackage(open.pkg?.id ?? null, values, hours);
               },
               "Package saved",
               close,

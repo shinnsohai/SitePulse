@@ -12,7 +12,7 @@ const scope = {
   subPackages: [{ id: "s1", name: "L2", package_id: "p1", assigned: true }],
 };
 const request = (q: Partial<MyRequest>): MyRequest => ({
-  id: "q1", log_id: null, adds_day: true, attendance_date: "2026-12-20", status: "Pending", reason: "Phone was flat", decision_note: null,
+  id: "q1", log_id: null, adds_day: true, attendance_date: "2026-12-20", status: "Pending", reason: "Phone was flat", decision_note: null, by_admin: false,
   asked_in_at: "2026-12-19T23:30:00Z", asked_out_at: "2026-12-20T11:00:00Z", original_in_at: null, original_out_at: null, ...q,
 });
 
