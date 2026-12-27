@@ -18,6 +18,7 @@ const admin = vi.hoisted(() => ({
   reviewDays: vi.fn(), reviewMonths: vi.fn(), undoReview: vi.fn(),
 }));
 vi.mock("@/app/worker/actions", () => worker);
+vi.mock("@/app/admin/log-actions", () => ({ recordExport: vi.fn() }));
 vi.mock("@/app/admin/timecard-actions", () => admin);
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));

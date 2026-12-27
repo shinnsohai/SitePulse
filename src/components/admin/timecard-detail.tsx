@@ -3,6 +3,7 @@
 import { ArrowLeft, CalendarCheck, CircleCheck, LockOpen, Pencil, Signature } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { recordExport } from "@/app/admin/log-actions";
 import { adjustTimecard, approveTimecards, cancelEarlyClosing, correctTimes, decideLate, loadTimecardSheets, reopenTimecard, reviewDays, signOnBehalf, undoReview } from "@/app/admin/timecard-actions";
 import { EarlyClosingDialog, earlyWords } from "@/components/admin/early-closing";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
@@ -174,7 +175,8 @@ export function TimecardDetail({ card, month, today, holidays, isSuper, hasSigna
         <CardHeader><CardTitle className="text-lg font-semibold">Monthly Timesheet</CardTitle></CardHeader>
         <CardContent>
           <TimecardSheet
-            load={() => loadTimecardSheets(month, [card.id])} file={`Timecard ${card.worker_code} ${month}`}
+            load={() => loadTimecardSheets(month, [card.id])} beforeSave={(file) => recordExport(file, 1)}
+            file={`Timecard ${card.worker_code} ${month}`}
             version={`${card.content} ${card.state} ${waiting.length} ${card.worker_signed_at}`} buttonClassName={cn(buttonVariants({ variant: "outline" }))}
           />
         </CardContent>

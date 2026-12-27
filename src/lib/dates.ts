@@ -44,6 +44,10 @@ export const formatDay = (date: string) => dayFormat.format(new Date(`${date}T00
 /** "5 Mar 2026" */
 export const formatDate = (date: string) => dateFormat.format(new Date(`${date}T00:00:00Z`));
 
+const monthFormat = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+/** "March 2026", from "2026-03" */
+export const monthName = (month: string) => monthFormat.format(new Date(`${month}-01T00:00:00Z`));
+
 /** "2026-01-31 19:05:00" in Singapore time, which spreadsheets parse as a date. */
 export const sgTimestamp = (iso: string) =>
   new Date(Date.parse(iso) + SGT_OFFSET_MS).toISOString().slice(0, 19).replace("T", " ");

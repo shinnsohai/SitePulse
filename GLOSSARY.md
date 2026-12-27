@@ -177,6 +177,16 @@ _Avoid_: Locked (that is an approved timecard), early approval
 A month that an admin signed as supervisor. It is locked, until a Super Admin opens it again.
 _Avoid_: Closed, final
 
+### Logs
+
+**Log entry**:
+One thing that an admin did, with the time, what it was about, and the values before and after. A button for many workers makes one entry.
+_Avoid_: Audit trail, history (that is what one record or timecard shows about itself), attendance log (that is an attendance record)
+
+**Site Pulse**, as the one who did it:
+Said of a change that the app made by itself, such as marking a missed clock-out.
+_Avoid_: System, bot
+
 ### Verification
 
 **Enrolment**:

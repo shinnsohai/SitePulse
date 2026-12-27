@@ -557,9 +557,10 @@ function ImportDialog({ lists, companies, packages, subPackages, ppeTypes, exist
       let added = 0;
       let updated = 0;
       const problems: string[] = [];
+      const importId = crypto.randomUUID();
       try {
         for (let i = 0; i < parsed.rows.length; i += BATCH) {
-          const result = await importWorkers(parsed.rows.slice(i, i + BATCH));
+          const result = await importWorkers(parsed.rows.slice(i, i + BATCH), importId);
           if (!result.ok) return void toast.error(`${result.error} Before this: ${summary(added, updated)}.`);
           added += result.data.added;
           updated += result.data.updated;

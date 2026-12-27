@@ -5,6 +5,7 @@ import { createClient } from "@supabase/supabase-js";
 import { revalidatePath, updateTag } from "next/cache";
 import type { ActionResult } from "@/lib/action-result";
 import { fail, id, invalid, UNKNOWN } from "@/lib/admin-action";
+import { logEvent } from "@/lib/admin-log";
 import { requireAdmin, requireSuperAdmin } from "@/lib/admin-auth";
 import { removePhotos } from "@/lib/attendance";
 import { supabaseAnonKey, supabaseUrl } from "@/lib/env";
@@ -22,6 +23,7 @@ export async function saveMyName(name: string): Promise<ActionResult> {
   if (!parsed.success) return invalid(parsed.error);
   const { error } = await createServiceClient().from("profiles").update({ full_name: parsed.data }).eq("id", admin.id);
   if (error) return fail(error);
+  if (parsed.data !== admin.name) await logEvent(admin.id, "account.name", undefined, [{ field: "full_name", from: admin.name, to: parsed.data }]);
   revalidatePath("/admin", "layout");
   return { ok: true };
 }
@@ -34,6 +36,7 @@ export async function saveMySignature(form: FormData): Promise<ActionResult> {
     console.error("saveMySignature failed", e);
     return { ok: false, error: "Could not save. Try again." };
   }
+  await logEvent(admin.id, "account.signature");
   revalidatePath("/admin/account");
   return { ok: true };
 }
@@ -54,6 +57,7 @@ export async function changeMyPassword(form: FormData): Promise<ActionResult> {
   // With their own session, which stays open. Supabase signs them out on every other device.
   const changed = await admin.supabase.auth.updateUser({ password: parsed.data });
   if (changed.error) return passwordError(changed.error);
+  await logEvent(admin.id, "account.password");
   const { error } = await createServiceClient().from("profiles").update({ must_change_password: false }).eq("id", admin.id);
   return error ? fail(error) : { ok: true };
 }
@@ -64,11 +68,12 @@ const passwordError = (error: { code?: string; message: string }) =>
 // ------------------------------------------------------------ other admins
 
 const NOT_YOURSELF = { ok: false as const, error: "You cannot do this to your own account. Ask another Super Admin." };
+const ROLE_NAMES: Record<string, string> = { admin: "Admin", site_admin: "Admin", super_admin: "Super Admin" };
 const LAST_SUPER = "There must be at least one Super Admin.";
 
 /** Creates an account. The new admin chooses their own password at the first sign-in. */
 export async function addAdmin(input: { full_name: string; email: string; role: string; password: string }): Promise<ActionResult> {
-  await requireSuperAdmin();
+  const me = await requireSuperAdmin();
   const parsed = adminSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const { full_name, email, role, password } = parsed.data;
@@ -83,6 +88,7 @@ export async function addAdmin(input: { full_name: string; email: string; role: 
     await db.auth.admin.deleteUser(made.data.user.id);
     return fail(error);
   }
+  await logEvent(me.id, "admin.added", full_name, [{ field: "role", from: null, to: ROLE_NAMES[role] }]);
   revalidatePath("/admin/admins");
   return { ok: true };
 }
@@ -93,8 +99,16 @@ export async function updateAdmin(adminId: string, input: { full_name: string; r
   if (adminId === me.id) return NOT_YOURSELF;
   const parsed = adminSchema.pick({ full_name: true, role: true }).safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
-  const { data, error } = await createServiceClient().from("profiles").update(parsed.data).eq("id", adminId).select("id");
+  const db = createServiceClient();
+  const { data: before } = await db.from("profiles").select("full_name, role").eq("id", adminId).maybeSingle();
+  const { data, error } = await db.from("profiles").update(parsed.data).eq("id", adminId).select("id");
   if (error) return fail(error, { P0001: LAST_SUPER });
+  const { full_name, role } = parsed.data;
+  const changes = [
+    { field: "full_name", from: before?.full_name, to: full_name },
+    { field: "role", from: before && ROLE_NAMES[before.role], to: ROLE_NAMES[role] },
+  ].filter((c) => c.from !== c.to);
+  if (data.length > 0 && changes.length > 0) await logEvent(me.id, "admin.edited", full_name, changes);
   revalidatePath("/admin/admins");
   return data.length > 0 ? { ok: true } : UNKNOWN;
 }
@@ -108,11 +122,12 @@ export async function resetAdminPassword(adminId: string, password: string): Pro
   if (!parsed.success) return invalid(parsed.error);
   const db = createServiceClient();
   // First, so that the given password never opens more than the page for choosing a new one.
-  const { data, error } = await db.from("profiles").update({ must_change_password: true }).eq("id", adminId).select("id");
+  const { data, error } = await db.from("profiles").update({ must_change_password: true }).eq("id", adminId).select("full_name");
   if (error) return fail(error);
   if (data.length === 0) return UNKNOWN;
   const changed = await db.auth.admin.updateUserById(adminId, { password: parsed.data });
   if (changed.error) return passwordError(changed.error);
+  await logEvent(me.id, "admin.password_reset", data[0].full_name ?? "Admin");
   revalidatePath("/admin/admins");
   return { ok: true };
 }
@@ -124,7 +139,7 @@ export async function removeAdmin(adminId: string): Promise<ActionResult> {
   if (adminId === me.id) return NOT_YOURSELF;
   const db = createServiceClient();
   const [profile, drawings, supers] = await Promise.all([
-    db.from("profiles").select("role").eq("id", adminId).maybeSingle(),
+    db.from("profiles").select("full_name, role").eq("id", adminId).maybeSingle(),
     db.from("signatures").select("id, file").eq("admin_id", adminId),
     db.from("profiles").select("id").eq("role", "super_admin"),
   ]);
@@ -135,6 +150,7 @@ export async function removeAdmin(adminId: string): Promise<ActionResult> {
   if (profile.data.role === "super_admin" && supers.data?.length === 1) return { ok: false, error: LAST_SUPER };
   const { error } = await db.auth.admin.deleteUser(adminId);
   if (error) return fail(error);
+  await logEvent(me.id, "admin.removed", profile.data.full_name ?? "Admin");
   await removeUnused(drawings.data ?? []);
   revalidatePath("/admin/admins");
   return { ok: true };

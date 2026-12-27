@@ -1,10 +1,12 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { ActionResult } from "@/lib/action-result";
 import { fail, id, invalid, UNKNOWN } from "@/lib/admin-action";
 import { requireAdmin, requireSuperAdmin } from "@/lib/admin-auth";
+import { createSessionClient } from "@/lib/supabase/server";
 import { correctionTimes } from "@/lib/corrections";
 import type { SheetCard } from "@/lib/timecard";
 import { loadSheets } from "@/lib/timecards";
@@ -22,9 +24,10 @@ function done(error: DbError, messages: Record<string, string> = {}): ActionResu
 
 /** Accepted, the day counts from the start time. Otherwise it counts from the real clock-in. */
 export async function decideLate(logIds: string[], accept: boolean, reason: string): Promise<ActionResult> {
-  const { supabase } = await requireAdmin();
+  await requireAdmin();
   const parsed = z.object({ logIds: z.array(id).min(1).max(100), reason: z.string().trim().max(300, "The reason is too long.") }).safeParse({ logIds, reason });
   if (!parsed.success) return invalid(parsed.error);
+  const supabase = await createSessionClient(randomUUID());
   const results = await Promise.all(
     parsed.data.logIds.map((p_log) => supabase.rpc("decide_late", { p_log, p_accept: accept, p_reason: parsed.data.reason })),
   );

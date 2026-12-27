@@ -4,6 +4,7 @@ import { Popover } from "@base-ui/react/popover";
 import { Download } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { recordExport } from "@/app/admin/log-actions";
 import { Button } from "@/components/ui/button";
 import { sgDate } from "@/lib/dates";
 import { tableToCsv } from "@/lib/worker-csv";
@@ -34,9 +35,11 @@ export function ExportMenu({ name, count, rows, sheet = "Workers" }: Props) {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
   }
-  const download = async (make: () => void | Promise<void>) => {
+  const download = async (ending: string, make: () => void | Promise<void>) => {
     setOpen(false);
     try {
+      const kept = await recordExport(`${file}.${ending}`, count);
+      if (!kept.ok) return void toast.error(kept.error);
       await make();
     } catch (e) {
       console.error("Export failed", e);
@@ -53,8 +56,8 @@ export function ExportMenu({ name, count, rows, sheet = "Workers" }: Props) {
         <Popover.Positioner sideOffset={4} align="end" className="z-50">
           <Popover.Popup className="w-56 space-y-1 rounded-xl border bg-popover p-2 text-sm shadow-md outline-none">
             <p className="px-2 py-1 text-muted-foreground">{count} shown {count === 1 ? "worker" : "workers"}</p>
-            <Button variant="ghost" className="w-full justify-start" onClick={() => download(excel)}>Excel (.xlsx)</Button>
-            <Button variant="ghost" className="w-full justify-start" onClick={() => download(csv)}>CSV</Button>
+            <Button variant="ghost" className="w-full justify-start" onClick={() => download("xlsx", excel)}>Excel (.xlsx)</Button>
+            <Button variant="ghost" className="w-full justify-start" onClick={() => download("csv", csv)}>CSV</Button>
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

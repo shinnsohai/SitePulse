@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { ActionResult } from "@/lib/action-result";
 import { fail, id, invalid, UNKNOWN } from "@/lib/admin-action";
+import { logEvent, logFailedSignIn } from "@/lib/admin-log";
 import { getAdmin, requireAdmin } from "@/lib/admin-auth";
 import { readPhotos, removePhoto, removePhotos, uploadPhotos } from "@/lib/attendance";
 import { areNewFiles, type UploadLink, uploadLinks } from "@/lib/certificate-files";
@@ -42,19 +43,21 @@ const ALREADY_DECIDED = { ok: false as const, error: "Someone has already decide
 
 export async function loginAdmin(_: string | null, form: FormData): Promise<string | null> {
   const supabase = await createSessionClient();
-  const { error } = await supabase.auth.signInWithPassword({
-    email: String(form.get("email") ?? ""),
-    password: String(form.get("password") ?? ""),
-  });
+  const email = String(form.get("email") ?? "");
+  const { error } = await supabase.auth.signInWithPassword({ email, password: String(form.get("password") ?? "") });
   if (error) {
+    if (error.code === "invalid_credentials") await logFailedSignIn(email);
     return error.code === "invalid_credentials"
       ? "Wrong email or password."
       : `Could not sign in: ${error.message}`;
   }
-  if (!(await getAdmin())) {
+  const admin = await getAdmin();
+  if (!admin) {
+    await logFailedSignIn(email);
     await supabase.auth.signOut({ scope: "local" });
     return "This account does not have admin access.";
   }
+  await logEvent(admin.id, "sign_in.done");
   redirect("/admin");
 }
 
@@ -166,14 +169,18 @@ export async function resetFace(workerId: string): Promise<ActionResult> {
 /**
  * Adds the workers whose ID is new, and changes only the given details of the
  * others. PPE is added where the worker does not already hold it, never removed.
- * Takes up to 50 rows at a time; the browser sends larger files in batches.
+ * Takes up to 50 rows at a time; the browser sends larger files in batches, with
+ * one `importId` that makes them one entry in the logs.
  */
 export async function importWorkers(
   rows: ImportRow[],
+  importId: string,
 ): Promise<ActionResult<{ added: number; updated: number; problems: string[] }>> {
-  const { supabase } = await requireAdmin();
+  await requireAdmin();
   const parsed = z.array(importRowSchema).min(1).max(50).safeParse(rows);
   if (!parsed.success) return invalid(parsed.error);
+  if (!id.safeParse(importId).success) return UNKNOWN;
+  const supabase = await createSessionClient(`import:${importId}`);
 
   const [types, found] = await Promise.all([
     loadPpeTypes(),
@@ -663,7 +670,8 @@ export async function getPpePhotos(issueId: string): Promise<Record<string, stri
 
 /** One alert, or every alert up to the newest one the admin was shown. */
 export async function markLocationSeen(which: { logId: string; side: "in" | "out" } | { upTo: string }): Promise<ActionResult> {
-  const { supabase } = await requireAdmin();
+  await requireAdmin();
+  const supabase = await createSessionClient(randomUUID());
   const seen = new Date().toISOString();
   const logs = () => supabase.from("attendance_logs");
   const markIn = () =>

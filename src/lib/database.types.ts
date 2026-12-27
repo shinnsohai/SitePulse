@@ -619,6 +619,34 @@ export type TimecardApproval = {
   reopen_reason: string | null;
 };
 
+/** One field that an admin changed. A hidden one says that it changed, not from what to what. */
+export type AdminLogChange = { field: string; from?: unknown; to?: unknown; hidden?: true };
+export type AdminLogItem = {
+  /** What was done to this one, inside an imported file. */
+  act?: string;
+  worker_id?: string;
+  /** The worker's ID and name at that moment. */
+  code?: string;
+  who?: string;
+  about?: string;
+  days?: string[];
+  until?: string;
+  month?: string;
+  changes?: AdminLogChange[];
+  reason?: string;
+};
+export type AdminLog = {
+  id: number;
+  at: string;
+  admin_name: string;
+  /** Done by the app itself. */
+  automatic: boolean;
+  action: string;
+  items: AdminLogItem[];
+  /** More than 1 only for failed sign-ins within one hour. */
+  times: number;
+};
+
 type Table<Row, Required extends keyof Row> = {
   Row: Row;
   Insert: Pick<Row, Required> & Partial<Row>;
@@ -689,9 +717,11 @@ export type Database = {
         "endpoint" | "worker_id" | "p256dh" | "auth"
       >;
       clock_reminders: Table<{ log_id: string; hours: number; sent_at: string }, "log_id" | "hours">;
+      admin_logs: Table<AdminLog & { admin_id: string | null; people: string }, never>;
       device_alerts: Table<DeviceAlert, "kind" | "worker_id" | "device_id" | "label">;
     };
     Views: {
+      admin_log_admins: { Row: { id: string; name: string }; Relationships: [] };
       attendance_report: { Row: AttendanceReportRow; Relationships: [] };
       corrections_report: { Row: CorrectionRow; Relationships: [] };
       detail_reports_report: { Row: DetailReportRow; Relationships: [] };
@@ -710,6 +740,8 @@ export type Database = {
       ppe_report: { Row: PpeReportRow; Relationships: [] };
     };
     Functions: {
+      log_admin_event: { Args: { p_admin: string; p_action: string; p_about?: string; p_changes?: AdminLogChange[] }; Returns: undefined };
+      log_failed_sign_in: { Args: { p_email: string }; Returns: undefined };
       claim_login_attempt: {
         Args: { p_worker_code: string };
         Returns: { worker_id: string; pass_hash: string | null; is_locked: boolean }[];

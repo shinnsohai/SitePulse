@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils";
 
 type Props = {
   load: () => Promise<ActionResult<SheetCard[]>>;
+  /** Before a file is made. It can refuse. */
+  beforeSave?: (file: string) => Promise<ActionResult>;
   /** Of the saved file, without its ending. */
   file: string;
   /** Changes when the timecard does, so that an open sheet is drawn again. */
@@ -18,7 +20,7 @@ type Props = {
 type Busy = "sheet" | "excel" | "pdf" | null;
 
 /** Shows one timecard as the company's sheet, and saves it as Excel or PDF. */
-export function TimecardSheet({ load, file, version, buttonClassName }: Props) {
+export function TimecardSheet({ load, beforeSave, file, version, buttonClassName }: Props) {
   const { t, say } = useTranslator();
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +36,8 @@ export function TimecardSheet({ load, file, version, buttonClassName }: Props) {
     setBusy(what);
     setError(null);
     try {
+      const kept = what === "sheet" ? undefined : await beforeSave?.(`${file}.${what === "excel" ? "xlsx" : "pdf"}`);
+      if (kept && !kept.ok) return setError(kept.error);
       const [result, files] = await Promise.all([load(), import("@/lib/timecard-files")]);
       if (!result.ok) return setError(result.error);
       if (what === "excel") files.save(await files.timecardsExcel(result.data), `${file}.xlsx`);

@@ -1,9 +1,9 @@
 "use client";
 
 import { LoaderCircle } from "lucide-react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useOptimistic, useRef, useTransition } from "react";
+import { useEffect, useRef } from "react";
 import { MultiSelect, named } from "@/components/admin/multi-select";
+import { useQuery } from "@/components/admin/use-query";
 import { Input } from "@/components/ui/input";
 import { FLAGS, NO_TRADE, parseFilters, SHIFTS, STATUSES, toParams } from "@/lib/attendance-report";
 import type { Package, SubPackage } from "@/lib/database.types";
@@ -23,17 +23,7 @@ const REFRESH_MS = 60_000;
 const MONTH_REFRESH_MS = 5 * 60_000;
 
 export function Filters({ packages, subPackages, trades, mode }: Props) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const [pending, startTransition] = useTransition();
-  // Shows a choice at once and builds the next one on it, so that quick changes
-  // are not lost while the page is still loading.
-  const [query, setQuery] = useOptimistic(useSearchParams().toString());
-  const latestQuery = useRef(query);
-  useEffect(() => {
-    latestQuery.current = query;
-  }, [query]);
-  const current = new URLSearchParams(query);
+  const { current, pending, set, router } = useQuery();
   const filters = parseFilters(toParams(current));
   const chosen = (key: string) => current.getAll(key).filter(Boolean);
   const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -45,19 +35,6 @@ export function Filters({ packages, subPackages, trades, mode }: Props) {
     }, mode === "month" ? MONTH_REFRESH_MS : REFRESH_MS);
     return () => clearInterval(timer);
   }, [router, mode]);
-
-  function set(changes: Record<string, string | string[]>) {
-    const params = new URLSearchParams(latestQuery.current);
-    for (const [key, value] of Object.entries(changes)) {
-      params.delete(key);
-      for (const v of [value].flat()) if (v) params.append(key, v);
-    }
-    params.delete("page");
-    startTransition(() => {
-      setQuery(params.toString());
-      router.replace(`${pathname}?${params}`, { scroll: false });
-    });
-  }
 
   const scope = { sites: chosen("site"), packages: chosen("package"), subs: chosen("sub") };
   const options = scopeOptions({ packages, subPackages }, scope);

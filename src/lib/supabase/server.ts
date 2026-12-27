@@ -4,10 +4,14 @@ import { cookies } from "next/headers";
 import type { Database } from "@/lib/database.types";
 import { supabaseAnonKey, supabaseUrl } from "@/lib/env";
 
-/** Acts as the signed-in admin, with row level security in force. */
-export async function createSessionClient() {
+/**
+ * Acts as the signed-in admin, with row level security in force. Requests with the same
+ * `logGroup` become one entry in the logs: see migration 021.
+ */
+export async function createSessionClient(logGroup?: string) {
   const store = await cookies();
   return createServerClient<Database>(supabaseUrl(), supabaseAnonKey(), {
+    ...(logGroup && { global: { headers: { "x-log-group": logGroup } } }),
     cookies: {
       getAll: () => store.getAll(),
       setAll: (list) => {

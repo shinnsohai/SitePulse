@@ -4,6 +4,7 @@ import { CalendarCheck, CircleCheck, FileSpreadsheet, FileText, LoaderCircle, Sl
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
+import { recordExport } from "@/app/admin/log-actions";
 import { approveTimecards, loadTimecardSheets, reviewMonths } from "@/app/admin/timecard-actions";
 import { EarlyClosingDialog, earlyWords } from "@/components/admin/early-closing";
 import { FormDialog } from "@/components/admin/form-dialog";
@@ -74,6 +75,9 @@ export function TimecardsManager({ month, today, cards }: { month: string; today
   async function save(kind: "excel" | "pdf") {
     setMaking(kind);
     try {
+      const name = `Timecards ${month}`;
+      const kept = await recordExport(`${name}.${kind === "excel" ? "xlsx" : "pdf"}`, meant.length);
+      if (!kept.ok) return void toast.error(kept.error);
       const sheets: SheetCard[] = [];
       for (let i = 0; i < meant.length; i += PER_REQUEST) {
         const result = await loadTimecardSheets(month, meant.slice(i, i + PER_REQUEST).map((c) => c.id));
@@ -81,7 +85,6 @@ export function TimecardsManager({ month, today, cards }: { month: string; today
         sheets.push(...result.data);
       }
       const files = await import("@/lib/timecard-files");
-      const name = `Timecards ${month}`;
       if (kind === "excel") files.save(await files.timecardsExcel(sheets), `${name}.xlsx`);
       else files.save(await files.timecardsPdf(sheets), `${name}.pdf`);
     } catch (e) {

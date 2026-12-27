@@ -21,13 +21,15 @@ it("collapses the side bar to icons that still have names, and remembers it", ()
   expect(bar.getByRole("link", { name: /My account: ?Ana Admin/ }).title).toBe("My account: Ana Admin");
 });
 
-it("shows Companies and Admins only to a Super Admin", () => {
+it("shows Companies, Admins and Logs only to a Super Admin", () => {
   const { rerender } = render(<AdminNav alerts={0} name="Ana Admin" isSuper={false} collapsed={false} />);
   const names = () => within(screen.getByRole("complementary")).getAllByRole("link").map((l) => l.textContent?.trim());
   expect(names()).not.toContain("Companies");
   expect(names()).not.toContain("Admins");
+  expect(names()).not.toContain("Logs");
   rerender(<AdminNav alerts={0} name="Ana Admin" isSuper collapsed={false} />);
   expect(names()).toEqual(expect.arrayContaining(["Companies", "Admins"]));
+  expect(names().at(-2)).toBe("Logs");
 });
 
 it("closes and opens every group, and leaves groups that a filter hides as they are", () => {
