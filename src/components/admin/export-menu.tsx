@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { recordExport } from "@/app/admin/log-actions";
 import { Button } from "@/components/ui/button";
 import { sgDate } from "@/lib/dates";
+import { excelBlob, saveFile } from "@/lib/table-file";
 import { tableToCsv } from "@/lib/worker-csv";
 
 type Props = { name: string; count: number; rows: () => (string | number)[][]; sheet?: string };
@@ -16,25 +17,8 @@ export function ExportMenu({ name, count, rows, sheet = "Workers" }: Props) {
   const [open, setOpen] = useState(false);
   const file = `${name}-${sgDate(new Date())}`;
 
-  async function excel() {
-    const { default: writeExcelFile } = await import("write-excel-file/browser");
-    const [head, ...body] = rows();
-    await writeExcelFile(
-      // Text stays text, so that Excel keeps leading zeros and runs nothing.
-      [
-        head.map((value) => ({ value: String(value), type: String, fontWeight: "bold" as const })),
-        ...body.map((row) => row.map((value) => (typeof value === "number" ? { value, type: Number } : value ? { value, type: String } : null))),
-      ],
-      { sheet, columns: head.map((h) => ({ width: Math.max(head.length > 40 ? 9 : 14, String(h).length + 2) })), stickyRowsCount: 1 },
-    ).toFile(`${file}.xlsx`);
-  }
-  function csv() {
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([tableToCsv(rows().map((row) => row.map(String)))], { type: "text/csv;charset=utf-8" }));
-    link.download = `${file}.csv`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
-  }
+  const excel = async () => saveFile(await excelBlob(rows(), sheet), `${file}.xlsx`);
+  const csv = () => saveFile(new Blob([tableToCsv(rows().map((row) => row.map(String)))], { type: "text/csv;charset=utf-8" }), `${file}.csv`);
   const download = async (ending: string, make: () => void | Promise<void>) => {
     setOpen(false);
     try {

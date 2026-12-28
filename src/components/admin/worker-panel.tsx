@@ -5,6 +5,7 @@ import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { getWorkerProfile, type WorkerProfile } from "@/app/admin/actions";
 import { BAD, GOOD } from "@/components/admin/badge-tones";
+import { CertificateDownload } from "@/components/admin/certificate-download";
 import { CertificateExpiry, CertificateFiles } from "@/components/admin/certificate-files";
 import { ExpiryBadge } from "@/components/admin/expiry";
 import { Badge } from "@/components/ui/badge";
@@ -74,6 +75,9 @@ export function WorkerPanel({ worker: w, today, onEdit, onClose }: Props) {
           <Link href={`/admin/ppe?q=${encodeURIComponent(w.worker_code)}`} className={cn(buttonVariants({ variant: "outline" }))}>
             PPE
           </Link>
+          {profile && profile !== "failed" && profile.certificates.some((c) => c.status === "Accepted" && c.files.length > 0) && (
+            <CertificateDownload certificates={profile.certificates} name={`certificates-${w.worker_code.replace(/[^\w-]+/g, "-")}`} label="Certificates (ZIP)" />
+          )}
         </div>
       </DialogContent>
     </Dialog>

@@ -530,6 +530,29 @@ export async function saveListItem(table: ListTable, itemId: string | null, name
   return { ok: true };
 }
 
+const tradeError = (error: { code?: string; message: string }) => (error.code === "P0001" ? { ok: false as const, error: error.message } : fail(error));
+
+/** Gives workers another trade. Their past records keep the one they had. */
+export async function moveWorkers(workerIds: string[], tradeId: string): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  if (!z.array(id).min(1).max(20_000).safeParse(workerIds).success || !id.safeParse(tradeId).success) return UNKNOWN;
+  const { error } = await supabase.rpc("move_workers", { p_workers: workerIds, p_trade: tradeId });
+  if (error) return tradeError(error);
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+/** Gives workers and past records the trade that stays, and deletes the other one. */
+export async function mergeTrades(fromId: string, intoId: string): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  if (![fromId, intoId].every((v) => id.safeParse(v).success)) return UNKNOWN;
+  const { error } = await supabase.rpc("merge_trades", { p_from: fromId, p_into: intoId });
+  if (error) return tradeError(error);
+  updateTag(REFERENCE);
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
 // ------------------------------------------- packages, sub-packages and lists
 
 const itemTable = z.enum(["packages", "sub_packages", "ppe_sub_items", ...listTable.options]);

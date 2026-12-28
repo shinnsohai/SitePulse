@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Certificates" };
 
 export default async function CertificatesPage({ searchParams }: PageProps<"/admin/certificates">) {
   const { supabase } = await requireAdmin();
-  const [records, certificates, workers, { show, q, certificate }] = await Promise.all([
+  const [records, certificates, workers, { show, q, certificate, trade }] = await Promise.all([
     fetchAll<CertificateRow>((afterId, limit) => {
       const query = supabase.from("certificates_report").select("*").is("ended_at", null).neq("status", "Rejected");
       return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
@@ -31,7 +31,7 @@ export default async function CertificatesPage({ searchParams }: PageProps<"/adm
       a.certificate.localeCompare(b.certificate),
   );
   workers.sort((a, b) => byCode(a.worker_code, b.worker_code));
-  const initial = { show: [show ?? []].flat(), certificates: [certificate ?? []].flat(), search: [q ?? ""].flat()[0] };
+  const initial = { show: [show ?? []].flat(), certificates: [certificate ?? []].flat(), trades: [trade ?? []].flat(), search: [q ?? ""].flat()[0] };
   return (
     <CertificatesManager
       key={JSON.stringify(initial)}

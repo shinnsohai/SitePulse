@@ -29,7 +29,7 @@ const list = (kind: string, name: string, type: LogType): Record<string, [LogTyp
   [`${kind}.deleted`]: [type, `Deleted ${name}`],
 });
 
-/** Everything that migration 021 and the app write down, in words. */
+/** Everything that the database and the app write down, in words. */
 const ACTIONS: Record<string, [LogType, string]> = {
   "sign_in.done": ["sign_in", "Signed in"],
   "sign_in.failed": ["sign_in", "Failed sign-in"],
@@ -80,6 +80,7 @@ const ACTIONS: Record<string, [LogType, string]> = {
   "package.hours": ["setup", "Changed the hours of a package"],
   ...list("sub_package", "a sub-package", "setup"),
   ...list("trade", "a trade", "setup"),
+  "trade.merged": ["setup", "Merged a trade"],
   ...list("site", "a site", "setup"),
   ...list("permit", "a certificate type", "setup"),
   ...list("company", "a company", "account"),
@@ -104,6 +105,7 @@ const FIELDS: Record<string, string> = {
   no_expiry: "No expiry", files: "Files", item: "Item", issued_on: "Issued on", clock_in: "Clock-in", clock_out: "Clock-out", other: "Other hours",
   day_start: "Day start", day_end: "Day end", night_start: "Night start", night_end: "Night end", break_hours: "Break in hours",
   meal_over: "Taken off when over this many hours", later_rules: "Later changes, from", role: "Role",
+  merged_into: "Merged into", records_changed: "Attendance records changed",
 };
 
 function value(field: string, v: unknown): string {
@@ -127,7 +129,7 @@ export function changeWords(c: AdminLogChange, isNew = false): string[] {
       .filter((name) => from[name] !== to[name])
       .map((name) => `${name} expiry: ${value(c.field, from[name])} → ${value(c.field, to[name])}`);
   }
-  if (isNew) return [`${label}: ${value(c.field, c.to)}`];
+  if (isNew || c.from === undefined) return [`${label}: ${value(c.field, c.to)}`];
   return [`${label}: ${value(c.field, c.from)} → ${value(c.field, c.to)}`];
 }
 
@@ -143,7 +145,7 @@ export function daysWords(days: string[]): string {
 }
 
 const LIST_PAGES: Record<string, string> = {
-  notice: "/admin/notices", package: "/admin/packages", sub_package: "/admin/packages", trade: "/admin/workers", site: "/admin/workers",
+  notice: "/admin/notices", package: "/admin/packages", sub_package: "/admin/packages", trade: "/admin/trades", site: "/admin/workers",
   permit: "/admin/workers", ppe_type: "/admin/ppe/types", ppe_sub_type: "/admin/ppe/types", company: "/admin/companies", admin: "/admin/admins",
   holiday: "/admin/timecards/rules", meal_break: "/admin/timecards/rules",
 };
@@ -183,7 +185,10 @@ export function logLine(action: string, item: AdminLogItem): LogLine {
 /** What a list of entries says before it is opened. */
 export function logSubject(items: AdminLogItem[]): string {
   const workers = new Set(items.map((i) => i.worker_id).filter(Boolean)).size;
-  return workers > 0 ? `${workers} ${workers === 1 ? "worker" : "workers"}` : `${items.length} items`;
+  if (workers === 0) return `${items.length} items`;
+  // A merged trade comes before the workers who had it.
+  const thing = items.find((i) => !i.worker_id)?.about;
+  return [thing, `${workers} ${workers === 1 ? "worker" : "workers"}`].filter(Boolean).join(", ");
 }
 
 export type LogFilters = { from?: string; to?: string; admins: string[]; types: LogType[]; people?: string; hideAutomatic: boolean };

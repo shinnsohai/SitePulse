@@ -664,6 +664,9 @@ type Profile = {
   created_at: string;
 };
 
+/** Attendance records kept under one trade. */
+export type TradeRecords = { trade: string; records: number; first_day: string; last_day: string };
+
 export type Database = {
   public: {
     Tables: {
@@ -721,6 +724,7 @@ export type Database = {
       device_alerts: Table<DeviceAlert, "kind" | "worker_id" | "device_id" | "label">;
     };
     Views: {
+      trade_records: { Row: TradeRecords; Relationships: [] };
       admin_log_admins: { Row: { id: string; name: string }; Relationships: [] };
       attendance_report: { Row: AttendanceReportRow; Relationships: [] };
       corrections_report: { Row: CorrectionRow; Relationships: [] };
@@ -740,6 +744,8 @@ export type Database = {
       ppe_report: { Row: PpeReportRow; Relationships: [] };
     };
     Functions: {
+      move_workers: { Args: { p_workers: string[]; p_trade: string }; Returns: number };
+      merge_trades: { Args: { p_from: string; p_into: string }; Returns: undefined };
       log_admin_event: { Args: { p_admin: string; p_action: string; p_about?: string; p_changes?: AdminLogChange[] }; Returns: undefined };
       log_failed_sign_in: { Args: { p_email: string }; Returns: undefined };
       claim_login_attempt: {

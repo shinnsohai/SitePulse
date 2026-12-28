@@ -23,6 +23,8 @@ type Props = {
   /** Room for two columns of fields. */
   wide?: boolean;
   pending: boolean;
+  /** What the button says while pending. */
+  pendingLabel?: string;
   /** Not ready to submit yet, for example while photos load. */
   disabled?: boolean;
   /** `form` is for fields that can hold several values. */
@@ -54,7 +56,7 @@ export function FormDialog(p: Props) {
           <DialogFooter>
             <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
             <Button type="submit" disabled={p.pending || p.disabled} variant={p.destructive ? "destructive" : "default"}>
-              {p.pending ? "Saving…" : p.submitLabel}
+              {p.pending ? (p.pendingLabel ?? "Saving…") : p.submitLabel}
             </Button>
           </DialogFooter>
         </form>

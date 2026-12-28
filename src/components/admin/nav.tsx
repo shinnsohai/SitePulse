@@ -1,6 +1,6 @@
 "use client";
 
-import { BadgeCheck, Building2, CalendarOff, ClipboardList, FileClock, HardHat, LayoutDashboard, LogOut, Megaphone, Menu, Package, PanelLeftClose, PanelLeftOpen, ScrollText, UserCog, UserRound, Users } from "lucide-react";
+import { BadgeCheck, Building2, CalendarOff, ClipboardList, FileClock, HardHat, LayoutDashboard, LogOut, Megaphone, Menu, Package, PanelLeftClose, PanelLeftOpen, ScrollText, UserCog, UserRound, Users, Wrench } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -20,6 +20,7 @@ const LINKS = [
   { href: "/admin/ppe", label: "PPE", icon: HardHat },
   { href: "/admin/notices", label: "Notices", icon: Megaphone },
   { href: "/admin/packages", label: "Packages", icon: Package },
+  { href: "/admin/trades", label: "Trades", icon: Wrench },
   { href: "/admin/companies", label: "Companies", icon: Building2, onlySuper: true },
   { href: "/admin/admins", label: "Admins", icon: UserCog, onlySuper: true },
   { href: "/admin/logs", label: "Logs", icon: ScrollText, onlySuper: true },

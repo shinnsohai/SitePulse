@@ -15,17 +15,11 @@ import { NO_EXPIRY } from "@/lib/certificates";
 import type { ListTable } from "@/lib/reference-data";
 import type { ListItem } from "@/lib/database.types";
 
-/** PPE types have a page of their own, since they hold sub-categories. */
-type Tab = Exclude<ListTable, "ppe_items">;
-export type Lists = Record<Tab, ListItem[]>;
+export type Lists = Record<Exclude<ListTable, "ppe_items">, ListItem[]>;
+/** Trades and PPE types have pages of their own. */
+type Tab = Exclude<keyof Lists, "trades">;
 
 const TABS: Record<Tab, { title: string; one: string; example: string; note: string }> = {
-  trades: {
-    title: "Trades / designations",
-    one: "trade",
-    example: "Pipe Fitter",
-    note: "Renaming a trade also updates past attendance records.",
-  },
   permits: { title: "Certificates", one: "certificate", example: "Work at Height", note: "Renaming a certificate updates every worker who holds it." },
   sites: { title: "Sites", one: "site", example: "North Yard", note: "Renaming a site updates every worker assigned to it." },
 };
@@ -150,9 +144,9 @@ export function PermitsField({ permits, current = [], expiry = {} }: { permits: 
   );
 }
 
-/** Adds, renames, switches off and deletes trades, certificates and sites. */
+/** Adds, renames, switches off and deletes certificates and sites. */
 export function ListsDialog({ lists, onClose }: { lists: Lists; onClose: () => void }) {
-  const [table, setTable] = useState<Tab>("trades");
+  const [table, setTable] = useState<Tab>("permits");
   const tab = TABS[table];
   const items = lists[table];
   const { pending, run } = useAction();

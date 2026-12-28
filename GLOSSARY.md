@@ -39,7 +39,7 @@ The preset digits that prove a worker ID belongs to the person signing in.
 _Avoid_: Password, passcode, pass
 
 **Trade**:
-The kind of work or position a worker is employed for, such as Rigger or Lifting Supervisor, chosen from a list the admin keeps. Screens call it "Trade / designation". An attendance record keeps the trade the worker had at clock-in.
+The kind of work or position a worker is employed for, such as Rigger or Lifting Supervisor, chosen from a list the admin keeps. Screens call it "Trade / designation". An attendance record keeps the trade the worker had at clock-in. Two names for the same trade can be merged: one stays, for past records too, and the other is deleted.
 _Avoid_: Role, job, skill
 
 **Certificate**:
