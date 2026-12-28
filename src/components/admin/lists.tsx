@@ -3,6 +3,7 @@
 import { Pencil, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 import { deleteItem, saveListItem, setItemActive } from "@/app/admin/actions";
+import { useAccess } from "@/components/admin/access";
 import { Field } from "@/components/admin/form-dialog";
 import { NativeSelect } from "@/components/admin/native-select";
 import { useAction } from "@/components/admin/use-action";
@@ -29,6 +30,7 @@ const NEW = "\0new";
 /** A trade dropdown that can also add one. Submits "trade", plus "new_trade" when adding. */
 export function TradeField({ trades, current = "" }: { trades: ListItem[]; current?: string }) {
   const id = useId();
+  const canAdd = useAccess().allCompanies;
   const [value, setValue] = useState(current);
   // A switched-off trade stays available to the workers who already have it.
   const options = trades.filter((t) => t.is_active || t.name === current);
@@ -41,7 +43,7 @@ export function TradeField({ trades, current = "" }: { trades: ListItem[]; curre
           {options.map((t) => (
             <option key={t.id}>{t.name}</option>
           ))}
-          <option value={NEW}>+ Add new trade</option>
+          {canAdd && <option value={NEW}>+ Add new trade</option>}
         </NativeSelect>
       </div>
       {value === NEW && <Field label="New trade" name="new_trade" required maxLength={80} autoFocus />}

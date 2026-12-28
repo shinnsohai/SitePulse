@@ -31,7 +31,7 @@ beforeAll(async () => {
   }
   await db.exec(await read("../supabase/seed.sql"));
   await db.exec(`insert into auth.users (id) values ('${ADMIN}'), ('${OUTSIDER}');
-    insert into profiles (id, role, full_name) values ('${ADMIN}', 'site_admin', 'Ana Admin')`);
+    insert into profiles (all_companies, id, role, full_name) values (true, '${ADMIN}', 'site_admin', 'Ana Admin')`);
 }, 30_000);
 beforeEach(() => db.exec("delete from leave_requests; delete from attendance_logs; delete from push_subscriptions"));
 

@@ -71,42 +71,69 @@ const NOT_YOURSELF = { ok: false as const, error: "You cannot do this to your ow
 const ROLE_NAMES: Record<string, string> = { admin: "Admin", site_admin: "Admin", super_admin: "Super Admin" };
 const LAST_SUPER = "There must be at least one Super Admin.";
 
+/** What the logs say about whose workers an admin sees. */
+async function companiesOf(db: ReturnType<typeof createServiceClient>, role: string, companies: "all" | string[]) {
+  if (role === "super_admin" || companies === "all") return "All companies";
+  const { data } = await db.from("companies").select("name").in("id", companies).order("name");
+  return data?.map((c) => c.name).join(", ") ?? "";
+}
+const setCompanies = (db: ReturnType<typeof createServiceClient>, adminId: string, role: string, companies: "all" | string[]) => {
+  const all = role === "super_admin" || companies === "all";
+  return db.rpc("set_admin_companies", { p_admin: adminId, p_all: all, p_companies: all ? [] : (companies as string[]) });
+};
+const COMPANY_GONE = { "23503": "A company chosen here was deleted. Refresh the page." };
+
+type AdminInput = { full_name: string; role: string; companies: "all" | string[] };
+
 /** Creates an account. The new admin chooses their own password at the first sign-in. */
-export async function addAdmin(input: { full_name: string; email: string; role: string; password: string }): Promise<ActionResult> {
+export async function addAdmin(input: AdminInput & { email: string; password: string }): Promise<ActionResult> {
   const me = await requireSuperAdmin();
   const parsed = adminSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
-  const { full_name, email, role, password } = parsed.data;
+  const { full_name, email, role, companies, password } = parsed.data;
   const db = createServiceClient();
   const made = await db.auth.admin.createUser({ email, password, email_confirm: true });
   if (made.error) {
     if (made.error.code === "email_exists") return { ok: false, error: "This email already has an account." };
     return passwordError(made.error);
   }
-  const { error } = await db.from("profiles").insert({ id: made.data.user.id, full_name, role, must_change_password: true });
+  const saved = await db.from("profiles").insert({ id: made.data.user.id, full_name, role, must_change_password: true });
+  const error = saved.error ?? (await setCompanies(db, made.data.user.id, role, companies)).error;
   if (error) {
     await db.auth.admin.deleteUser(made.data.user.id);
-    return fail(error);
+    return fail(error, COMPANY_GONE);
   }
-  await logEvent(me.id, "admin.added", full_name, [{ field: "role", from: null, to: ROLE_NAMES[role] }]);
+  await logEvent(me.id, "admin.added", full_name, [
+    { field: "role", from: null, to: ROLE_NAMES[role] },
+    { field: "companies", from: null, to: await companiesOf(db, role, companies) },
+  ]);
   revalidatePath("/admin/admins");
   return { ok: true };
 }
 
-export async function updateAdmin(adminId: string, input: { full_name: string; role: string }): Promise<ActionResult> {
+export async function updateAdmin(adminId: string, input: AdminInput): Promise<ActionResult> {
   const me = await requireSuperAdmin();
   if (!id.safeParse(adminId).success) return UNKNOWN;
   if (adminId === me.id) return NOT_YOURSELF;
-  const parsed = adminSchema.pick({ full_name: true, role: true }).safeParse(input);
+  const parsed = adminSchema.pick({ full_name: true, role: true, companies: true }).safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const db = createServiceClient();
-  const { data: before } = await db.from("profiles").select("full_name, role").eq("id", adminId).maybeSingle();
-  const { data, error } = await db.from("profiles").update(parsed.data).eq("id", adminId).select("id");
+  const { full_name, role, companies } = parsed.data;
+  const [{ data: before }, held] = await Promise.all([
+    db.from("profiles").select("full_name, role, all_companies").eq("id", adminId).maybeSingle(),
+    db.from("admin_companies").select("company_id").eq("admin_id", adminId),
+  ]);
+  if (!before || held.error) return held.error ? fail(held.error) : UNKNOWN;
+  const from = await companiesOf(db, before.role, before.all_companies ? "all" : held.data.map((c) => c.company_id));
+  // First, so that someone who stops being a Super Admin never sees more than was chosen.
+  const access = await setCompanies(db, adminId, role, companies);
+  if (access.error) return fail(access.error, COMPANY_GONE);
+  const { data, error } = await db.from("profiles").update({ full_name, role }).eq("id", adminId).select("id");
   if (error) return fail(error, { P0001: LAST_SUPER });
-  const { full_name, role } = parsed.data;
   const changes = [
-    { field: "full_name", from: before?.full_name, to: full_name },
-    { field: "role", from: before && ROLE_NAMES[before.role], to: ROLE_NAMES[role] },
+    { field: "full_name", from: before.full_name, to: full_name },
+    { field: "role", from: ROLE_NAMES[before.role], to: ROLE_NAMES[role] },
+    { field: "companies", from, to: await companiesOf(db, role, companies) },
   ].filter((c) => c.from !== c.to);
   if (data.length > 0 && changes.length > 0) await logEvent(me.id, "admin.edited", full_name, changes);
   revalidatePath("/admin/admins");

@@ -74,7 +74,7 @@ beforeAll(async () => {
   }
   started = (await db.query("select timecard_start()::text as first, (select name from public_holidays where day = '2026-12-25') as holiday, (select count(*)::int from pg_proc where prosrc like '%January 2027%') as old_words")).rows[0];
   await db.exec(`insert into auth.users (id) values ('${SUPER}'), ('${ADMIN}'), ('${OUTSIDER}');
-    insert into profiles (id, role, full_name) values ('${SUPER}', 'super_admin', 'Ana Super'), ('${ADMIN}', 'admin', 'Ben Admin');
+    insert into profiles (all_companies, id, role, full_name) values (true, '${SUPER}', 'super_admin', 'Ana Super'), (true, '${ADMIN}', 'admin', 'Ben Admin');
     create or replace function public.timecard_start() returns date language sql immutable as $$ select date '2026-06-01' $$`);
   const { rows } = await db.query<{ id: string }>("select id from workers order by worker_code limit 2");
   [worker, other] = rows.map((r) => r.id);

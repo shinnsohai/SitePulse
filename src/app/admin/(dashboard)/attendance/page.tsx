@@ -92,7 +92,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
 async function Dashboard({ supabase, params }: { supabase: Awaited<ReturnType<typeof requireAdmin>>["supabase"]; params: SearchParams }) {
   const month = parseMonth(params);
   const days = monthDays(month);
-  const shared = ["shift", "site", "package", "sub", "trade"];
+  const shared = ["shift", "site", "package", "sub", "trade", "company"];
   const range = { from: days[0], to: days[days.length - 1] };
   const filters = { ...parseFilters(Object.fromEntries(shared.map((key) => [key, params[key]]))), ...range };
   const [{ packages, subPackages }, trades, rows, leave] = await Promise.all([

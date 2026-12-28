@@ -192,7 +192,10 @@ export type Certificate = {
   ended_at: string | null;
   created_at: string;
 };
-export type CertificateRow = Certificate & {
+/** The two companies of a worker, for the company filters. */
+export type WorkerCompanies = Pick<Worker, "named_employer" | "payout_company">;
+
+export type CertificateRow = Certificate & WorkerCompanies & {
   certificate: string;
   worker_code: string;
   worker_name: string;
@@ -256,6 +259,8 @@ export type Notice = {
   created_at: string;
 };
 export type NoticeRow = Notice & {
+  /** Whose workers get it. Empty when it is for all companies. */
+  companies: string[] | null;
   package_name: string | null;
   package_site: string | null;
   is_shown: boolean;
@@ -306,7 +311,7 @@ export type LeaveRequest = {
   decision_note: string | null;
   created_at: string;
 };
-export type LeaveRow = LeaveRequest & Pick<Worker, "worker_code" | "trade" | "packages" | "sub_packages"> & { worker_name: string };
+export type LeaveRow = LeaveRequest & WorkerCompanies & Pick<Worker, "worker_code" | "trade" | "packages" | "sub_packages"> & { worker_name: string };
 
 /** One opening of a leave photo. */
 export type LeavePhotoView = {
@@ -423,7 +428,7 @@ export type PpeIssue = {
   created_at: string;
 };
 
-export type PpeReportRow = PpeIssue & {
+export type PpeReportRow = PpeIssue & WorkerCompanies & {
   worker_code: string;
   worker_name: string;
   trade: string | null;
@@ -432,7 +437,7 @@ export type PpeReportRow = PpeIssue & {
   sub_item_name: string | null;
 };
 
-export type AttendanceReportRow = AttendanceLog & Fence & {
+export type AttendanceReportRow = AttendanceLog & Fence & WorkerCompanies & {
   worker_code: string;
   worker_name: string;
   package_code: string;
@@ -661,6 +666,8 @@ type Profile = {
   /** "site_admin" is an older name for an admin and means the same. */
   role: AdminRole;
   must_change_password: boolean;
+  /** Also companies that are added later. A Super Admin always sees all. */
+  all_companies: boolean;
   created_at: string;
 };
 
@@ -674,6 +681,7 @@ export type Database = {
       workers: Table<Worker, "worker_code" | "full_name" | "pass_hash">;
       trades: Table<ListItem, "name">;
       companies: Table<Company, "name">;
+      admin_companies: Table<{ admin_id: string; company_id: string }, "admin_id" | "company_id">;
       signatures: Table<Signature, "file">;
       sites: Table<ListItem, "name">;
       package_times: Table<PackageTimes, "package_id" | "from_date">;
@@ -744,6 +752,8 @@ export type Database = {
       ppe_report: { Row: PpeReportRow; Relationships: [] };
     };
     Functions: {
+      my_companies: { Args: Record<never, never>; Returns: string[] };
+      set_admin_companies: { Args: { p_admin: string; p_all: boolean; p_companies: string[] }; Returns: undefined };
       move_workers: { Args: { p_workers: string[]; p_trade: string }; Returns: number };
       merge_trades: { Args: { p_from: string; p_into: string }; Returns: undefined };
       log_admin_event: { Args: { p_admin: string; p_action: string; p_about?: string; p_changes?: AdminLogChange[] }; Returns: undefined };

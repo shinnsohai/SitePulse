@@ -19,7 +19,7 @@ import { fetchAll } from "@/lib/fetch-all";
 import { MAX_NOTICE_PHOTOS, MAX_PHOTOS } from "@/lib/photo-limits";
 import { signPhotos } from "@/lib/photos";
 import { type ListTable, loadPackages, loadPpeTypes, REFERENCE } from "@/lib/reference-data";
-import { CERTIFICATE_BUCKET, FACE_BUCKET, NOTICE_BUCKET, PPE_BUCKET } from "@/lib/supabase/service";
+import { CERTIFICATE_BUCKET, createServiceClient, FACE_BUCKET, NOTICE_BUCKET, PPE_BUCKET } from "@/lib/supabase/service";
 import { createSessionClient } from "@/lib/supabase/server";
 import {
   certificateExpirySchema,
@@ -37,6 +37,7 @@ import { EMPTY_WORKER } from "@/lib/worker-csv";
 
 const NOT_LISTED = "Something chosen here is not in its list any more. Refresh the page.";
 const FIN_TAKEN = "Another worker already has this FIN.";
+const askSuper = (what: string) => `${what} is already used. Ask a Super Admin.`;
 const ALREADY_DECIDED = { ok: false as const, error: "Someone has already decided this, or the worker took it back. Refresh the page." };
 
 // ------------------------------------------------------------------ session
@@ -69,16 +70,23 @@ export async function logoutAdmin() {
 
 // ------------------------------------------------------------------ workers
 
+type Admin = Awaited<ReturnType<typeof requireAdmin>>;
+/** Why a FIN or Worker ID is refused. Someone the admin cannot see is never named or hinted at. */
+async function takenMessage(admin: Admin, error: { message: string }, w: { worker_code?: string; fin?: string }) {
+  const isFin = error.message.includes("workers_fin_key");
+  const usual = isFin ? FIN_TAKEN : `Worker ID ${w.worker_code} already exists.`;
+  if (admin.allCompanies) return usual;
+  const { data } = await admin.supabase.from("workers").select("id").eq(isFin ? "fin" : "worker_code", (isFin ? w.fin : w.worker_code) ?? "").maybeSingle();
+  return data ? usual : askSuper(isFin ? "This FIN" : `Worker ID ${w.worker_code}`);
+}
+
 export async function createWorker(input: WorkerInput): Promise<ActionResult> {
-  const { supabase } = await requireAdmin();
+  const admin = await requireAdmin();
   const parsed = workerSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const { pin, ...worker } = parsed.data;
-  const { error } = await supabase.from("workers").insert({ ...worker, pass_hash: await hash(pin, 10) });
-  if (error) return fail(error, {
-      "23505": error.message.includes("workers_fin_key") ? FIN_TAKEN : `Worker ID ${worker.worker_code} already exists.`,
-      "23503": NOT_LISTED,
-    });
+  const { error } = await admin.supabase.from("workers").insert({ ...worker, pass_hash: await hash(pin, 10) });
+  if (error) return fail(error, { ...(error.code === "23505" && { "23505": await takenMessage(admin, error, worker) }), "23503": NOT_LISTED });
   revalidatePath("/admin/workers");
   return { ok: true };
 }
@@ -87,7 +95,7 @@ export async function updateWorker(
   workerId: string,
   input: Omit<WorkerInput, "worker_code">,
 ): Promise<ActionResult> {
-  const { supabase } = await requireAdmin();
+  const admin = await requireAdmin();
   if (!id.safeParse(workerId).success) return UNKNOWN;
   const parsed = workerSchema
     .omit({ worker_code: true })
@@ -95,7 +103,7 @@ export async function updateWorker(
     .safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const { pin, ...details } = parsed.data;
-  const { error } = await supabase
+  const { error } = await admin.supabase
     .from("workers")
     .update({
       ...details,
@@ -103,7 +111,7 @@ export async function updateWorker(
       ...(pin && { pass_hash: await hash(pin, 10), failed_attempts: 0, locked_until: null }),
     })
     .eq("id", workerId);
-  if (error) return fail(error, { "23505": FIN_TAKEN, "23503": NOT_LISTED });
+  if (error) return fail(error, { ...(error.code === "23505" && { "23505": await takenMessage(admin, error, details) }), "23503": NOT_LISTED });
   revalidatePath("/admin/workers");
   return { ok: true };
 }
@@ -176,7 +184,7 @@ export async function importWorkers(
   rows: ImportRow[],
   importId: string,
 ): Promise<ActionResult<{ added: number; updated: number; problems: string[] }>> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const parsed = z.array(importRowSchema).min(1).max(50).safeParse(rows);
   if (!parsed.success) return invalid(parsed.error);
   if (!id.safeParse(importId).success) return UNKNOWN;
@@ -188,10 +196,34 @@ export async function importWorkers(
   ]);
   if (found.error) return fail(found.error);
   const ids = new Map(found.data.map((w) => [w.worker_code, w.id]));
+  const problems: string[] = [];
+
+  // Rows about people this admin cannot see are left out, so that they do not stop the others.
+  const refused = new Set<string>();
+  if (!admin.allCompanies) {
+    const db = createServiceClient();
+    const fins = parsed.data.flatMap((r) => r.fin ?? []);
+    const newCodes = parsed.data.map((r) => r.worker_code).filter((code) => !ids.has(code));
+    const [byCode, byFin, visible] = await Promise.all([
+      db.from("workers").select("worker_code").in("worker_code", newCodes),
+      db.from("workers").select("fin").in("fin", fins),
+      supabase.from("workers").select("fin").in("fin", fins),
+    ]);
+    const error = byCode.error ?? byFin.error ?? visible.error;
+    if (error || !byCode.data || !byFin.data) return fail(error ?? { message: "No answer" });
+    const usedCodes = new Set(byCode.data.map((w) => w.worker_code));
+    const usedFins = new Set(byFin.data.map((w) => w.fin).filter((fin) => !visible.data?.some((w) => w.fin === fin)));
+    for (const { worker_code, fin } of parsed.data) {
+      const what = usedCodes.has(worker_code) ? "This Worker ID" : fin && usedFins.has(fin) ? "The FIN" : null;
+      if (!what) continue;
+      refused.add(worker_code);
+      problems.push(`${worker_code}: ${askSuper(what)}`);
+    }
+  }
 
   // Everything is checked before anything is saved.
   const held: { code: string; ppe_item_id: string; ppe_sub_item_id: string | null; issued_on: string | null }[] = [];
-  for (const row of parsed.data) {
+  for (const row of parsed.data.filter((r) => !refused.has(r.worker_code))) {
     for (const { item, sub } of row.ppe ?? []) {
       const type = types.items.find((i) => i.name === item);
       const subItem = types.subItems.find((s) => s.ppe_item_id === type?.id && s.name === sub);
@@ -206,7 +238,7 @@ export async function importWorkers(
   }
   const complete = z
     .array(workerSchema)
-    .safeParse(rows.filter((_, i) => !ids.has(parsed.data[i].worker_code)).map((row) => ({ ...EMPTY_WORKER, ...row })));
+    .safeParse(rows.filter((_, i) => !ids.has(parsed.data[i].worker_code) && !refused.has(parsed.data[i].worker_code)).map((row) => ({ ...EMPTY_WORKER, ...row })));
   if (!complete.success) return invalid(complete.error);
 
   if (complete.data.length > 0) {
@@ -223,8 +255,7 @@ export async function importWorkers(
     for (const w of data) ids.set(w.worker_code, w.id);
   }
 
-  const problems: string[] = [];
-  const existing = parsed.data.filter((row) => found.data.some((w) => w.worker_code === row.worker_code));
+  const existing = parsed.data.filter((row) => !refused.has(row.worker_code) && found.data.some((w) => w.worker_code === row.worker_code));
   let updated = 0;
   for (let i = 0; i < existing.length; i += 10) {
     await Promise.all(
@@ -344,8 +375,11 @@ export type WorkerProfile = NonNullable<Awaited<ReturnType<typeof getWorkerProfi
 
 /** Links to send new files to, before saving the certificate. */
 export async function startCertificateUpload(workerId: string, kinds: ("jpg" | "pdf")[]): Promise<ActionResult<UploadLink[]>> {
-  await requireAdmin();
+  const { supabase } = await requireAdmin();
   if (!id.safeParse(workerId).success) return UNKNOWN;
+  // The links skip the rules of the database, so this is where someone else's worker is refused.
+  const { data } = await supabase.from("workers").select("id").eq("id", workerId).maybeSingle();
+  if (!data) return UNKNOWN;
   return uploadLinks(workerId, kinds);
 }
 
@@ -721,7 +755,7 @@ export async function markLocationSeen(which: { logId: string; side: "in" | "out
 /** One phone alert, or every one up to the newest that the admin was shown. */
 export async function markDeviceSeen(which: { alertId: string } | { upTo: string }): Promise<ActionResult> {
   const { supabase } = await requireAdmin();
-  const update = supabase.from("device_alerts").update({ seen_at: new Date().toISOString() }).is("seen_at", null);
+  const update = supabase.from("device_alerts").update({ seen_at: new Date().toISOString() }).or("seen_at.is.null,other_seen_at.is.null");
   if ("upTo" in which ? typeof which.upTo !== "string" || Number.isNaN(Date.parse(which.upTo)) : !id.safeParse(which.alertId).success) {
     return UNKNOWN;
   }
@@ -791,8 +825,8 @@ export async function saveNotice(noticeId: string | null, form: FormData, copyOf
 /** A notice that was posted again shares its photos with the first one, so only unused ones go. */
 async function removeNoticePhotos(paths: string[]) {
   if (paths.length === 0) return;
-  const { supabase } = await requireAdmin();
-  const { data, error } = await supabase.from("notices").select("photos").overlaps("photos", paths);
+  // Also in notices of other companies, which this admin does not see.
+  const { data, error } = await createServiceClient().from("notices").select("photos").overlaps("photos", paths);
   if (error) return console.error("Could not check which notice photos are in use", error);
   const used = new Set(data.flatMap((n) => n.photos));
   await removePhotos(paths.filter((path) => !used.has(path)), NOTICE_BUCKET);

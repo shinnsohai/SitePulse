@@ -2,6 +2,7 @@
 
 import { Plus } from "lucide-react";
 import { useState } from "react";
+import { CompanyFilter } from "@/components/admin/access";
 import { CertificateDialog, CertificateForm, type WorkerOption } from "@/components/admin/certificate-dialogs";
 import { CertificateDownload } from "@/components/admin/certificate-download";
 import { CertificateExpiry } from "@/components/admin/certificate-files";
@@ -12,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CERTIFICATE_FILTERS, expiryLabel, isPdf } from "@/lib/certificates";
+import { ofCompanies } from "@/lib/companies";
 import type { CertificateRow, ListItem } from "@/lib/database.types";
 import { NO_TRADE } from "@/lib/attendance-report";
 
@@ -36,6 +38,7 @@ export function CertificatesManager(p: {
   const [show, setShow] = useState(p.initial.show.filter((key) => Object.hasOwn(CERTIFICATE_FILTERS, key)));
   const [names, setNames] = useState(p.initial.certificates);
   const [trades, setTrades] = useState(p.initial.trades);
+  const [companies, setCompanies] = useState<string[]>([]);
   /** Workers ticked for the download. Nobody ticked means everyone shown. */
   const [picked, setPicked] = useState<string[]>([]);
   const [who, setWho] = useState(["active"]);
@@ -47,6 +50,7 @@ export function CertificatesManager(p: {
     (c) =>
       (show.length === 0 || show.some((key) => CERTIFICATE_FILTERS[key].test(c, p.today))) &&
       (names.length === 0 || names.includes(c.certificate)) &&
+      ofCompanies(c, companies) &&
       (trades.length === 0 || trades.includes(c.trade ?? NO_TRADE)) &&
       (who.length === 0 || who.includes(c.worker_is_active ? "active" : "inactive")) &&
       [c.worker_code, c.worker_name, c.certificate].some((v) => v.toLowerCase().includes(term)),
@@ -98,6 +102,7 @@ export function CertificatesManager(p: {
           label="Trade" all="All trades" className={SHORT} options={[...new Set(p.records.map((c) => c.trade ?? NO_TRADE))].sort().map(named)}
           value={trades} onChange={setTrades}
         />
+        <CompanyFilter className={SHORT} value={companies} onChange={setCompanies} />
         <MultiSelect
           label="Workers" all="All workers" className={SHORT}
           options={[{ value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }]}

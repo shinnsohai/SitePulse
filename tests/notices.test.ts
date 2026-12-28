@@ -25,7 +25,7 @@ beforeAll(async () => {
   }
   await db.exec(await read("../supabase/seed.sql"));
   await db.exec(`insert into auth.users (id) values ('${ADMIN}'), ('${OUTSIDER}');
-    insert into profiles (id, role, full_name) values ('${ADMIN}', 'site_admin', 'Ana Admin');
+    insert into profiles (all_companies, id, role, full_name) values (true, '${ADMIN}', 'site_admin', 'Ana Admin');
     insert into sites (name) values ('East Yard'), ('West Yard') on conflict do nothing;
     insert into permits (name) values ('Test Hot Work'), ('Test Height');
     update packages set site = null;

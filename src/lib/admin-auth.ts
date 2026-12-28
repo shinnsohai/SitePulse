@@ -8,18 +8,23 @@ export const getAdmin = cache(async () => {
   const supabase = await createSessionClient();
   const { data } = await supabase.auth.getUser();
   if (!data.user) return null;
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("full_name, role, must_change_password")
-    .eq("id", data.user.id)
-    .maybeSingle();
+  const [{ data: profile }, mine] = await Promise.all([
+    supabase.from("profiles").select("full_name, role, must_change_password, all_companies").eq("id", data.user.id).maybeSingle(),
+    supabase.rpc("my_companies"),
+  ]);
   if (!profile) return null;
+  if (mine.error) throw new Error(`Could not load your companies: ${mine.error.message}`);
+  const isSuper = profile.role === "super_admin";
   return {
     supabase,
     id: data.user.id,
     email: data.user.email ?? "",
     name: profile.full_name || data.user.email || "Admin",
-    isSuper: profile.role === "super_admin",
+    isSuper,
+    /** The database hides everyone else's workers. These two are for what the screens offer. */
+    allCompanies: isSuper || profile.all_companies,
+    /** The names of the companies chosen for them. Says nothing about someone who sees all. */
+    companies: mine.data,
     mustChangePassword: profile.must_change_password,
   };
 });

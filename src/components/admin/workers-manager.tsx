@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Fragment, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createWorker, importWorkers, resetFace, saveListItem, setWorkerActive, updateWorker } from "@/app/admin/actions";
+import { CompanyFilter, useAccess } from "@/components/admin/access";
 import { GOOD } from "@/components/admin/badge-tones";
 import { ExpandAll } from "@/components/admin/expand-all";
 import { ExportMenu } from "@/components/admin/export-menu";
@@ -22,6 +23,7 @@ import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ActionResult } from "@/lib/action-result";
 import type { ListItem, PpeSubItem } from "@/lib/database.types";
+import { ofCompanies } from "@/lib/companies";
 import { formatDateTime } from "@/lib/dates";
 import { WARN_DAYS } from "@/lib/expiry";
 import type { WorkerInput } from "@/lib/validation";
@@ -113,7 +115,7 @@ export function WorkersManager({
   subPackages: ScopeSubPackage[];
   ppeTypes: PpeTypes;
   /** Filters from the address, for links from the overview. */
-  initial: { show: string[]; trades: string[]; search: string };
+  initial: { show: string[]; trades: string[]; companies: string[]; search: string };
   today: string;
 }) {
   const { pending, run } = useAction();
@@ -121,6 +123,8 @@ export function WorkersManager({
   const [search, setSearch] = useState(initial.search);
   const [filter, setFilter] = useState(initial.show.filter((key) => Object.hasOwn(FILTERS, key)));
   const [trades, setTrades] = useState(initial.trades);
+  const [ofCompany, setOfCompany] = useState(initial.companies);
+  const canEditLists = useAccess().allCompanies;
   const [scope, setScope] = useState<ScopeChoice>({ sites: [], packages: [], subs: [] });
   const [closed, setClosed] = useState<string[]>([]);
   const [limit, setLimit] = useState(SHOW_STEP);
@@ -145,6 +149,7 @@ export function WorkersManager({
     (w) =>
       (filter.length === 0 || filter.some((key) => FILTERS[key].test(w))) &&
       (trades.length === 0 || trades.includes(w.trade ?? NO_TRADE)) &&
+      ofCompanies(w, ofCompany) &&
       inScope(w) &&
       [w.worker_code, w.full_name, w.trade, w.fin, w.named_employer, w.payout_company, w.wp_no, w.passport_no, ...workerSites(w, packages), ...w.permits].some(
         (value) => value?.toLowerCase().includes(term),
@@ -171,9 +176,11 @@ export function WorkersManager({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-heading text-3xl font-semibold">Workers</h1>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => setOpen({ name: "lists" })}>
-            <ListChecks aria-hidden /> Lists
-          </Button>
+          {canEditLists && (
+            <Button variant="outline" onClick={() => setOpen({ name: "lists" })}>
+              <ListChecks aria-hidden /> Lists
+            </Button>
+          )}
           <Button variant="outline" onClick={() => setOpen({ name: "import" })}>
             <Upload aria-hidden /> Import CSV
           </Button>
@@ -208,6 +215,7 @@ export function WorkersManager({
             setClosed([]); // or a match could sit unseen in a closed group
           }}
         />
+        <CompanyFilter className={SHORT} value={ofCompany} onChange={setOfCompany} orNone />
         <MultiSelect
           label="Site" all="All sites" className={SHORT} options={options.sites.map(named)}
           value={scope.sites} onChange={(sites) => chooseScope({ sites })}
@@ -483,7 +491,7 @@ function DetailFields({
       <Field label="Worker name" name="full_name" required maxLength={120} defaultValue={w?.full_name} />
       <Field label="FIN" name="fin" required maxLength={9} placeholder="G1234567X" defaultValue={w?.fin ?? ""} />
       <TradeField trades={lists.trades} current={w?.trade ?? ""} />
-      <CompanyFields companies={companies} permit={w?.named_employer ?? ""} payout={w?.payout_company ?? ""} />
+      <CompanyFields companies={companies} permit={w?.named_employer ?? ""} payout={w?.payout_company ?? ""} isWorker={Boolean(w)} />
       <Field label="WP No" name="wp_no" maxLength={20} defaultValue={w?.wp_no ?? ""} />
       <Field label="WP expiry date" name="wp_expires_on" type="date" defaultValue={w?.wp_expires_on ?? ""} />
       <Field label="Passport No" name="passport_no" maxLength={20} defaultValue={w?.passport_no ?? ""} />
@@ -532,6 +540,8 @@ type ImportProps = {
 function ImportDialog({ lists, companies, packages, subPackages, ppeTypes, existing, onClose }: ImportProps) {
   const [parsed, setParsed] = useState<ParsedWorkers | null>(null);
   const [pending, start] = useTransition();
+  const access = useAccess();
+  const mine = access.allCompanies ? null : access.companies;
   const BATCH = 50;
   const known = knownNames(lists, companies, packages, subPackages, ppeTypes);
   const template = () => {
@@ -539,7 +549,7 @@ function ImportDialog({ lists, companies, packages, subPackages, ppeTypes, exist
     return workerTemplate({
       ...known,
       trades: on(lists.trades).map((t) => t.name),
-      companies: on(companies).map((c) => c.name),
+      companies: [...(mine ?? []), ...on(companies).map((c) => c.name)],
       sites: on(lists.sites).map((s) => s.name),
       permits: on(lists.permits).map((p) => p.name),
       packages: on(known.packages),
@@ -611,7 +621,7 @@ function ImportDialog({ lists, companies, packages, subPackages, ppeTypes, exist
         accept=".csv,text/csv"
         onChange={async (e) => {
           const file = e.currentTarget.files?.[0];
-          setParsed(file ? parseWorkerCsv(await file.text(), known, existing) : null);
+          setParsed(file ? parseWorkerCsv(await file.text(), known, existing, mine) : null);
         }}
       />
       {parsed && parsed.errors.length > 0 && (

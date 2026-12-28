@@ -1,10 +1,11 @@
 "use client";
 
 import { LoaderCircle, Users } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useOptimistic, useState, useTransition } from "react";
+import { useState } from "react";
+import { CompanyFilter } from "@/components/admin/access";
 import { LeaveList } from "@/components/admin/leave";
 import { MultiSelect } from "@/components/admin/multi-select";
+import { useQuery } from "@/components/admin/use-query";
 import type { LeaveKind, LeaveRow, Package } from "@/lib/database.types";
 import { formatDay } from "@/lib/dates";
 import { LEAVE_KINDS, LEAVE_SHORT, type LeaveDay } from "@/lib/leave";
@@ -29,26 +30,18 @@ const byKind = (people: LeaveRow[]) =>
     return n ? [`${n} ${LEAVE_SHORT[kind]}`] : [];
   }).join(", ");
 
-export function LeavePackageFilter({ packages }: { packages: Pick<Package, "id" | "name">[] }) {
-  const router = useRouter();
-  const [pending, start] = useTransition();
-  const [query, setQuery] = useOptimistic(useSearchParams().toString());
+export function LeaveFilters({ packages }: { packages?: Pick<Package, "id" | "name">[] }) {
+  const { current, pending, set } = useQuery();
+  const className = "w-56 space-y-1.5 text-sm font-medium";
   return (
-    <div className="flex items-end gap-2">
-      <MultiSelect
-        label="Package" all="All packages" className="w-56 space-y-1.5 text-sm font-medium"
-        options={packages.map((p) => ({ value: p.id, label: p.name }))}
-        value={new URLSearchParams(query).getAll("package")}
-        onChange={(ids) => {
-          const next = new URLSearchParams(query);
-          next.delete("package");
-          for (const id of ids) next.append("package", id);
-          start(() => {
-            setQuery(next.toString());
-            router.replace(`/admin/leave?${next}`, { scroll: false });
-          });
-        }}
-      />
+    <div className="flex flex-wrap items-end gap-2">
+      {packages && (
+        <MultiSelect
+          label="Package" all="All packages" className={className} options={packages.map((p) => ({ value: p.id, label: p.name }))}
+          value={current.getAll("package")} onChange={(ids) => set({ package: ids })}
+        />
+      )}
+      <CompanyFilter className={className} value={current.getAll("company")} onChange={(company) => set({ company })} />
       {pending && <LoaderCircle aria-label="Loading" className="mb-2.5 size-5 animate-spin" />}
     </div>
   );

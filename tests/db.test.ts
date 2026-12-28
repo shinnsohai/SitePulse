@@ -34,7 +34,7 @@ beforeAll(async () => {
   await db.exec(seed);
   await db.exec(seed); // must be repeatable
   await db.exec(`insert into auth.users (id) values ('${ADMIN}'), ('${OUTSIDER}');
-    insert into profiles (id, role) values ('${ADMIN}', 'site_admin');`);
+    insert into profiles (all_companies, id, role) values (true, '${ADMIN}', 'site_admin');`);
   const { rows } = await db.query<typeof ids>(`select
     (select id from workers where worker_code = 'W001') as worker,
     (select id from packages where code = 'CSA') as csa,

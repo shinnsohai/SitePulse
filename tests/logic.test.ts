@@ -261,6 +261,14 @@ describe("csv", () => {
       ppe: [{ item: "Gloves", sub: null }, { item: "Safety Shoes", sub: "Size 9" }],
     });
   });
+  it("lets a company admin add workers only to their own companies", () => {
+    const complete = workerTemplate(lists);
+    expect(parseWorkerCsv(complete, lists, nobody, ["Example Pte Ltd"]).errors).toEqual([]);
+    expect(parseWorkerCsv(complete, lists, nobody, ["Other Co"])).toEqual({ rows: [], errors: ["Row 2: WP Company or Payout Company must be one of yours: Other Co."] });
+    // Someone they already see keeps the companies they have.
+    expect(parseWorkerCsv(complete, lists, new Set(["W101"]), ["Other Co"]).errors).toEqual([]);
+  });
+
   it("takes only companies from the list, and still reads the older heading", () => {
     const { rows, errors } = parseWorkerCsv("Worker ID,Named Employer,Payout Company\nW1,EXAMPLE pte ltd,other co\nW2,,Nobody Ltd", lists, new Set(["W1", "W2"]));
     expect(rows).toEqual([{ worker_code: "W1", named_employer: "Example Pte Ltd", payout_company: "Other Co" }]);

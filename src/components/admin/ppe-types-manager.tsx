@@ -4,6 +4,7 @@ import { ChevronLeft, Pencil, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { deleteItem, saveListItem, savePpeSubItem, setItemActive } from "@/app/admin/actions";
+import { SharedListNote, useAccess } from "@/components/admin/access";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { useAction } from "@/components/admin/use-action";
 import { Button } from "@/components/ui/button";
@@ -20,10 +21,11 @@ type DialogState =
 
 export function PpeTypesManager({ items, subItems }: { items: ListItem[]; subItems: PpeSubItem[] }) {
   const { pending, run } = useAction();
+  const canEdit = useAccess().allCompanies;
   const [open, setOpen] = useState<DialogState>(null);
   const close = () => setOpen(null);
 
-  const controls = (table: Table, row: ListItem, onEdit: () => void) => (
+  const controls = (table: Table, row: ListItem, onEdit: () => void) => canEdit && (
     <div className="flex items-center gap-2">
       <Switch
         aria-label={`${row.name} is active`}
@@ -54,11 +56,14 @@ export function PpeTypesManager({ items, subItems }: { items: ListItem[]; subIte
         </Link>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="font-heading text-3xl font-semibold">PPE types</h1>
-          <Button onClick={() => setOpen({ name: "item", item: null })}>
-            <Plus aria-hidden /> Add PPE type
-          </Button>
+          {canEdit && (
+            <Button onClick={() => setOpen({ name: "item", item: null })}>
+              <Plus aria-hidden /> Add PPE type
+            </Button>
+          )}
         </div>
       </div>
+      <SharedListNote />
       {items.length === 0 && <p className="py-16 text-center text-muted-foreground">No PPE types yet. Add one to start issuing.</p>}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {items.map((item) => (
@@ -78,9 +83,11 @@ export function PpeTypesManager({ items, subItems }: { items: ListItem[]; subIte
                     </li>
                   ))}
               </ul>
-              <Button variant="outline" onClick={() => setOpen({ name: "sub", item, sub: null })}>
-                <Plus aria-hidden /> Add sub-category
-              </Button>
+              {canEdit && (
+                <Button variant="outline" onClick={() => setOpen({ name: "sub", item, sub: null })}>
+                  <Plus aria-hidden /> Add sub-category
+                </Button>
+              )}
             </CardContent>
           </Card>
         ))}

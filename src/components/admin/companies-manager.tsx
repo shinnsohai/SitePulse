@@ -16,6 +16,8 @@ export type CompanyRow = Company & {
   /** Active workers whose work permit it holds, and those it pays. */
   employs: number;
   pays: number;
+  /** Those it was chosen for. Admins of all companies are not listed. */
+  admins: string[];
 };
 type DialogState = { name: "edit"; company: CompanyRow | null } | { name: "delete"; company: CompanyRow } | null;
 const people = (n: number) => `${n} ${n === 1 ? "worker" : "workers"}`;
@@ -42,6 +44,9 @@ export function CompaniesManager({ companies }: { companies: CompanyRow[] }) {
               <h2 className="text-lg font-semibold break-words">{c.name}</h2>
               <p className="text-sm">Work Permit company of {people(c.employs)}</p>
               <p className="text-sm">Payout company of {people(c.pays)}</p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                {c.admins.length > 0 ? `Looked after by ${c.admins.join(", ")}` : "No admin of its own. Admins of all companies look after it."}
+              </p>
             </div>
             <div className="flex items-center gap-2">
               <Switch

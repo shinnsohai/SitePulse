@@ -2,6 +2,7 @@
 
 import { LoaderCircle } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { CompanyFilter } from "@/components/admin/access";
 import { MultiSelect, named } from "@/components/admin/multi-select";
 import { useQuery } from "@/components/admin/use-query";
 import { Input } from "@/components/ui/input";
@@ -117,6 +118,7 @@ export function Filters({ packages, subPackages, trades, mode }: Props) {
         options={[...trades, NO_TRADE].map(named)}
         value={chosen("trade")} onChange={(trade) => set({ trade })}
       />
+      <CompanyFilter className={`${field} sm:max-w-72`} value={chosen("company")} onChange={(company) => set({ company })} />
       {mode !== "month" && (
         <MultiSelect
           label="Status" all="All statuses" className={field}

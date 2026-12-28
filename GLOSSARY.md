@@ -18,6 +18,13 @@ _Avoid_: Supervisor (that is who a worker asks for help on site, not a role here
 An admin who can also manage companies and other admins. There is always at least one.
 _Avoid_: Owner, root
 
+**Company admin**:
+An admin who looks after chosen companies only. They see and handle a worker whose Work Permit company or payout company is one of them, and nobody else. Two company admins can share a worker. They read the shared lists, such as packages and trades, but do not change them.
+_Avoid_: Site admin
+
+**All companies**:
+Said of an admin who sees every worker, also those of companies added later and those without a company. A Super Admin always does.
+
 **Work Permit company**:
 The company that holds a worker's work permit.
 _Avoid_: Named employer (the older name), employer

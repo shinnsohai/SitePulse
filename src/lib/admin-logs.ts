@@ -104,7 +104,7 @@ const FIELDS: Record<string, string> = {
   body_ta: "Tamil text", body_zh: "Chinese text", package: "Package", ends_on: "Last day", photos: "Photos", expires_on: "Expiry",
   no_expiry: "No expiry", files: "Files", item: "Item", issued_on: "Issued on", clock_in: "Clock-in", clock_out: "Clock-out", other: "Other hours",
   day_start: "Day start", day_end: "Day end", night_start: "Night start", night_end: "Night end", break_hours: "Break in hours",
-  meal_over: "Taken off when over this many hours", later_rules: "Later changes, from", role: "Role",
+  meal_over: "Taken off when over this many hours", later_rules: "Later changes, from", role: "Role", companies: "Companies",
   merged_into: "Merged into", records_changed: "Attendance records changed",
 };
 

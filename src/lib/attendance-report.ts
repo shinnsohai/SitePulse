@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { companyCondition } from "@/lib/companies";
 import { addDays, isDate, sgDate } from "@/lib/dates";
 import { fetchAll } from "@/lib/fetch-all";
 import type { AttendanceReportRow, AttendanceStatus, Database, Shift } from "@/lib/database.types";
@@ -41,6 +42,8 @@ export type ReportFilters = {
   subPackageIds: string[];
   statuses: AttendanceStatus[];
   trades: string[];
+  /** Either company of the worker, as it is now. */
+  companies: string[];
   flags: FlagKey[];
   search?: string;
   sort: SortKey;
@@ -86,6 +89,7 @@ export function parseFilters(params: SearchParams, today = sgDate(new Date())): 
     subPackageIds: uuids("sub"),
     statuses: STATUSES.filter((s) => all("status").includes(s)),
     trades: all("trade").filter((t) => t && t.length <= 80),
+    companies: all("company").filter((c) => c && c.length <= 120),
     flags: FLAG_KEYS.filter((key) => all("flag").includes(key)),
     // These characters are syntax or wildcards in a PostgREST filter.
     search: get("q")?.replace(/[,()"\\%*_:]/g, " ").trim().slice(0, 60) || undefined,
@@ -112,6 +116,7 @@ export function reportQuery(
   if (f.subPackageIds.length) query = query.in("sub_package_id", f.subPackageIds);
   if (f.statuses.length) query = query.in("status", f.statuses);
   if (f.trades.length) query = query.or(tradeCondition(f.trades));
+  if (f.companies.length) query = query.or(companyCondition(f.companies));
   if (f.flags.length) {
     query = query.or(f.flags.flatMap((key) => FLAGS[key].words.map((w) => `flag_reason.ilike.*${w}*`)).join(","));
   }

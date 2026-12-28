@@ -46,10 +46,10 @@ describe("leave rules", () => {
 
   it("follows the filters by the work a person is assigned to", () => {
     const packages = [{ id: "p1", code: "LIFT", site: "East" }, { id: "p2", code: "CSA", site: "West" }];
-    const none = { shifts: [], trades: [], sites: [], packageIds: [], subPackageIds: [] };
-    const person = { trade: null, packages: ["LIFT"], sub_packages: ["s1"] };
+    const none = { shifts: [], trades: [], companies: [], sites: [], packageIds: [], subPackageIds: [] };
+    const person = { trade: null, named_employer: "Alpha", payout_company: "Beta", packages: ["LIFT"], sub_packages: ["s1"] };
     const match = (f: object) => leaveMatches(person, { ...none, ...f }, packages);
-    expect([match({}), match({ sites: ["East"] }), match({ packageIds: ["p1"] }), match({ trades: ["No trade"] }), match({ subPackageIds: ["s1"] })]).toEqual(Array(5).fill(true));
-    expect([match({ shifts: ["Day"] }), match({ sites: ["West"] }), match({ packageIds: ["p2"] }), match({ trades: ["Rigger"] }), match({ sites: ["West"], packageIds: ["p1"] })]).toEqual(Array(5).fill(false));
+    expect([match({}), match({ sites: ["East"] }), match({ packageIds: ["p1"] }), match({ trades: ["No trade"] }), match({ subPackageIds: ["s1"] }), match({ companies: ["Beta"] })]).toEqual(Array(6).fill(true));
+    expect([match({ shifts: ["Day"] }), match({ sites: ["West"] }), match({ packageIds: ["p2"] }), match({ trades: ["Rigger"] }), match({ sites: ["West"], packageIds: ["p1"] }), match({ companies: ["Gamma"] })]).toEqual(Array(6).fill(false));
   });
 });

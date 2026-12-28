@@ -42,7 +42,7 @@ beforeAll(async () => {
   }
   await db.exec(await read("../supabase/seed.sql"));
   await db.exec(`insert into auth.users (id) values ('${ADMIN}'), ('${OUTSIDER}');
-    insert into profiles (id, role, full_name) values ('${ADMIN}', 'site_admin', 'Ana Admin')`);
+    insert into profiles (all_companies, id, role, full_name) values (true, '${ADMIN}', 'site_admin', 'Ana Admin')`);
   worker = (await one<{ id: string }>("select id from workers where worker_code = 'W001'")).id;
   other = (await one<{ id: string }>("select id from workers where worker_code = 'W002'")).id;
 }, 30_000);

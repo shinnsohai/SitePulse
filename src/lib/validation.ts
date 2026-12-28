@@ -198,6 +198,8 @@ export const adminSchema = z.object({
   full_name: adminNameSchema,
   email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email address.")),
   role: z.enum(ADMIN_ROLES, "Choose Admin or Super Admin."),
+  /** Whose workers they see. A Super Admin always sees all. */
+  companies: z.union([z.literal("all"), z.array(z.uuid()).min(1, "Choose at least one company, or All companies.").max(500)], "Choose at least one company, or All companies."),
   password: adminPasswordSchema,
 });
 

@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: "Workers" };
 
 export default async function WorkersPage({ searchParams }: PageProps<"/admin/workers">) {
   const { supabase } = await requireAdmin();
-  const [companies, ppeTypes, trades, sites, permits, { packages, subPackages }, ppe, rows, { show, trade, q }] = await Promise.all([
+  const [companies, ppeTypes, trades, sites, permits, { packages, subPackages }, ppe, rows, { show, trade, company, q }] = await Promise.all([
     loadCompanies(),
     loadPpeTypes(),
     loadList("trades"),
@@ -56,11 +56,11 @@ export default async function WorkersPage({ searchParams }: PageProps<"/admin/wo
       workers={workers}
       lists={{ trades, sites, permits }}
       companies={companies}
-      key={JSON.stringify([show, trade, q])}
+      key={JSON.stringify([show, trade, company, q])}
       packages={packages}
       subPackages={subPackages}
       ppeTypes={ppeTypes}
-      initial={{ show: [show ?? []].flat(), trades: [trade ?? []].flat(), search: [q ?? ""].flat()[0] }}
+      initial={{ show: [show ?? []].flat(), trades: [trade ?? []].flat(), companies: [company ?? []].flat(), search: [q ?? ""].flat()[0] }}
       today={today}
     />
   );

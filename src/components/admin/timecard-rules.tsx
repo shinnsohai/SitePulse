@@ -4,6 +4,7 @@ import { ArrowLeft, Pencil, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { addHoliday, removeHoliday, saveMealBreak } from "@/app/admin/timecard-actions";
+import { SharedListNote, useAccess } from "@/components/admin/access";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { useAction } from "@/components/admin/use-action";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,7 @@ const since = (date: string) => (date <= "2000-01-01" ? "from the start" : `from
 
 export function TimecardRules({ breaks, holidays, today }: Props) {
   const { pending, run } = useAction();
+  const canEdit = useAccess().allCompanies;
   const [open, setOpen] = useState<"meal" | "holiday" | PublicHoliday | null>(null);
   const close = () => setOpen(null);
   const years = [...new Set(holidays.map((h) => h.day.slice(0, 4)))];
@@ -32,6 +34,7 @@ export function TimecardRules({ breaks, holidays, today }: Props) {
     <>
       <Link href="/admin/timecards" className="inline-flex items-center gap-2 text-sm font-medium underline-offset-4 hover:underline"><ArrowLeft aria-hidden className="size-4" /> All timecards</Link>
       <h1 className="font-heading text-3xl font-semibold">Timecard rules</h1>
+      <SharedListNote />
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <div className="space-y-5">
           <Card>
@@ -43,13 +46,13 @@ export function TimecardRules({ breaks, holidays, today }: Props) {
                 <li>The meal break comes off once a day.</li>
                 <li>The rest is rounded down to the half hour. The first 8 hours are NT, the next 2 are OT, and what is left is Bonus.</li>
               </ol>
-              <p className="pt-3 text-muted-foreground">Set the start and end times of each package in <Link href="/admin/packages" className="underline underline-offset-4">Packages</Link>.</p>
+              <p className="pt-3 text-muted-foreground">{canEdit ? "Set" : "See"} the start and end times of each package in <Link href="/admin/packages" className="underline underline-offset-4">Packages</Link>.</p>
             </CardContent>
           </Card>
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center justify-between gap-3 text-lg font-semibold">
-                Meal break <Button variant="outline" size="sm" onClick={() => setOpen("meal")}><Pencil aria-hidden /> Change</Button>
+                Meal break {canEdit && <Button variant="outline" size="sm" onClick={() => setOpen("meal")}><Pencil aria-hidden /> Change</Button>}
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -64,7 +67,7 @@ export function TimecardRules({ breaks, holidays, today }: Props) {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center justify-between gap-3 text-lg font-semibold">
-              Public holidays <Button variant="outline" size="sm" onClick={() => setOpen("holiday")}><Plus aria-hidden /> Add</Button>
+              Public holidays {canEdit && <Button variant="outline" size="sm" onClick={() => setOpen("holiday")}><Plus aria-hidden /> Add</Button>}
             </CardTitle>
             <p className="text-muted-foreground">
               As published by the <a href="https://www.mom.gov.sg/employment-practices/public-holidays" target="_blank" rel="noreferrer" className="underline underline-offset-4">Ministry of Manpower</a>. They only change the colour of the day.
@@ -79,7 +82,7 @@ export function TimecardRules({ breaks, holidays, today }: Props) {
                   {holidays.filter((h) => h.day.startsWith(year)).map((h) => (
                     <li key={h.day} className="flex items-center justify-between gap-3 py-1.5">
                       <span><span className="inline-block w-24 text-muted-foreground tabular-nums">{formatDay(h.day)}</span> {h.name}</span>
-                      <Button variant="ghost" size="icon" aria-label={`Remove ${h.name}, ${formatDay(h.day)}`} onClick={() => setOpen(h)}><Trash2 aria-hidden /></Button>
+                      {canEdit && <Button variant="ghost" size="icon" aria-label={`Remove ${h.name}, ${formatDay(h.day)}`} onClick={() => setOpen(h)}><Trash2 aria-hidden /></Button>}
                     </li>
                   ))}
                 </ul>

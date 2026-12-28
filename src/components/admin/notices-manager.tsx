@@ -3,6 +3,7 @@
 import { Plus } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { deleteNotice, endNotice, getNoticeReaders, saveNotice } from "@/app/admin/actions";
+import { useAccess } from "@/components/admin/access";
 import { GOOD } from "@/components/admin/badge-tones";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { NativeSelect } from "@/components/admin/native-select";
@@ -25,6 +26,9 @@ const audience = (n: NoticeRow) => n.site ?? (n.package_id ? [n.package_site, n.
 
 export function NoticesManager({ notices, photos, sites, packages, today }: Props) {
   const { pending, run } = useAction();
+  const access = useAccess();
+  // A company admin reads the notices for everyone, but changes only those for their own companies.
+  const canEdit = (n: NoticeRow) => access.allCompanies || (n.companies !== null && n.companies.every((c) => access.companies.includes(c)));
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
   const shown = notices.filter((n) => n.is_shown);
@@ -38,7 +42,7 @@ export function NoticesManager({ notices, photos, sites, packages, today }: Prop
               <div className="min-w-0 flex-1 basis-72 space-y-1">
                 <p className="text-base break-words whitespace-pre-line">{n.body}</p>
                 <p className="text-muted-foreground">
-                  For {audience(n)}. Posted {formatDateTime(n.created_at)}{n.created_by_name && ` by ${n.created_by_name}`}.{" "}
+                  For {audience(n)}{n.companies && `, only workers of ${n.companies.join(", ")}`}. Posted {formatDateTime(n.created_at)}{n.created_by_name && ` by ${n.created_by_name}`}.{" "}
                   {n.ended_at ? `Taken down ${formatDateTime(n.ended_at)}.` : n.ends_on ? `Last day ${formatDate(n.ends_on)}.` : "Shown until you take it down."}
                   {n.edited_at && ` Edited ${formatDateTime(n.edited_at)}${n.edited_by_name ? ` by ${n.edited_by_name}` : ""}.`}
                 </p>
@@ -49,13 +53,13 @@ export function NoticesManager({ notices, photos, sites, packages, today }: Prop
                 <Button variant="outline" size="sm" onClick={() => setOpen({ name: "readers", notice: n })}>
                   Read by {n.read_count} of {n.audience_count}
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => setOpen({ name: "edit", notice: n })}>Edit</Button>
+                {canEdit(n) && <Button variant="outline" size="sm" onClick={() => setOpen({ name: "edit", notice: n })}>Edit</Button>}
                 {n.is_shown ? (
-                  <Button variant="outline" size="sm" onClick={() => setOpen({ name: "end", notice: n })}>Take down</Button>
+                  canEdit(n) && <Button variant="outline" size="sm" onClick={() => setOpen({ name: "end", notice: n })}>Take down</Button>
                 ) : (
                   <Button variant="outline" size="sm" onClick={() => setOpen({ name: "repeat", notice: n })}>Post again</Button>
                 )}
-                <Button variant="outline" size="sm" onClick={() => setOpen({ name: "delete", notice: n })}>Delete</Button>
+                {canEdit(n) && <Button variant="outline" size="sm" onClick={() => setOpen({ name: "delete", notice: n })}>Delete</Button>}
               </div>
             </li>
           ))}
@@ -136,6 +140,9 @@ type FormProps = Pick<Props, "photos" | "sites" | "packages" | "today"> & {
 function NoticeForm({ mode, from, photos, sites, packages, today, pending, onClose, onSubmit }: FormProps) {
   const [saved] = useState(() => (from?.photos ?? []).map((path) => ({ path, url: photos[path] ?? null })));
   const draft = usePhotoDraft(MAX_NOTICE_PHOTOS, saved);
+  const access = useAccess();
+  // An edit keeps the companies it had. A new one takes them from whoever posts it.
+  const companies = mode === "edit" ? from?.companies : access.allCompanies ? null : access.companies;
   return (
     <FormDialog
       title={mode === "edit" ? "Edit notice" : mode === "repeat" ? "Post again" : "Post notice"}
@@ -150,6 +157,7 @@ function NoticeForm({ mode, from, photos, sites, packages, today, pending, onClo
       }}
     >
       <Audience sites={sites} packages={packages} from={from} />
+      <p className="text-sm text-muted-foreground">{companies ? `Only workers of ${companies.join(", ")} get it.` : "Workers of all companies get it."}</p>
       <TextArea label="Notice in English" name="body" required defaultValue={from?.body} />
       <details className="rounded-lg border p-3" open={Boolean(from?.body_bn || from?.body_ta || from?.body_zh)}>
         <summary className="cursor-pointer font-medium">Add your own translations</summary>

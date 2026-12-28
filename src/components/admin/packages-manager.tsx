@@ -3,6 +3,7 @@
 import { Building2, ChevronDown, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { deleteItem, saveListItem, savePackage, saveSubPackage, setItemActive } from "@/app/admin/actions";
+import { SharedListNote, useAccess } from "@/components/admin/access";
 import { ExpandAll } from "@/components/admin/expand-all";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { PackageDialog } from "@/components/admin/package-dialog";
@@ -31,12 +32,13 @@ type Props = {
 
 export function PackagesManager({ packages, subPackages, sites, times, today }: Props) {
   const { pending, run } = useAction();
+  const canEdit = useAccess().allCompanies;
   const [open, setOpen] = useState<DialogState>(null);
   /** IDs of the packages whose location and sub-packages are hidden. */
   const [closed, setClosed] = useState<string[]>([]);
   const close = () => setOpen(null);
 
-  const controls = (table: "packages" | "sub_packages", row: Package | SubPackage, onEdit: () => void) => (
+  const controls = (table: "packages" | "sub_packages", row: Package | SubPackage, onEdit: () => void) => canEdit && (
     <div className="flex items-center gap-2">
       <Switch
         aria-label={`${row.name} is active`}
@@ -87,7 +89,7 @@ export function PackagesManager({ packages, subPackages, sites, times, today }: 
         {!closed.includes(pkg.id) && (<>
         <p className="flex items-center gap-1.5">
           <MapPin aria-hidden className="size-4 shrink-0" />
-          {pkg.site_lat !== null && pkg.site_lng !== null ? (
+          {pkg.site_lat !== null && pkg.site_lng !== null ? !canEdit ? `Within ${pkg.geofence_radius_m} m of ${pkg.site_lat}, ${pkg.site_lng}` : (
             <button
               type="button"
               className="rounded text-left underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring"
@@ -99,6 +101,7 @@ export function PackagesManager({ packages, subPackages, sites, times, today }: 
             "No location set, so workers can clock in from anywhere"
           )}
         </p>
+        {!canEdit && <Hours times={times.find((t) => t.package_id === pkg.id && t.from_date <= today)} />}
         <ul className="divide-y border-y">
           {areas.map((sub) => (
             <li key={sub.id} className="flex items-center justify-between gap-3 py-2">
@@ -110,9 +113,11 @@ export function PackagesManager({ packages, subPackages, sites, times, today }: 
             </li>
           ))}
         </ul>
-        <Button variant="outline" onClick={() => setOpen({ name: "sub", pkg, sub: null })}>
-          <Plus aria-hidden /> Add sub-package
-        </Button>
+        {canEdit && (
+          <Button variant="outline" onClick={() => setOpen({ name: "sub", pkg, sub: null })}>
+            <Plus aria-hidden /> Add sub-package
+          </Button>
+        )}
         </>)}
       </CardContent>
     </Card>
@@ -122,10 +127,13 @@ export function PackagesManager({ packages, subPackages, sites, times, today }: 
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-heading text-3xl font-semibold">Packages</h1>
-        <Button onClick={() => setOpen({ name: "package", pkg: null, site: null })}>
-          <Plus aria-hidden /> Add package
-        </Button>
+        {canEdit && (
+          <Button onClick={() => setOpen({ name: "package", pkg: null, site: null })}>
+            <Plus aria-hidden /> Add package
+          </Button>
+        )}
       </div>
+      <SharedListNote />
       <ExpandAll keys={packages.map((p) => p.id)} closed={closed} onChange={setClosed} />
       {packages.length === 0 && (
         <p className="py-16 text-center text-muted-foreground">No packages yet. Add one so workers can clock in.</p>
@@ -136,7 +144,7 @@ export function PackagesManager({ packages, subPackages, sites, times, today }: 
             <h2 className="flex items-center gap-2 font-heading text-2xl font-semibold">
               <Building2 aria-hidden className="size-5" /> {site ?? NO_SITE}
             </h2>
-            {site === null ? (
+            {!canEdit ? null : site === null ? (
               <p className="text-muted-foreground">Edit each package to choose its site. Workers can still use them.</p>
             ) : (
               <Button variant="outline" size="sm" onClick={() => setOpen({ name: "package", pkg: null, site })}>
@@ -204,4 +212,11 @@ export function PackagesManager({ packages, subPackages, sites, times, today }: 
       )}
     </>
   );
+}
+
+/** The form shows these to those who can change them. */
+function Hours({ times }: { times?: PackageTimes }) {
+  if (!times) return null;
+  const [day, dayEnd, night, nightEnd] = [times.day_start, times.day_end, times.night_start, times.night_end].map((t) => t.slice(0, 5));
+  return <p>Day shift {day} to {dayEnd}, night shift {night} to {nightEnd}</p>;
 }

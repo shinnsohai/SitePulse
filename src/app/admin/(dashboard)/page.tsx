@@ -31,6 +31,7 @@ import {
   toQuery,
   tradeCondition,
 } from "@/lib/attendance-report";
+import { companyCondition, ofCompanies } from "@/lib/companies";
 import { addDays, formatDay, sgDate } from "@/lib/dates";
 import { loadList, loadPackages } from "@/lib/reference-data";
 import { loadEarlyClosings, loadLateClockIns } from "@/lib/timecards";
@@ -49,11 +50,13 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const today = sgDate(new Date());
   const week = Array.from({ length: 7 }, (_, i) => addDays(day, i - 6));
 
-  const activeWorkers = supabase.from("workers").select("id", { count: "exact", head: true }).eq("is_active", true);
+  let activeWorkers = supabase.from("workers").select("id", { count: "exact", head: true }).eq("is_active", true);
+  if (filters.trades.length) activeWorkers = activeWorkers.or(tradeCondition(filters.trades));
+  if (filters.companies.length) activeWorkers = activeWorkers.or(companyCondition(filters.companies));
   const [{ packages, subPackages }, trades, active, ppe, location, devices, corrections, leave, stillIn, reports, expiring, waiting, faces, late, early, rows, trend] = await Promise.all([
     loadPackages(),
     loadList("trades"),
-    filters.trades.length ? activeWorkers.or(tradeCondition(filters.trades)) : activeWorkers,
+    activeWorkers,
     loadPpe(supabase, { current: true }),
     loadLocationAlerts(supabase),
     loadDeviceAlerts(supabase),
@@ -85,10 +88,10 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   // Every figure below opens the records that it counts.
   const query = toQuery(
     { ...params, from: day, to: day },
-    ["from", "to", "shift", "site", "package", "sub", "trade", "status"],
+    ["from", "to", "shift", "site", "package", "sub", "trade", "company", "status"],
   ).toString();
   const withStatus = (status: AttendanceStatus) => recordsHref(query, { status });
-  const workersQuery = new URLSearchParams([["show", "active"], ...filters.trades.map((t) => ["trade", t])]);
+  const workersQuery = new URLSearchParams([["show", "active"], ...filters.trades.map((t) => ["trade", t]), ...filters.companies.map((c) => ["company", c])]);
   const flagNote = (["outside", "uncertain", "face", "missed"] satisfies FlagKey[]).filter((key) => s.flags[key] > 0);
   const isToday = day === today;
 
@@ -120,7 +123,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
         <Kpi
           label="Total active workers"
           value={active.count ?? 0}
-          note={filters.trades.join(", ") || "All trades"}
+          note={[...filters.trades, ...filters.companies].join(", ") || "All trades"}
           href={`/admin/workers?${workersQuery}`}
         />
         <Kpi label={isToday ? "Clocked in today" : "Clocked in"} value={s.headcount} note="Different workers" href={recordsHref(query, {})} />
@@ -165,7 +168,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
         </ChartCard>
       </div>
       <PpeStatus
-        rows={ppe.filter((r) => r.worker_is_active && (filters.trades.length === 0 || filters.trades.includes(r.trade ?? NO_TRADE)))}
+        rows={ppe.filter((r) => r.worker_is_active && (filters.trades.length === 0 || filters.trades.includes(r.trade ?? NO_TRADE)) && ofCompanies(r, filters.companies))}
         workers={active.count ?? 0}
         trades={filters.trades}
       />

@@ -49,10 +49,14 @@ export function DeviceAlerts({ alerts, total }: { alerts: DeviceAlertRow[]; tota
                     </Link>
                     {a.kind === "shared" ? (
                       <>
-                        used the same phone as
-                        <Link href={records(a.other_worker_code ?? "")} className="font-medium underline-offset-4 hover:underline">
-                          {a.other_worker_name} ({a.other_worker_code})
-                        </Link>
+                        used the same phone as{" "}
+                        {a.other_worker_code ? (
+                          <Link href={records(a.other_worker_code)} className="font-medium underline-offset-4 hover:underline">
+                            {a.other_worker_name} ({a.other_worker_code})
+                          </Link>
+                        ) : (
+                          "a worker from another company"
+                        )}
                       </>
                     ) : (
                       "used a new phone"

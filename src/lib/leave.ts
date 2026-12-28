@@ -1,5 +1,6 @@
 import { monthDays } from "@/lib/month-grid";
 import { NO_TRADE, type ReportFilters } from "@/lib/attendance-report";
+import { ofCompanies } from "@/lib/companies";
 import type { LeaveKind, LeaveRequest, LeaveRow, Package } from "@/lib/database.types";
 
 export const LEAVE_KINDS = ["Annual leave", "Urgent leave", "MC", "Leave", "Other"] as const satisfies LeaveKind[];
@@ -22,12 +23,13 @@ export const leaveOn = <T extends Dates>(requests: T[], date: string) => request
  * assigned to. Leave has no shift, so choosing one leaves them out.
  */
 export function leaveMatches(
-  l: Pick<LeaveRow, "trade" | "packages" | "sub_packages">,
-  f: Pick<ReportFilters, "shifts" | "trades" | "sites" | "packageIds" | "subPackageIds">,
+  l: Pick<LeaveRow, "trade" | "packages" | "sub_packages" | "named_employer" | "payout_company">,
+  f: Pick<ReportFilters, "shifts" | "trades" | "companies" | "sites" | "packageIds" | "subPackageIds">,
   packages: Pick<Package, "id" | "code" | "site">[],
 ): boolean {
   if (f.shifts.length > 0) return false;
   if (f.trades.length > 0 && !f.trades.includes(l.trade ?? NO_TRADE)) return false;
+  if (!ofCompanies(l, f.companies)) return false;
   if (f.subPackageIds.length > 0 && !f.subPackageIds.some((id) => l.sub_packages.includes(id))) return false;
   if (f.sites.length === 0 && f.packageIds.length === 0) return true;
   return packages.some(

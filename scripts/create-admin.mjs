@@ -32,12 +32,14 @@ async function findUser() {
 }
 
 let user = await findUser();
-if (!user) {
+const isNew = !user;
+if (isNew) {
   if (password.length < 8) throw new Error("The password needs at least 8 characters.");
   const { data, error } = await supabase.auth.admin.createUser({ email, password, email_confirm: true });
   if (error) throw error;
   user = data.user;
 }
-const { error } = await supabase.from("profiles").upsert({ id: user.id, full_name: fullName, role });
+// An account that exists keeps the companies that were chosen for it.
+const { error } = await supabase.from("profiles").upsert({ id: user.id, full_name: fullName, role, ...(isNew && { all_companies: true }) });
 if (error) throw error;
 console.log(`${email} can now sign in at /admin as ${role}.`);

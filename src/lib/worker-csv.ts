@@ -113,8 +113,9 @@ const isNo = (value: string) => /^(no|n|0|false)$/i.test(value);
  * Reads new workers in full. For a worker ID in `existing`, only the filled
  * cells are read, so an empty cell never clears a detail. Names match whatever
  * their capitals; one that is not set up is an error, not a new entry.
+ * `mine` holds the companies of an admin who can add workers only to those.
  */
-export function parseWorkerCsv(text: string, lists: KnownNames, existing: ReadonlySet<string>): ParsedWorkers {
+export function parseWorkerCsv(text: string, lists: KnownNames, existing: ReadonlySet<string>, mine: string[] | null = null): ParsedWorkers {
   const { data, meta } = Papa.parse<Record<string, string>>(text, {
     header: true,
     skipEmptyLines: "greedy",
@@ -182,6 +183,9 @@ export function parseWorkerCsv(text: string, lists: KnownNames, existing: Readon
       const company = lists.companies.find((c) => same(c, cell(key)));
       if (!company) return `${cell(key)} is not in your companies. A Super Admin can add it.`;
       row[key] = company;
+    }
+    if (mine && !existing.has(worker_code) && ![row.named_employer, row.payout_company].some((c) => c && mine.includes(c))) {
+      return `WP Company or Payout Company must be one of yours: ${mine.join(", ")}.`;
     }
     for (const [key, label] of [["sites", "site"], ["permits", "certificate"]] as const) {
       const names: string[] = [];

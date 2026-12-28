@@ -25,7 +25,7 @@ beforeAll(async () => {
   for (const file of (await readdir(path.join(import.meta.dirname, "../supabase/migrations"))).sort()) await db.exec(await read(`../supabase/migrations/${file}`));
   await db.exec(await read("../supabase/seed.sql"));
   await db.exec(`insert into auth.users (id, email) values ('${SUPER}', 'ana@example.com'), ('${ADMIN}', 'ben@example.com');
-    insert into profiles (id, role, full_name) values ('${SUPER}', 'super_admin', 'Ana Admin'), ('${ADMIN}', 'admin', 'Ben Admin')`);
+    insert into profiles (all_companies, id, role, full_name) values (true, '${SUPER}', 'super_admin', 'Ana Admin'), (true, '${ADMIN}', 'admin', 'Ben Admin')`);
 }, 60_000);
 beforeEach(async () => {
   await db.exec(`delete from attendance_logs; delete from workers where worker_code > 'W003'; update workers set trade = null; delete from trades;

@@ -4,6 +4,7 @@ import { Merge, Pencil, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useId, useState } from "react";
 import { deleteItem, mergeTrades, saveListItem, setItemActive } from "@/app/admin/actions";
+import { SharedListNote, useAccess } from "@/components/admin/access";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { NativeSelect } from "@/components/admin/native-select";
 import { useAction } from "@/components/admin/use-action";
@@ -25,6 +26,7 @@ type DialogState = { name: "add" } | { name: "rename" | "merge" | "delete"; trad
 
 export function TradesManager({ trades }: { trades: TradeCounts[] }) {
   const { pending, run } = useAction();
+  const canEdit = useAccess().allCompanies;
   const [open, setOpen] = useState<DialogState>(null);
   const [search, setSearch] = useState("");
   const close = () => setOpen(null);
@@ -36,11 +38,12 @@ export function TradesManager({ trades }: { trades: TradeCounts[] }) {
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-heading text-3xl font-semibold">Trades / designations</h1>
-        <Button onClick={() => setOpen({ name: "add" })}><Plus aria-hidden /> Add trade</Button>
+        {canEdit && <Button onClick={() => setOpen({ name: "add" })}><Plus aria-hidden /> Add trade</Button>}
       </div>
       <p className="max-w-3xl text-muted-foreground">
-        Open a trade to see its workers or move them. Switch one off to hide it from the worker form. A trade in use cannot be deleted, but it can be merged into another.
+        Open a trade to see its workers or move them.{canEdit && " Switch one off to hide it from the worker form. A trade in use cannot be deleted, but it can be merged into another."}
       </p>
+      <SharedListNote />
       <Input type="search" aria-label="Search trades" placeholder="Search trades" className="max-w-xs" value={search} onChange={(e) => setSearch(e.target.value)} />
 
       <div className="overflow-hidden rounded-xl border bg-card">
@@ -85,7 +88,8 @@ export function TradesManager({ trades }: { trades: TradeCounts[] }) {
                     {links.attendance ? <Link href={links.attendance} aria-label={`${some(t.records, "attendance record")} of ${t.name}`} className={LINK}>{t.records.toLocaleString("en")}</Link> : t.records}
                   </TableCell>
                   <TableCell>
-                    {t.id !== NO_TRADE_ID && (
+                    {t.id !== NO_TRADE_ID && !canEdit && (t.is_active ? "Yes" : "No")}
+                    {t.id !== NO_TRADE_ID && canEdit && (
                       <Switch
                         aria-label={`${t.name} is on`} checked={t.is_active} disabled={pending}
                         onCheckedChange={(on) => run(() => setItemActive("trades", t.id, on), `${t.name} is ${on ? "on" : "off"}`)}
@@ -93,7 +97,7 @@ export function TradesManager({ trades }: { trades: TradeCounts[] }) {
                     )}
                   </TableCell>
                   <TableCell>
-                    {t.id !== NO_TRADE_ID && (
+                    {t.id !== NO_TRADE_ID && canEdit && (
                       <div className="flex justify-end gap-2">
                         <Button variant="outline" size="icon" title="Rename" aria-label={`Rename ${t.name}`} onClick={() => setOpen({ name: "rename", trade: t })}><Pencil aria-hidden /></Button>
                         <Button variant="outline" size="icon" title="Merge into another" aria-label={`Merge ${t.name} into another trade`} onClick={() => setOpen({ name: "merge", trade: t })}><Merge aria-hidden /></Button>
