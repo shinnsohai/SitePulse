@@ -148,6 +148,8 @@ export async function enrollFace(form: FormData): Promise<ActionResult> {
       if (error) throw new Error(error.message);
       return { ok: false, error: "Your face is already enrolled." };
     }
+    // The phone remembers that Clock sent an unscanned worker here. Without this it would show the camera again.
+    revalidatePath("/worker", "layout");
     return { ok: true };
   } catch (e) {
     console.error("enrollFace failed", e);
