@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import type { MyLeaveRequest } from "@/app/worker/(portal)/leave/page";
 import { askForLeave, withdrawLeave } from "@/app/worker/actions";
 import { PhotoPicker, usePhotoDraft } from "@/components/photo-picker";
+import { SuccessCheck } from "@/components/success-check";
 import { useTranslator } from "@/lib/i18n/client";
 import type { Phrase } from "@/lib/i18n/phrases";
 import { ASK_KINDS, leaveDays } from "@/lib/leave";
@@ -26,7 +27,7 @@ export function MyLeave({ requests, earliest, latest }: Props) {
       <h1 className="font-heading text-3xl font-semibold">{t("Leave and MC")}</h1>
       {sent && (
         <p role="status" className="flex items-center gap-3 rounded-xl border border-go bg-go/10 p-4 text-lg font-semibold">
-          <CircleCheck aria-hidden className="size-6 shrink-0" /> {t("Request sent. Look here for the answer.")}
+          <SuccessCheck className="size-6" /> {t("Request sent. Look here for the answer.")}
         </p>
       )}
       {asking ? (

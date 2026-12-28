@@ -6,6 +6,7 @@ import { loginWorker } from "@/app/worker/actions";
 import { readDevice } from "@/lib/device-client";
 import { fetchFaceFilesEarly } from "@/lib/face-client";
 import { useTranslator } from "@/lib/i18n/client";
+import { cn } from "@/lib/utils";
 
 export function WorkerLoginForm() {
   const { t, say } = useTranslator();
@@ -48,7 +49,7 @@ export function WorkerLoginForm() {
           className="input-big tracking-[0.4em]"
         />
       </label>
-      {error && <p role="alert" className="notice-bad">{say(error)}</p>}
+      {error && <p role="alert" className={cn("notice-bad", pending && "is-trying")}>{say(error)}</p>}
       <button type="submit" disabled={pending} className="btn-big h-20 w-full bg-primary text-2xl text-primary-foreground">
         {pending && <LoaderCircle aria-hidden className="animate-spin" />} {t("Sign in")}
       </button>

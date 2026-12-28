@@ -28,7 +28,7 @@ export function ViewLinks({ views }: { views: { label: string; href: string; cur
           href={href}
           aria-current={current ? "page" : undefined}
           className={cn(
-            "flex h-9 items-center gap-1.5 rounded-full px-4 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring",
+            "flex h-9 items-center gap-1.5 rounded-full px-4 text-sm font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring",
             current ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
           )}
         >

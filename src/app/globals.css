@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "./transitions.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -93,7 +94,7 @@
 /* Worker portal controls: sized for gloves, high contrast for daylight. */
 @layer components {
   .btn-big {
-    @apply inline-flex min-h-16 items-center justify-center gap-3 rounded-full px-6 font-heading text-xl font-semibold outline-offset-4 outline-ring transition-transform select-none focus-visible:outline-4 active:scale-[0.98] disabled:opacity-45 motion-reduce:transition-none [&_svg]:size-7 [&_svg]:shrink-0;
+    @apply inline-flex min-h-16 items-center justify-center gap-3 rounded-full px-6 font-heading text-xl font-semibold outline-offset-4 outline-ring select-none focus-visible:outline-4 disabled:opacity-45 [&_svg]:size-7 [&_svg]:shrink-0;
     touch-action: manipulation;
   }
   .field-label {

@@ -5,6 +5,7 @@ import { loginAdmin } from "@/app/admin/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 
 export function AdminLoginForm() {
   const [error, action, pending] = useActionState(loginAdmin, null);
@@ -27,7 +28,7 @@ export function AdminLoginForm() {
         <Label htmlFor="password">Password</Label>
         <Input id="password" name="password" type="password" required autoComplete="current-password" />
       </div>
-      {error && <p role="alert" className="text-sm font-medium text-destructive">{error}</p>}
+      {error && <p role="alert" className={cn("t-shake text-sm font-medium text-destructive", pending && "is-trying")}>{error}</p>}
       <Button type="submit" disabled={pending} className="w-full">
         {pending ? "Signing in…" : "Sign in"}
       </Button>

@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  CircleCheck,
   LoaderCircle,
   LogIn,
   LogOut,
@@ -14,6 +13,7 @@ import {
 import { useRouter } from "next/navigation";
 import { startTransition, useEffect, useRef, useState } from "react";
 import { type ClockResult, type Receipt, submitClock } from "@/app/worker/actions";
+import { SuccessCheck } from "@/components/success-check";
 import { FaceCamera } from "@/components/worker/face-camera";
 import type { FlagReason } from "@/lib/clock-decision";
 import type { LocationAlert, Package, Shift, SubPackage } from "@/lib/database.types";
@@ -250,7 +250,7 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts, children
                     aria-pressed={shift === option}
                     onClick={() => setShift(option)}
                     className={cn(
-                      "flex h-20 items-center justify-center gap-3 rounded-full border-2 font-heading text-2xl font-semibold outline-offset-4 outline-ring focus-visible:outline-4",
+                      "t-press flex h-20 items-center justify-center gap-3 rounded-full border-2 font-heading text-2xl font-semibold outline-offset-4 outline-ring focus-visible:outline-4",
                       shift === option
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-input bg-card",
@@ -368,7 +368,7 @@ function ReceiptCard({ receipt: r, onDone }: { receipt: Receipt; onDone: () => v
             flagged ? "bg-caution text-foreground" : "bg-go-soft text-go-foreground",
           )}
         >
-          {flagged ? <TriangleAlert aria-hidden className="size-10" /> : <CircleCheck aria-hidden className="size-10" />}
+          {flagged ? <TriangleAlert aria-hidden className="size-10" /> : <SuccessCheck className="size-10" />}
           {t(isIn ? "Clocked in" : "Clocked out")}
         </div>
         {r.locationUncertain && (

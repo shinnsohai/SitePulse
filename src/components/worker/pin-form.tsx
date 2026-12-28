@@ -1,11 +1,13 @@
 "use client";
 
-import { CircleCheck, LoaderCircle } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import { useActionState } from "react";
 import { changePin } from "@/app/worker/actions";
+import { SuccessCheck } from "@/components/success-check";
 import type { ActionResult } from "@/lib/action-result";
 import { useTranslator } from "@/lib/i18n/client";
+import { cn } from "@/lib/utils";
 
 export function PinForm() {
   const { t, say } = useTranslator();
@@ -21,7 +23,7 @@ export function PinForm() {
     return (
       <div className="space-y-5">
         <p role="status" className="flex items-center gap-3 rounded-xl border border-go bg-go/10 p-4 text-xl font-semibold">
-          <CircleCheck aria-hidden className="size-8 shrink-0" /> {t("Your PIN is changed.")}
+          <SuccessCheck className="size-8" /> {t("Your PIN is changed.")}
         </p>
         <Link href="/worker" className="btn-big w-full bg-primary text-primary-foreground">{t("Continue")}</Link>
       </div>
@@ -34,7 +36,7 @@ export function PinForm() {
       <PinField name="current" label={t("PIN you use now")} autoComplete="current-password" />
       <PinField name="pin" label={t("New PIN")} autoComplete="new-password" />
       <PinField name="again" label={t("New PIN again")} autoComplete="new-password" />
-      {result && <p role="alert" className="notice-bad">{say(result.error)}</p>}
+      {result && <p role="alert" className={cn("notice-bad", pending && "is-trying")}>{say(result.error)}</p>}
       <button type="submit" disabled={pending} className="btn-big h-20 w-full bg-primary text-primary-foreground">
         {pending && <LoaderCircle aria-hidden className="animate-spin" />} {t("Save new PIN")}
       </button>

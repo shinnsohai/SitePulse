@@ -1,9 +1,10 @@
 "use client";
 
-import { BadgeCheck, CircleCheck, FileText, Hourglass, LoaderCircle, TriangleAlert } from "lucide-react";
+import { BadgeCheck, FileText, Hourglass, LoaderCircle, TriangleAlert } from "lucide-react";
 import { useState, useTransition } from "react";
 import { sendCertificate, startCertificateUpload, withdrawCertificate } from "@/app/worker/actions";
 import { PhotoPicker, usePhotoDraft } from "@/components/photo-picker";
+import { SuccessCheck } from "@/components/success-check";
 import { ExpiryText } from "@/components/worker/expiry-warnings";
 import { isPdf } from "@/lib/certificates";
 import type { Certificate } from "@/lib/database.types";
@@ -38,7 +39,7 @@ export function MyCertificates({ certificates, choices, today }: Props) {
       <ul className="divide-y">{certificates.map((c) => <Item key={c.id} certificate={c} today={today} />)}</ul>
       {sent && (
         <p role="status" className="flex items-center gap-3 rounded-xl border border-go bg-go/10 p-4 text-lg font-semibold">
-          <CircleCheck aria-hidden className="size-6 shrink-0" /> {t("Certificate sent. Your supervisor will check it.")}
+          <SuccessCheck className="size-6" /> {t("Certificate sent. Your supervisor will check it.")}
         </p>
       )}
       {sending ? (

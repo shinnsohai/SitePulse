@@ -53,7 +53,7 @@ export function MultiSelect({ label, all, options, value, onChange, disabled, cl
             <Popover.Positioner sideOffset={4} align="start" className="z-50">
               <Popover.Popup
                 aria-label={label}
-                className="max-h-80 max-w-[calc(100vw-2rem)] min-w-(--anchor-width) overflow-y-auto rounded-xl border bg-popover p-2 text-sm text-popover-foreground shadow-md outline-none"
+                className="t-dropdown max-h-80 max-w-[calc(100vw-2rem)] min-w-(--anchor-width) overflow-y-auto rounded-xl border bg-popover p-2 text-sm text-popover-foreground shadow-md outline-none"
               >
                 {options.length === 0 && <p className="p-2 text-muted-foreground">Nothing to choose yet.</p>}
                 {options.map((o) => (

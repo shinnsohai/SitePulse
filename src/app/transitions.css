@@ -1,0 +1,282 @@
+/*
+ * Movement, adapted from transitions.dev by Jakub Antalik (https://transitions.dev).
+ * Only what this app uses, driven by the attributes Base UI already sets.
+ * Workers use old phones, so whole pages never blur: that is slow to draw.
+ */
+:root {
+  --duration-press: 80ms;
+  --duration-quick: 150ms;
+  --duration-fast: 250ms;
+  --duration-medium: 350ms;
+  --duration-slow: 400ms;
+  --duration-very-slow: 500ms;
+  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-bounce: cubic-bezier(0.34, 1.36, 0.64, 1);
+}
+
+/* Pages: what is new on the page rises into place. */
+main > * {
+  animation: t-page-in var(--duration-fast) var(--ease-smooth-out) backwards;
+}
+main > :nth-child(2) {
+  animation-delay: 40ms;
+}
+main > :nth-child(n + 3) {
+  animation-delay: 80ms;
+}
+@keyframes t-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* Dialogs and side panels. Animations, not transitions: most dialogs here are open from their first render. */
+.t-overlay[data-open] {
+  animation: t-fade-in var(--duration-fast) var(--ease-smooth-out);
+}
+.t-overlay[data-closed] {
+  animation: t-fade-out var(--duration-quick) var(--ease-smooth-out) forwards;
+}
+.t-modal[data-open] {
+  animation: t-modal-in var(--duration-fast) var(--ease-smooth-out);
+}
+.t-modal[data-closed] {
+  animation: t-modal-out var(--duration-quick) var(--ease-smooth-out) forwards;
+}
+.t-sheet-left {
+  --sheet-from: -100%;
+}
+.t-sheet-right {
+  --sheet-from: 100%;
+}
+.t-sheet-left[data-open],
+.t-sheet-right[data-open] {
+  animation: t-sheet-in var(--duration-slow) var(--ease-smooth-out);
+}
+.t-sheet-left[data-closed],
+.t-sheet-right[data-closed] {
+  animation: t-sheet-out var(--duration-fast) var(--ease-smooth-out) forwards;
+}
+@keyframes t-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes t-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes t-modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@keyframes t-modal-out {
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@keyframes t-sheet-in {
+  from {
+    transform: translateX(var(--sheet-from));
+  }
+}
+@keyframes t-sheet-out {
+  to {
+    transform: translateX(var(--sheet-from));
+  }
+}
+
+/* Dropdowns grow from their button. */
+.t-dropdown {
+  transform-origin: var(--transform-origin);
+  transition:
+    transform var(--duration-fast) var(--ease-smooth-out),
+    opacity var(--duration-fast) var(--ease-smooth-out);
+}
+.t-dropdown[data-starting-style] {
+  opacity: 0;
+  transform: scale(0.97);
+}
+.t-dropdown[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.99);
+  transition-duration: var(--duration-quick);
+}
+
+/* Buttons dip under the finger. The keyboard focus ring stays instant. */
+.t-press,
+.btn-big {
+  transition:
+    scale var(--duration-quick) var(--ease-smooth-out),
+    background-color 200ms ease,
+    color 200ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .t-press:hover {
+    transition-duration: var(--duration-quick), 120ms, 120ms;
+  }
+}
+.t-press:active:not([aria-haspopup]),
+.btn-big:active {
+  scale: 0.97;
+  transition-duration: var(--duration-press), 120ms, 120ms;
+}
+
+/* Switches. */
+.t-toggle-thumb {
+  transition: translate var(--duration-medium) var(--ease-bounce);
+}
+
+/* The mark behind the worker's current tab. --tab is its place, from 0. All tabs are as wide as each other. */
+.t-tabs {
+  --gap: 0.375rem;
+  position: relative;
+  display: flex;
+  gap: var(--gap);
+}
+.t-tabs-pill {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: calc((100% - (var(--tabs) - 1) * var(--gap)) / var(--tabs));
+  transform: translateX(calc(var(--tab) * (100% + var(--gap))));
+  transition:
+    transform var(--duration-fast) var(--ease-smooth-out),
+    opacity var(--duration-quick) var(--ease-smooth-out);
+}
+.t-tab {
+  transition: color var(--duration-fast) var(--ease-smooth-out);
+}
+
+/* The side bar. */
+.t-resize {
+  transition: width var(--duration-fast) var(--ease-smooth-out);
+}
+
+/* Number badges pop when they appear. Give one its number as a key, so that it pops again when that changes. */
+.t-badge {
+  animation: t-badge-in var(--duration-very-slow) var(--ease-bounce);
+}
+@keyframes t-badge-in {
+  from {
+    opacity: 0;
+    transform: scale(0);
+  }
+}
+
+/* Something went wrong. .is-trying takes the shake off while a form is sent, so that the same mistake shakes again. */
+.notice-bad,
+.t-shake {
+  animation: t-shake 280ms linear;
+}
+.is-trying {
+  animation: none;
+}
+@keyframes t-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+    animation-timing-function: var(--ease-smooth-out);
+  }
+  28.57% {
+    transform: translateX(6px);
+    animation-timing-function: var(--ease-smooth-out);
+  }
+  57.14% {
+    transform: translateX(-6px);
+    animation-timing-function: var(--ease-smooth-out);
+  }
+  78.57% {
+    transform: translateX(4px);
+    animation-timing-function: var(--ease-smooth-out);
+  }
+}
+
+/* It worked: the icon turns upright while its tick is drawn. */
+.t-success-check {
+  display: inline-block;
+  animation: t-check-in var(--duration-very-slow) var(--ease-bounce) backwards;
+}
+.t-success-check path {
+  stroke-dasharray: 20;
+  animation: t-check-draw var(--duration-very-slow) var(--ease-smooth-out) var(--duration-press) backwards;
+}
+@keyframes t-check-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) rotate(80deg);
+  }
+}
+@keyframes t-check-draw {
+  from {
+    stroke-dashoffset: 20;
+  }
+}
+
+/* "Show more" sections open and close in height. Older browsers switch at once, as before. */
+@supports (interpolate-size: allow-keywords) and selector(::details-content) {
+  details {
+    interpolate-size: allow-keywords;
+  }
+  details::details-content {
+    height: 0;
+    opacity: 0;
+    overflow: clip;
+    overflow-clip-margin: 4px;
+    transition:
+      height var(--duration-fast) var(--ease-smooth-out),
+      opacity var(--duration-fast) var(--ease-smooth-out),
+      content-visibility var(--duration-fast) allow-discrete;
+  }
+  details[open]::details-content {
+    height: auto;
+    opacity: 1;
+  }
+}
+
+/* Messages at the top. sonner takes one away 200 ms after it starts to leave, so leaving must be that quick. */
+[data-sonner-toaster] [data-sonner-toast][data-mounted][data-swiping="false"] {
+  transition:
+    transform var(--duration-medium) var(--ease-smooth-out),
+    opacity var(--duration-medium) var(--ease-smooth-out),
+    height var(--duration-medium) var(--ease-smooth-out),
+    box-shadow 200ms;
+}
+[data-sonner-toaster] [data-sonner-toast][data-removed="true"][data-swiping="false"] {
+  transition-duration: 200ms;
+}
+
+/* People who asked their phone or computer for less movement get none. */
+@media (prefers-reduced-motion: reduce) {
+  main > *,
+  .t-overlay,
+  .t-modal,
+  .t-sheet-left,
+  .t-sheet-right,
+  .t-badge,
+  .notice-bad,
+  .t-shake,
+  .t-success-check,
+  .t-success-check path {
+    animation: none !important;
+  }
+  .t-dropdown,
+  .t-press,
+  .btn-big,
+  .t-toggle-thumb,
+  .t-tabs-pill,
+  .t-tab,
+  .t-resize,
+  details::details-content {
+    transition: none !important;
+  }
+  .t-press:active,
+  .btn-big:active {
+    scale: none !important;
+  }
+}

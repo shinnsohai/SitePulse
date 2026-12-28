@@ -53,8 +53,9 @@ export function WorkerPanel({ worker: w, today, onEdit, onClose }: Props) {
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
+        from="right"
         initialFocus={title}
-        className="top-0 right-0 left-auto flex h-dvh max-w-full translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 sm:max-w-md data-open:zoom-in-100 data-open:slide-in-from-right data-closed:zoom-out-100 data-closed:slide-out-to-right"
+        className="top-0 right-0 left-auto flex h-dvh max-w-full translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 sm:max-w-md"
       >
         <DialogHeader className="flex-row items-center gap-4 border-b p-6 pr-12">
           <Face src={w.face} name={w.full_name} className="size-20" />

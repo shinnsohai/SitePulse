@@ -4,6 +4,7 @@ import { CalendarCheck, ChevronLeft, ChevronRight, CircleCheck, Hourglass, ListC
 import Link, { useLinkStatus } from "next/link";
 import { useState, useTransition } from "react";
 import { loadMySheet, signMyDays, signMyMonth } from "@/app/worker/actions";
+import { SuccessCheck } from "@/components/success-check";
 import { TimecardSheet } from "@/components/timecard-sheets";
 import { MySignature } from "@/components/worker/my-signature";
 import type { ActionResult } from "@/lib/action-result";
@@ -89,7 +90,7 @@ export function MyTimecard({ card, checked, month, thisMonth, signature, hasSign
           {error && <p role="alert" className="notice-bad">{say(error)}</p>}
           {done && !error && (
             <p role="status" className="flex items-center gap-3 rounded-xl border border-go bg-go/10 p-4 text-lg font-semibold">
-              <CircleCheck aria-hidden className="size-6 shrink-0" /> {t("Signed. Thank you.")}
+              <SuccessCheck className="size-6" /> {t("Signed. Thank you.")}
             </p>
           )}
           {card.state === "approved" && (

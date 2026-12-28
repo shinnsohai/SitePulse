@@ -38,7 +38,7 @@ export function ExportMenu({ name, count, rows, sheet = "Workers" }: Props) {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner sideOffset={4} align="end" className="z-50">
-          <Popover.Popup className="w-56 space-y-1 rounded-xl border bg-popover p-2 text-sm shadow-md outline-none">
+          <Popover.Popup className="t-dropdown w-56 space-y-1 rounded-xl border bg-popover p-2 text-sm shadow-md outline-none">
             <p className="px-2 py-1 text-muted-foreground">{count} shown {count === 1 ? "worker" : "workers"}</p>
             <Button variant="ghost" className="w-full justify-start" onClick={() => download("xlsx", excel)}>Excel (.xlsx)</Button>
             <Button variant="ghost" className="w-full justify-start" onClick={() => download("csv", csv)}>CSV</Button>

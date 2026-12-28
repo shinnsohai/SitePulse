@@ -1,10 +1,11 @@
 "use client";
 
-import { Camera, CircleCheck, ImageOff, Plus, TriangleAlert } from "lucide-react";
+import { Camera, ImageOff, Plus, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
 import { registerPpe, reportDamagedPpe, submitPpePhotos } from "@/app/worker/actions";
 import { PhotoPicker, usePhotoDraft } from "@/components/photo-picker";
+import { SuccessCheck } from "@/components/success-check";
 import type { ListItem, PpeReportRow, PpeSubItem } from "@/lib/database.types";
 import { useTranslator } from "@/lib/i18n/client";
 import type { Phrase } from "@/lib/i18n/phrases";
@@ -48,7 +49,7 @@ export function PpeList({ items, types, today }: { items: Item[]; types: Types; 
       <h1 className="font-heading text-3xl font-semibold">{t("My PPE")}</h1>
       {sent && (
         <p role="status" className="flex items-center gap-3 rounded-xl border border-go bg-go/10 p-4 text-lg font-semibold">
-          <CircleCheck aria-hidden className="size-6 shrink-0" />{t(SENT[sent])}
+          <SuccessCheck className="size-6" />{t(SENT[sent])}
         </p>
       )}
       {adding ? (

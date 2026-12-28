@@ -34,7 +34,7 @@ type Props = {
   isSuper: boolean;
 };
 
-const ROW = "flex h-11 w-full shrink-0 items-center gap-3 rounded-lg px-3.5 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring";
+const ROW = "flex h-11 w-full shrink-0 items-center gap-3 rounded-lg px-3.5 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring";
 const QUIET = "text-muted-foreground hover:bg-muted hover:text-foreground";
 
 /** The side bar on wide screens, and a bar with a menu on narrow ones. */
@@ -47,7 +47,7 @@ export function AdminNav({ alerts, name, isSuper, collapsed: initial }: Props & 
   };
   return (
     <>
-      <aside className={cn("sticky top-0 hidden h-dvh shrink-0 flex-col gap-4 border-r bg-card px-2.5 py-4 lg:flex", collapsed ? "w-17" : "w-60")}>
+      <aside className={cn("t-resize sticky top-0 hidden h-dvh shrink-0 flex-col gap-4 overflow-hidden border-r bg-card px-2.5 py-4 lg:flex", collapsed ? "w-17" : "w-60")}>
         <Brand compact={collapsed} className="px-1" />
         <button type="button" aria-expanded={!collapsed} onClick={toggle} className={cn(ROW, QUIET)} title={collapsed ? "Expand side bar" : undefined}>
           {collapsed ? <PanelLeftOpen aria-hidden className="size-4 shrink-0" /> : <PanelLeftClose aria-hidden className="size-4 shrink-0" />}
@@ -64,7 +64,7 @@ export function AdminNav({ alerts, name, isSuper, collapsed: initial }: Props & 
         </button>
       </header>
       <Dialog open={menu} onOpenChange={setMenu}>
-        <DialogContent className="top-0 left-0 flex h-dvh w-72 max-w-full translate-x-0 translate-y-0 flex-col gap-4 rounded-none sm:max-w-72 data-open:zoom-in-100 data-open:slide-in-from-left data-closed:zoom-out-100 data-closed:slide-out-to-left">
+        <DialogContent from="left" className="top-0 left-0 flex h-dvh w-72 max-w-full translate-x-0 translate-y-0 flex-col gap-4 rounded-none sm:max-w-72">
           <DialogTitle className="sr-only">Menu</DialogTitle>
           <Brand />
           <Links alerts={alerts} isSuper={isSuper} onChoose={() => setMenu(false)} />
@@ -103,7 +103,7 @@ function Links({ alerts, isSuper, collapsed, onChoose }: Omit<Props, "name"> & {
 function Count({ alerts }: { alerts: number }) {
   if (alerts === 0) return null;
   return (
-    <span className="block min-w-5 rounded-full bg-destructive px-1.5 text-center text-xs leading-5 font-semibold text-white tabular-nums">
+    <span key={alerts} className="t-badge block min-w-5 rounded-full bg-destructive px-1.5 text-center text-xs leading-5 font-semibold text-white tabular-nums">
       {alerts > 99 ? "99+" : alerts} <span className="sr-only">to look at</span>
     </span>
   );

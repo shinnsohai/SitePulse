@@ -1,9 +1,10 @@
 "use client";
 
-import { CircleCheck, LoaderCircle, Signature } from "lucide-react";
+import { LoaderCircle, Signature } from "lucide-react";
 import { useState, useTransition } from "react";
 import { saveMySignature } from "@/app/worker/actions";
 import { SignaturePad, type TakeSignature } from "@/components/signature-pad";
+import { SuccessCheck } from "@/components/success-check";
 import { useTranslator } from "@/lib/i18n/client";
 
 /** Workers draw their e-sign once. Signing a timecard uses it. */
@@ -71,7 +72,7 @@ export function MySignature({ url }: { url: string | null }) {
           <p>{t("You draw it once. It is used only when you sign your timecard.")}</p>
           {saved && (
             <p role="status" className="flex items-center gap-3 rounded-xl border border-go bg-go/10 p-4 font-semibold">
-              <CircleCheck aria-hidden className="size-6 shrink-0" /> {t("Your e-sign is saved.")}
+              <SuccessCheck className="size-6" /> {t("Your e-sign is saved.")}
             </p>
           )}
           <button type="button" onClick={() => open(true)} className="btn-big w-full border-2 border-input bg-card">
