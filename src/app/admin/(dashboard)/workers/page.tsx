@@ -28,7 +28,7 @@ export default async function WorkersPage({ searchParams }: PageProps<"/admin/wo
       const query = supabase
         .from("workers")
         .select(
-          "id, worker_code, full_name, trade, is_active, enrolled_at, face_reference_url, fin, permits, permit_expiry, named_employer, payout_company, wp_no, wp_expires_on, nationality, sites, date_of_birth, passport_no, packages, sub_packages",
+          "id, worker_code, full_name, trade, is_active, enrolled_at, face_reference_url, fin, permits, permit_expiry, named_employer, payout_company, wp_no, wp_expires_on, nationality, sites, date_of_birth, passport_no, packages, sub_packages, failed_attempts, locked_until, must_change_pin",
         );
       return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
     }),

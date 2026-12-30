@@ -755,6 +755,7 @@ export type Database = {
       my_companies: { Args: Record<never, never>; Returns: string[] };
       set_admin_companies: { Args: { p_admin: string; p_all: boolean; p_companies: string[] }; Returns: undefined };
       move_workers: { Args: { p_workers: string[]; p_trade: string }; Returns: number };
+      delete_worker: { Args: { p_worker: string; p_code: string }; Returns: undefined };
       merge_trades: { Args: { p_from: string; p_into: string }; Returns: undefined };
       log_admin_event: { Args: { p_admin: string; p_action: string; p_about?: string; p_changes?: AdminLogChange[] }; Returns: undefined };
       log_failed_sign_in: { Args: { p_email: string }; Returns: undefined };

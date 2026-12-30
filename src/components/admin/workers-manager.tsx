@@ -1,8 +1,8 @@
 "use client";
 
-import { ChevronDown, ListChecks, Pencil, Plus, ScanFace, Upload } from "lucide-react";
+import { ChevronDown, KeyRound, ListChecks, Pencil, Plus, ScanFace, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
-import { Fragment, useState, useTransition } from "react";
+import { Fragment, type ReactNode, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createWorker, importWorkers, resetFace, saveListItem, setWorkerActive, updateWorker } from "@/app/admin/actions";
 import { CompanyFilter, useAccess } from "@/components/admin/access";
@@ -14,6 +14,7 @@ import { type Lists, ListsDialog, PermitsField, TradeField } from "@/components/
 import { MultiSelect, named, SHORT } from "@/components/admin/multi-select";
 import { ScopeField, type ScopePackage, type ScopeSubPackage } from "@/components/admin/scope-field";
 import { CompanyFields } from "@/components/admin/company-fields";
+import { DeleteWorkerDialog, IdFields, ResetPinDialog } from "@/components/admin/worker-account";
 import { useAction } from "@/components/admin/use-action";
 import { Face, WorkerPanel } from "@/components/admin/worker-panel";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +27,7 @@ import type { ListItem, PpeSubItem } from "@/lib/database.types";
 import { ofCompanies } from "@/lib/companies";
 import { formatDateTime } from "@/lib/dates";
 import { WARN_DAYS } from "@/lib/expiry";
+import { finLooksWrong } from "@/lib/fin";
 import type { WorkerInput } from "@/lib/validation";
 import { exportTable, type ParsedWorkers, parseWorkerCsv, workerTemplate } from "@/lib/worker-csv";
 import type { WorkerDetails } from "@/lib/worker-details";
@@ -53,9 +55,13 @@ type WorkerRow = WorkerDetails & {
   /** A link to the registered face. */
   face: string | null;
   ppe: { item: string; sub: string | null }[];
+  failed_attempts: number;
+  locked_until: string | null;
+  /** They have not chosen their own PIN since an admin gave them one. */
+  must_change_pin: boolean;
 };
 type PpeTypes = { items: ListItem[]; subItems: PpeSubItem[] };
-type DialogState = { name: "add" | "lists" | "import" } | { name: "view" | "edit" | "reset"; worker: WorkerRow } | null;
+type DialogState = { name: "add" | "lists" | "import" } | { name: "view" | "edit" | "reset" | "pin" | "delete"; worker: WorkerRow } | null;
 
 const SHOW_STEP = 100;
 /** Stays in view when a narrow window makes the table scroll sideways. */
@@ -68,13 +74,15 @@ const FILTERS: Record<string, { label: string; test: (w: WorkerRow) => boolean }
   incomplete: { label: "Details missing", test: (w) => w.missing.length > 0 },
   expiring: { label: `Expired or expiring in ${WARN_DAYS} days`, test: (w) => w.is_active && w.expiring },
   undated: { label: "Expiry not recorded", test: (w) => w.is_active && w.undated },
+  fin: { label: "FIN may be mistyped", test: (w) => finLooksWrong(w.fin) },
   active: { label: "Active", test: (w) => w.is_active },
   inactive: { label: "Inactive", test: (w) => !w.is_active },
 };
 const pinField = { name: "pin", inputMode: "numeric", pattern: "[0-9]{4,8}", maxLength: 8 } as const;
 
-/** The form's fields as a worker, apart from the ID, PIN and trade. */
-const detailsFrom = (v: Record<string, string>, form: FormData): Omit<WorkerInput, "worker_code" | "pin" | "trade"> => ({
+/** The form's fields as a worker, apart from the PIN and trade. */
+const detailsFrom = (v: Record<string, string>, form: FormData): Omit<WorkerInput, "pin" | "trade"> => ({
+  worker_code: v.worker_code,
   full_name: v.full_name,
   fin: v.fin,
   permits: form.getAll("permits").map(String),
@@ -339,8 +347,14 @@ export function WorkersManager({
                         <ScanFace aria-hidden />
                       </Button>
                     )}
+                    <Button variant="outline" size="icon-sm" title="Reset PIN" aria-label={`Reset PIN of ${w.full_name}`} onClick={() => setOpen({ name: "pin", worker: w })}>
+                      <KeyRound aria-hidden />
+                    </Button>
                     <Button variant="outline" size="sm" onClick={() => setOpen({ name: "edit", worker: w })}>
                       <Pencil aria-hidden /> Edit
+                    </Button>
+                    <Button variant="outline" size="icon-sm" title="Delete worker" aria-label={`Delete ${w.full_name}`} onClick={() => setOpen({ name: "delete", worker: w })}>
+                      <Trash2 aria-hidden />
                     </Button>
                   </div>
                 </TableCell>
@@ -377,7 +391,7 @@ export function WorkersManager({
             run(
               () =>
                 withTrade(v, (trade) =>
-                  createWorker({ ...detailsFrom(v, form), worker_code: v.worker_code, trade, pin: v.pin }),
+                  createWorker({ ...detailsFrom(v, form), trade, pin: v.pin }),
                 ),
               "Worker added",
               close,
@@ -385,9 +399,9 @@ export function WorkersManager({
           }
         >
           <div className="grid items-start gap-4 sm:grid-cols-2">
-            <Field label="Worker ID" name="worker_code" required maxLength={40} hint="For signing in, such as a company pass ID" />
-            <Field label="PIN" {...pinField} required hint="4 to 8 digits. The worker chooses their own at the first sign-in." />
-            <DetailFields lists={lists} companies={companies} packages={packages} subPackages={subPackages} />
+            <DetailFields lists={lists} companies={companies} packages={packages} subPackages={subPackages}>
+              <Field label="PIN" {...pinField} required hint="4 to 8 digits. The worker chooses their own at the first sign-in." />
+            </DetailFields>
           </div>
         </FormDialog>
       )}
@@ -423,6 +437,8 @@ export function WorkersManager({
           onSubmit={() => run(() => resetFace(open.worker.id), "Face enrolment reset", close)}
         />
       )}
+      {open?.name === "pin" && <ResetPinDialog worker={open.worker} onClose={close} />}
+      {open?.name === "delete" && <DeleteWorkerDialog worker={open.worker} onClose={close} />}
       {open?.name === "lists" && <ListsDialog lists={lists} onClose={close} />}
       {open?.name === "import" && (
         <ImportDialog
@@ -479,17 +495,21 @@ function DetailFields({
   packages,
   subPackages,
   worker: w,
+  children,
 }: {
   lists: Lists;
   companies: ListItem[];
   packages: ScopePackage[];
   subPackages: ScopeSubPackage[];
   worker?: WorkerRow;
+  /** Comes after the Worker ID. */
+  children?: ReactNode;
 }) {
   return (
     <>
       <Field label="Worker name" name="full_name" required maxLength={120} defaultValue={w?.full_name} />
-      <Field label="FIN" name="fin" required maxLength={9} placeholder="G1234567X" defaultValue={w?.fin ?? ""} />
+      <IdFields fin={w?.fin ?? ""} code={w?.worker_code ?? ""} />
+      {children}
       <TradeField trades={lists.trades} current={w?.trade ?? ""} />
       <CompanyFields companies={companies} permit={w?.named_employer ?? ""} payout={w?.payout_company ?? ""} isWorker={Boolean(w)} />
       <Field label="WP No" name="wp_no" maxLength={20} defaultValue={w?.wp_no ?? ""} />

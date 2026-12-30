@@ -38,7 +38,7 @@ A signature that a worker or an admin drew once and that signs their timecards. 
 _Avoid_: Signature image, digital signature
 
 **Worker ID**:
-The preset identifier a worker signs in with, such as a company pass ID or the end of a FIN or passport number.
+The identifier a worker signs in with, usually their FIN. An admin can correct it.
 _Avoid_: Username, pass ID, worker code
 
 **PIN**:

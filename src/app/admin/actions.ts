@@ -33,6 +33,7 @@ import {
   packageTimesSchema,
   ppeIssueSchema, pinSchema, subPackageSchema, workerSchema, type WorkerInput } from "@/lib/validation";
 import { workerSites } from "@/lib/work-scope";
+import { removeWorkerFiles } from "@/lib/worker-files";
 import { EMPTY_WORKER } from "@/lib/worker-csv";
 
 const NOT_LISTED = "Something chosen here is not in its list any more. Refresh the page.";
@@ -93,26 +94,76 @@ export async function createWorker(input: WorkerInput): Promise<ActionResult> {
 
 export async function updateWorker(
   workerId: string,
-  input: Omit<WorkerInput, "worker_code">,
+  input: WorkerInput,
 ): Promise<ActionResult> {
   const admin = await requireAdmin();
   if (!id.safeParse(workerId).success) return UNKNOWN;
   const parsed = workerSchema
-    .omit({ worker_code: true })
     .extend({ pin: z.union([z.literal(""), pinSchema]) })
     .safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const { pin, ...details } = parsed.data;
-  const { error } = await admin.supabase
+  const { data, error } = await admin.supabase
     .from("workers")
     .update({
       ...details,
       // A new PIN also clears a lock from too many wrong tries.
       ...(pin && { pass_hash: await hash(pin, 10), failed_attempts: 0, locked_until: null }),
     })
-    .eq("id", workerId);
+    .eq("id", workerId)
+    .select("id");
   if (error) return fail(error, { ...(error.code === "23505" && { "23505": await takenMessage(admin, error, details) }), "23503": NOT_LISTED });
+  if (data.length === 0) return UNKNOWN;
   revalidatePath("/admin/workers");
+  return { ok: true };
+}
+
+/** Only the PIN, so a detail that is missing from the worker form cannot stop it. Also unlocks the worker. */
+export async function resetPin(workerId: string, pin: string): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  if (!id.safeParse(workerId).success) return UNKNOWN;
+  const parsed = pinSchema.safeParse(pin);
+  if (!parsed.success) return invalid(parsed.error);
+  const { data, error } = await supabase
+    .from("workers")
+    .update({ pass_hash: await hash(parsed.data, 10), failed_attempts: 0, locked_until: null })
+    .eq("id", workerId)
+    .select("id");
+  if (error) return fail(error);
+  if (data.length === 0) return UNKNOWN;
+  revalidatePath("/admin/workers");
+  return { ok: true };
+}
+
+export type WorkerRecords = { attendance: number; ppe: number; leave: number; certificates: number; approvedMonths: number };
+/** What would be deleted along with a worker. */
+export async function getWorkerRecords(workerId: string): Promise<WorkerRecords> {
+  const { supabase } = await requireAdmin();
+  const worker = id.parse(workerId);
+  const count = (table: "attendance_logs" | "ppe_issues" | "leave_requests" | "certificates") =>
+    supabase.from(table).select("id", { count: "exact", head: true }).eq("worker_id", worker);
+  const found = await Promise.all([
+    count("attendance_logs"),
+    count("ppe_issues"),
+    count("leave_requests"),
+    count("certificates"),
+    supabase.from("timecard_approvals").select("id", { count: "exact", head: true }).eq("worker_id", worker).is("reopened_at", null),
+  ]);
+  const numbers = found.map(({ count: n, error }) => {
+    if (error || n === null) throw new Error(`Could not count the records: ${error?.message}`);
+    return n;
+  });
+  return { attendance: numbers[0], ppe: numbers[1], leave: numbers[2], certificates: numbers[3], approvedMonths: numbers[4] };
+}
+
+/** Deletes a worker with all their records, photos and files. `code` is the Worker ID that the admin typed to confirm. */
+export async function deleteWorker(workerId: string, code: string): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  if (!id.safeParse(workerId).success) return UNKNOWN;
+  const { error } = await supabase.rpc("delete_worker", { p_worker: workerId, p_code: code.slice(0, 80) });
+  if (error) return fail(error);
+  await removeWorkerFiles(workerId);
+  revalidatePath("/admin", "layout");
   return { ok: true };
 }
 

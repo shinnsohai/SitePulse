@@ -96,7 +96,7 @@ export const actionWords = (action: string) => ACTIONS[action]?.[1] ?? action;
 export const actionsOf = (types: LogType[]) => Object.keys(ACTIONS).filter((a) => types.includes(ACTIONS[a][0]));
 
 const FIELDS: Record<string, string> = {
-  full_name: "Name", trade: "Trade", designation: "Designation", named_employer: "Work Permit company", payout_company: "Payout company",
+  worker_code: "Worker ID", full_name: "Name", trade: "Trade", designation: "Designation", named_employer: "Work Permit company", payout_company: "Payout company",
   nationality: "Nationality", sites: "Sites", packages: "Packages", sub_packages: "Sub-packages", permits: "Certificates",
   permit_expiry: "Certificate expiry", wp_expires_on: "Work permit expiry", is_active: "Active", fin: "FIN", wp_no: "Work permit number",
   passport_no: "Passport number", date_of_birth: "Date of birth", pass_hash: "PIN", code: "Code", name: "Name", site: "Site",
@@ -106,6 +106,7 @@ const FIELDS: Record<string, string> = {
   day_start: "Day start", day_end: "Day end", night_start: "Night start", night_end: "Night end", break_hours: "Break in hours",
   meal_over: "Taken off when over this many hours", later_rules: "Later changes, from", role: "Role", companies: "Companies",
   merged_into: "Merged into", records_changed: "Attendance records changed",
+  records_deleted: "Attendance records deleted",
 };
 
 function value(field: string, v: unknown): string {

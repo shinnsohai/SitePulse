@@ -8,10 +8,22 @@ const text = (label: string, max: number) =>
   z.string().trim().min(1, `Enter the ${label}.`).max(max, `The ${label} is too long.`);
 const code = (label: string) => text(label, 40).transform((s) => s.toUpperCase());
 
+/** The zero of Arabic, Persian, Hindi, Bengali, Tamil, Burmese and full-width digits. */
+const ZEROS = [0x660, 0x6f0, 0x966, 0x9e6, 0xbe6, 0x1040, 0xff10];
+/** A phone set to Bengali may type ১২৩৪ for 1234, which nobody can see in a hidden field. */
+export const plainDigits = (typed: string) =>
+  typed.replace(/\p{Nd}/gu, (digit) => {
+    const code = digit.codePointAt(0)!;
+    const zero = ZEROS.find((z) => code >= z && code < z + 10);
+    return zero === undefined ? digit : String(code - zero);
+  });
+/** A PIN as it was meant, without spaces. */
+export const typedPin = (typed: FormDataEntryValue | null) => plainDigits(String(typed ?? "")).replace(/\s/g, "");
+
 export const pinSchema = z
   .string()
-  .trim()
-  .regex(/^\d{4,8}$/, "The PIN must be 4 to 8 digits.");
+  .transform(typedPin)
+  .pipe(z.string().regex(/^\d{4,8}$/, "The PIN must be 4 to 8 digits."));
 
 /** One digit repeated, or digits in a row such as 1234 and 9876. */
 const isSimplePin = (pin: string) => /^(\d)\1+$/.test(pin) || "01234567890".includes(pin) || "09876543210".includes(pin);

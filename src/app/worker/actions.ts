@@ -31,7 +31,7 @@ import { saveSignature } from "@/lib/signatures";
 import { CERTIFICATE_BUCKET, createServiceClient, LEAVE_BUCKET, PPE_BUCKET } from "@/lib/supabase/service";
 import { forWorker, type SheetCard } from "@/lib/timecard";
 import { loadSheets } from "@/lib/timecards";
-import { addedDaySchema, type CertificateInput, certificateSchema, correctionSchema, damageNoteSchema, detailReportSchema, leaveSchema, monthSchema, ownPinSchema, pushSubscriptionSchema, seenSchema, workerPpeSchema } from "@/lib/validation";
+import { addedDaySchema, type CertificateInput, certificateSchema, correctionSchema, damageNoteSchema, detailReportSchema, leaveSchema, monthSchema, ownPinSchema, plainDigits, pushSubscriptionSchema, seenSchema, typedPin, workerPpeSchema } from "@/lib/validation";
 import { endWorkerSession, getWorker, startWorkerSession } from "@/lib/worker-session";
 
 const SIGNED_OUT = "You have been signed out. Please sign in again.";
@@ -72,8 +72,8 @@ async function checkPin(code: string, pin: string): Promise<{ workerId: string }
 }
 
 export async function loginWorker(_: string | null, form: FormData): Promise<string | null> {
-  const code = String(form.get("code") ?? "").trim().toUpperCase();
-  const pin = String(form.get("pin") ?? "");
+  const code = plainDigits(String(form.get("code") ?? "")).trim().toUpperCase();
+  const pin = typedPin(form.get("pin"));
   if (!code || !pin) return "Enter your Worker ID and PIN.";
   if (code.length > 40 || pin.length > 72) return "Wrong Worker ID or PIN.";
 
@@ -96,10 +96,10 @@ export async function logoutWorker() {
 export async function changePin(form: FormData): Promise<ActionResult> {
   const worker = await getWorker();
   if (!worker) return { ok: false, error: SIGNED_OUT };
-  const current = String(form.get("current") ?? "").trim();
+  const current = typedPin(form.get("current"));
   const pin = ownPinSchema.safeParse(form.get("pin"));
   if (!pin.success) return { ok: false, error: pin.error.issues[0].message };
-  if (pin.data !== String(form.get("again") ?? "").trim()) return { ok: false, error: "The two new PINs are not the same." };
+  if (pin.data !== typedPin(form.get("again"))) return { ok: false, error: "The two new PINs are not the same." };
   if (pin.data === current) return { ok: false, error: "Choose a PIN that is not the one you use now." };
   if (current.length > 72) return { ok: false, error: "The PIN you use now is wrong." };
 
