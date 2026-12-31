@@ -79,6 +79,7 @@ const ACTIONS: Record<string, [LogType, string]> = {
   "notice.ended": ["notice", "Ended a notice"],
   ...list("package", "a package", "setup"),
   "package.hours": ["setup", "Changed the hours of a package"],
+  "sub_package.hours": ["setup", "Changed the hours of a sub-package"],
   ...list("sub_package", "a sub-package", "setup"),
   ...list("trade", "a trade", "setup"),
   "trade.merged": ["setup", "Merged a trade"],

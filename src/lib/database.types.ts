@@ -450,15 +450,11 @@ export type AttendanceReportRow = AttendanceLog & Fence & WorkerCompanies & {
   correction: Correction | null;
 };
 
+export type ShiftTimes = { day_start: string; day_end: string; night_start: string; night_end: string };
 /** The hours of a package from a day on, as HH:MM:SS. */
-export type PackageTimes = {
-  package_id: string;
-  from_date: string;
-  day_start: string;
-  day_end: string;
-  night_start: string;
-  night_end: string;
-};
+export type PackageTimes = ShiftTimes & { package_id: string; from_date: string };
+/** The own hours of a sub-package from a day on. All empty: it follows its package again. */
+export type SubPackageTimes = { sub_package_id: string; from_date: string } & (ShiftTimes | { [K in keyof ShiftTimes]: null });
 export type MealBreak = { from_date: string; break_hours: number; meal_over: number };
 /** Without a worker: the rule for everyone. Without minutes: the worker follows that one. */
 export type ClockOutRule = { id: string; worker_id: string | null; from_date: string; minutes: number | null };
@@ -689,6 +685,7 @@ export type Database = {
       signatures: Table<Signature, "file">;
       sites: Table<ListItem, "name">;
       package_times: Table<PackageTimes, "package_id" | "from_date">;
+      sub_package_times: Table<SubPackageTimes, "sub_package_id" | "from_date">;
       meal_breaks: Table<MealBreak, keyof MealBreak>;
       clock_out_rules: Table<ClockOutRule, "from_date">;
       public_holidays: Table<PublicHoliday, keyof PublicHoliday>;
@@ -779,6 +776,10 @@ export type Database = {
       timecards: { Args: { p_month: string; p_worker?: string }; Returns: Timecard[] };
       set_package_times: {
         Args: { p_package: string; p_from: string; p_day_start: string; p_day_end: string; p_night_start: string; p_night_end: string };
+        Returns: undefined;
+      };
+      set_sub_package_times: {
+        Args: { p_sub_package: string; p_from: string; p_day_start?: string; p_day_end?: string; p_night_start?: string; p_night_end?: string };
         Returns: undefined;
       };
       set_meal_break: { Args: { p_from: string; p_hours: number; p_over: number }; Returns: undefined };

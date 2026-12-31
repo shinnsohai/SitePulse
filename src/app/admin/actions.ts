@@ -31,7 +31,7 @@ import {
   noticeSchema,
   packageSchema,
   packageTimesSchema,
-  ppeIssueSchema, pinSchema, subPackageSchema, workerSchema, type WorkerInput } from "@/lib/validation";
+  ppeIssueSchema, pinSchema, subPackageSchema, subPackageTimesSchema, workerSchema, type WorkerInput } from "@/lib/validation";
 import { workerSites } from "@/lib/work-scope";
 import { removeWorkerFiles } from "@/lib/worker-files";
 import { EMPTY_WORKER } from "@/lib/worker-csv";
@@ -582,15 +582,28 @@ export async function saveSubPackage(
   subPackageId: string | null,
   packageId: string,
   input: z.input<typeof subPackageSchema>,
+  /** Only when they were changed. */
+  times: z.input<typeof subPackageTimesSchema> | null,
 ): Promise<ActionResult> {
   const { supabase } = await requireAdmin();
   if (![packageId, subPackageId ?? packageId].every((v) => id.safeParse(v).success)) return UNKNOWN;
   const parsed = subPackageSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
-  const { error } = subPackageId
-    ? await supabase.from("sub_packages").update(parsed.data).eq("id", subPackageId)
-    : await supabase.from("sub_packages").insert({ ...parsed.data, package_id: packageId });
+  const hours = subPackageTimesSchema.nullable().safeParse(times);
+  if (!hours.success) return invalid(hours.error);
+  const { data, error } = subPackageId
+    ? await supabase.from("sub_packages").update(parsed.data).eq("id", subPackageId).select("id")
+    : await supabase.from("sub_packages").insert({ ...parsed.data, package_id: packageId }).select("id");
   if (error) return fail(error, { "23505": `Code ${parsed.data.code} already exists in this package.` });
+  if (data.length === 0) return UNKNOWN;
+  if (hours.data) {
+    const { from, hours: own } = hours.data;
+    const set = await supabase.rpc("set_sub_package_times", {
+      p_sub_package: data[0].id, p_from: from,
+      ...(own && { p_day_start: own.day_start, p_day_end: own.day_end, p_night_start: own.night_start, p_night_end: own.night_end }),
+    });
+    if (set.error) return fail(set.error);
+  }
   updateTag(REFERENCE);
   revalidatePath("/admin", "layout");
   return { ok: true };

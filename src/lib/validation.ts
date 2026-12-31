@@ -242,10 +242,17 @@ export const packageSchema = z
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:00)?$/, "Enter each time as hours and minutes.");
 const calendarDay = z.string().refine((d) => /^20\d\d-/.test(d) && isRealDate(d), "Choose a date.");
+const shiftTimes = { day_start: time, day_end: time, night_start: time, night_end: time };
+const endsAtAnotherTime = [
+  (t: Record<keyof typeof shiftTimes, string>) => t.day_start !== t.day_end && t.night_start !== t.night_end,
+  "The start and the end cannot be the same.",
+] as const;
 /** The hours of a package, and the first day that they count for. */
 export const packageTimesSchema = z
-  .object({ from: calendarDay, day_start: time, day_end: time, night_start: time, night_end: time })
-  .refine((t) => t.day_start !== t.day_end && t.night_start !== t.night_end, "The start and the end cannot be the same.");
+  .object({ from: calendarDay, ...shiftTimes })
+  .refine(...endsAtAnotherTime);
+/** Without hours, the sub-package follows its package from that day. */
+export const subPackageTimesSchema = z.object({ from: calendarDay, hours: z.object(shiftTimes).refine(...endsAtAnotherTime).nullable() });
 export const mealBreakSchema = z
   .object({
     from: calendarDay,

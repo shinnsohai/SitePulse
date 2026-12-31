@@ -173,7 +173,7 @@ Hours that an admin adds to a day or takes off it, with a reason that the worker
 _Avoid_: Correction (that changes the times of a record)
 
 **Late clock-in**:
-A clock-in after the package's start time. It counts from the real time, unless an admin accepts it with a reason.
+A clock-in after the start time of the sub-package, or of the package when the sub-package has none of its own. It counts from the real time, unless an admin accepts it with a reason.
 _Avoid_: Violation, penalty
 
 **Clock-out rule**:

@@ -6,6 +6,7 @@ import { useId, useState } from "react";
 import { toast } from "sonner";
 import type { savePackage } from "@/app/admin/actions";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
+import { HoursFields, HoursFrom, sameHours, shortHours, USUAL_HOURS } from "@/components/admin/hours-fields";
 import { NativeSelect } from "@/components/admin/native-select";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -20,8 +21,6 @@ const GeofenceEditor = dynamic(() => import("@/components/admin/leaflet-map").th
 
 export type PackageValues = Parameters<typeof savePackage>[1];
 type Hours = Parameters<typeof savePackage>[2];
-const USUAL = { day_start: "08:00", day_end: "20:00", night_start: "20:00", night_end: "08:00" };
-const SHIFT_TIMES = [["day_start", "Day starts"], ["day_end", "Day ends"], ["night_start", "Night starts"], ["night_end", "Night ends"]] as const;
 const NEW_SITE = "\0new";
 const written = (p: LatLng | null) => (p ? `${p.lat}, ${p.lng}` : "");
 
@@ -45,9 +44,9 @@ export function PackageDialog(p: {
   const [typed, setTyped] = useState(written(saved));
   const [radius, setRadius] = useState(String(p.pkg?.geofence_radius_m ?? 500));
   const [locating, setLocating] = useState(false);
-  const was = Object.fromEntries(SHIFT_TIMES.map(([key]) => [key, (p.times?.[key] ?? USUAL[key]).slice(0, 5)])) as typeof USUAL;
+  const was = shortHours(p.times ?? USUAL_HOURS);
   const [hours, setHours] = useState(was);
-  const changed = SHIFT_TIMES.some(([key]) => hours[key] !== was[key]);
+  const changed = !sameHours(hours, was);
   const badCoordinates = typed.trim() !== "" && !parseCoordinates(typed);
   const metres = Number(radius);
 
@@ -114,18 +113,9 @@ export function PackageDialog(p: {
       </div>
       <fieldset className="space-y-3">
         <legend className="mb-1 text-sm font-medium">Working hours</legend>
-        <p className="text-sm text-muted-foreground">Timecards count from the start time, and up to the real clock-out.</p>
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          {SHIFT_TIMES.map(([key, label]) => (
-            <Field key={key} label={label} type="time" required value={hours[key]} onChange={(e) => setHours({ ...hours, [key]: e.target.value })} />
-          ))}
-        </div>
-        {changed && p.pkg && (
-          <Field
-            label="Count the new hours from" name="hours_from" type="date" required min="2000-01-02" defaultValue={p.today}
-            hint="Days before this keep the hours they had. Signed days that change are asked again. Approved months stay."
-          />
-        )}
+        <p className="text-sm text-muted-foreground">Timecards count from the start time, and up to the real clock-out. A sub-package can have its own hours.</p>
+        <HoursFields hours={hours} onChange={setHours} />
+        {changed && p.pkg && <HoursFrom today={p.today} />}
       </fieldset>
       <fieldset className="space-y-3">
         <legend className="mb-1 text-sm font-medium">Where workers may clock in and out</legend>

@@ -5,13 +5,16 @@ import { useState } from "react";
 import { deleteItem, saveListItem, savePackage, saveSubPackage, setItemActive } from "@/app/admin/actions";
 import { SharedListNote, useAccess } from "@/components/admin/access";
 import { ExpandAll } from "@/components/admin/expand-all";
-import { Field, FormDialog } from "@/components/admin/form-dialog";
+import { FormDialog } from "@/components/admin/form-dialog";
+import { hoursWords, USUAL_HOURS } from "@/components/admin/hours-fields";
 import { PackageDialog } from "@/components/admin/package-dialog";
+import { SubPackageDialog } from "@/components/admin/sub-package-dialog";
 import { useAction } from "@/components/admin/use-action";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
-import type { ListItem, Package, PackageTimes, SubPackage } from "@/lib/database.types";
+import type { ListItem, Package, PackageTimes, SubPackage, SubPackageTimes } from "@/lib/database.types";
+import { formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { NO_SITE, workTree } from "@/lib/work-scope";
 
@@ -27,10 +30,12 @@ type Props = {
   sites: ListItem[];
   /** The newest first. */
   times: PackageTimes[];
+  /** Of sub-packages with their own hours, the newest first. */
+  subTimes: SubPackageTimes[];
   today: string;
 };
 
-export function PackagesManager({ packages, subPackages, sites, times, today }: Props) {
+export function PackagesManager({ packages, subPackages, sites, times, subTimes, today }: Props) {
   const { pending, run } = useAction();
   const canEdit = useAccess().allCompanies;
   const [open, setOpen] = useState<DialogState>(null);
@@ -101,13 +106,14 @@ export function PackagesManager({ packages, subPackages, sites, times, today }: 
             "No location set, so workers can clock in from anywhere"
           )}
         </p>
-        {!canEdit && <Hours times={times.find((t) => t.package_id === pkg.id && t.from_date <= today)} />}
+        <p>{hoursWords(times.find((t) => t.package_id === pkg.id && t.from_date <= today) ?? USUAL_HOURS)}</p>
         <ul className="divide-y border-y">
           {areas.map((sub) => (
             <li key={sub.id} className="flex items-center justify-between gap-3 py-2">
               <div className={sub.is_active ? "min-w-0" : "min-w-0 text-muted-foreground"}>
                 <p className="font-medium">{sub.name}</p>
                 <p className="font-mono text-muted-foreground">{sub.code}</p>
+                <OwnHours times={subTimes.filter((t) => t.sub_package_id === sub.id)} today={today} />
               </div>
               {controls("sub_packages", sub, () => setOpen({ name: "sub", pkg, sub }))}
             </li>
@@ -178,22 +184,16 @@ export function PackagesManager({ packages, subPackages, sites, times, today }: 
         />
       )}
       {open?.name === "sub" && (
-        <FormDialog
-          title={open.sub ? `Edit ${open.sub.name}` : `Add sub-package to ${open.pkg.name}`}
-          submitLabel="Save"
+        <SubPackageDialog
+          pkg={open.pkg}
+          sub={open.sub}
+          own={ownHours(subTimes.find((t) => t.sub_package_id === open.sub?.id))}
+          packageHours={times.find((t) => t.package_id === open.pkg.id) ?? USUAL_HOURS}
+          today={today}
           pending={pending}
           onClose={close}
-          onSubmit={(v) =>
-            run(
-              () => saveSubPackage(open.sub?.id ?? null, open.pkg.id, { code: v.code, name: v.name }),
-              "Sub-package saved",
-              close,
-            )
-          }
-        >
-          <Field label="Name" name="name" required maxLength={120} defaultValue={open.sub?.name} hint="Zone or level, such as FAB B1" />
-          <Field label="Code" name="code" required maxLength={40} defaultValue={open.sub?.code} />
-        </FormDialog>
+          onSubmit={(values, hours) => run(() => saveSubPackage(open.sub?.id ?? null, open.pkg.id, values, hours), "Sub-package saved", close)}
+        />
       )}
       {open?.name === "delete" && (
         <FormDialog
@@ -214,9 +214,18 @@ export function PackagesManager({ packages, subPackages, sites, times, today }: 
   );
 }
 
-/** The form shows these to those who can change them. */
-function Hours({ times }: { times?: PackageTimes }) {
-  if (!times) return null;
-  const [day, dayEnd, night, nightEnd] = [times.day_start, times.day_end, times.night_start, times.night_end].map((t) => t.slice(0, 5));
-  return <p>Day shift {day} to {dayEnd}, night shift {night} to {nightEnd}</p>;
+const ownHours = (t: SubPackageTimes | undefined) => (t && t.day_start !== null ? t : null);
+
+/** What a sub-package has now, and what is already set for later. Nothing while it follows its package. */
+function OwnHours({ times, today }: { times: SubPackageTimes[]; today: string }) {
+  const now = ownHours(times.find((t) => t.from_date <= today));
+  // The last one of those still to come is the next to start.
+  const next = times.filter((t) => t.from_date > today).at(-1);
+  const nextHours = ownHours(next);
+  return (
+    <>
+      {now && <p>{hoursWords(now)}</p>}
+      {next && <p className="text-muted-foreground">From {formatDate(next.from_date)}: {nextHours ? hoursWords(nextHours) : "same as the package"}</p>}
+    </>
+  );
 }
