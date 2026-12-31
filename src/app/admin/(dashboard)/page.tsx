@@ -11,6 +11,7 @@ import { LateClockIns } from "@/components/admin/late-clock-ins";
 import { PendingLeave } from "@/components/admin/leave";
 import { LocationAlerts } from "@/components/admin/location-alerts";
 import { PpeStatus } from "@/components/admin/ppe-status";
+import { ToDo } from "@/components/admin/to-do";
 import { WaitingCertificates, WaitingFaces } from "@/components/admin/to-check";
 import { StillClockedInList } from "@/components/admin/still-clocked-in";
 import { buttonVariants } from "@/components/ui/button";
@@ -107,17 +108,19 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           View records
         </Link>
       </div>
-      <Corrections {...corrections} />
-      <EarlyClosings {...early} />
-      <LateClockIns {...late} />
-      <PendingLeave {...leave} />
-      <WaitingCertificates {...waiting} today={today} />
-      <WaitingFaces {...faces} />
-      <StillClockedInList {...stillIn} />
-      <DetailReports {...reports} />
-      <ExpiringDocuments {...expiring} today={today} />
-      <DeviceAlerts {...devices} />
-      <LocationAlerts {...location} />
+      <ToDo>
+        <Corrections {...corrections} />
+        <EarlyClosings {...early} />
+        <LateClockIns {...late} />
+        <PendingLeave {...leave} />
+        <WaitingCertificates {...waiting} today={today} />
+        <WaitingFaces {...faces} />
+        <StillClockedInList {...stillIn} />
+        <DetailReports {...reports} />
+        <ExpiringDocuments {...expiring} today={today} />
+        <DeviceAlerts {...devices} />
+        <LocationAlerts {...location} />
+      </ToDo>
       <Filters mode="day" packages={packages} subPackages={subPackages} trades={trades.map((t) => t.name)} />
       <p className="text-muted-foreground">Click any figure, bar, slice or day to see its records.</p>
 

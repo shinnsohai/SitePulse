@@ -6,10 +6,10 @@ import { decideFaceChange } from "@/app/admin/actions";
 import { BAD, GOOD } from "@/components/admin/badge-tones";
 import { CertificateDialog } from "@/components/admin/certificate-dialogs";
 import { Field } from "@/components/admin/form-dialog";
+import { ToDoList } from "@/components/admin/to-do";
 import { useAction } from "@/components/admin/use-action";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { WaitingFace } from "@/lib/admin-data";
 import { expiryLabel } from "@/lib/certificates";
@@ -22,29 +22,24 @@ export function WaitingCertificates({ certificates, total, today }: { certificat
   const [open, setOpen] = useState<CertificateRow | null>(null);
   if (total === 0) return null;
   return (
-    <Card role="region" aria-label="Certificates to check">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-lg font-semibold">
-          <BadgeCheck aria-hidden className="size-5" /> Certificates to check: {total}
-        </CardTitle>
-        <p className="text-muted-foreground">One that a worker sent counts once you accept it.</p>
-      </CardHeader>
-      <CardContent>
-        <ul className="max-h-80 divide-y overflow-y-auto">
-          {certificates.map((c) => (
-            <li key={c.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
-              <div className="min-w-0">
-                <p className="font-medium">{c.worker_name} ({c.worker_code})</p>
-                <p className="text-muted-foreground">{c.certificate}, expiry: {expiryLabel(c)}. Sent {formatDateTime(c.created_at)}</p>
-              </div>
-              <Button variant="outline" size="sm" aria-label={`Check ${c.certificate} of ${c.worker_name}`} onClick={() => setOpen(c)}>Check</Button>
-            </li>
-          ))}
-        </ul>
-        {total > certificates.length && <p className="pt-3 text-muted-foreground">Showing {certificates.length} of {total}.</p>}
-      </CardContent>
+    <ToDoList
+      icon={BadgeCheck} title="Certificates to check" total={total}
+      hint="One that a worker sent counts once you accept it."
+    >
+      <ul className="max-h-80 divide-y overflow-y-auto">
+        {certificates.map((c) => (
+          <li key={c.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
+            <div className="min-w-0">
+              <p className="font-medium">{c.worker_name} ({c.worker_code})</p>
+              <p className="text-muted-foreground">{c.certificate}, expiry: {expiryLabel(c)}. Sent {formatDateTime(c.created_at)}</p>
+            </div>
+            <Button variant="outline" size="sm" aria-label={`Check ${c.certificate} of ${c.worker_name}`} onClick={() => setOpen(c)}>Check</Button>
+          </li>
+        ))}
+      </ul>
+      {total > certificates.length && <p className="pt-3 text-muted-foreground">Showing {certificates.length} of {total}.</p>}
       {open && <CertificateDialog key={open.id} certificate={open} today={today} onClose={() => setOpen(null)} />}
-    </Card>
+    </ToDoList>
   );
 }
 
@@ -53,29 +48,24 @@ export function WaitingFaces({ faces, total }: { faces: WaitingFace[]; total: nu
   const [open, setOpen] = useState<WaitingFace | null>(null);
   if (total === 0) return null;
   return (
-    <Card role="region" aria-label="New faces to compare">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-lg font-semibold">
-          <ScanFace aria-hidden className="size-5" /> New faces to compare: {total}
-        </CardTitle>
-        <p className="text-muted-foreground">The old face keeps working until you accept the new one.</p>
-      </CardHeader>
-      <CardContent>
-        <ul className="max-h-80 divide-y overflow-y-auto">
-          {faces.map((f) => (
-            <li key={f.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
-              <div className="min-w-0">
-                <p className="font-medium">{f.worker_name} ({f.worker_code})</p>
-                <p className="text-muted-foreground">Sent {formatDateTime(f.created_at)}</p>
-              </div>
-              <Button variant="outline" size="sm" aria-label={`Compare the faces of ${f.worker_name}`} onClick={() => setOpen(f)}>Compare</Button>
-            </li>
-          ))}
-        </ul>
-        {total > faces.length && <p className="pt-3 text-muted-foreground">Showing {faces.length} of {total}.</p>}
-      </CardContent>
+    <ToDoList
+      icon={ScanFace} title="New faces to compare" total={total}
+      hint="The old face keeps working until you accept the new one."
+    >
+      <ul className="max-h-80 divide-y overflow-y-auto">
+        {faces.map((f) => (
+          <li key={f.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
+            <div className="min-w-0">
+              <p className="font-medium">{f.worker_name} ({f.worker_code})</p>
+              <p className="text-muted-foreground">Sent {formatDateTime(f.created_at)}</p>
+            </div>
+            <Button variant="outline" size="sm" aria-label={`Compare the faces of ${f.worker_name}`} onClick={() => setOpen(f)}>Compare</Button>
+          </li>
+        ))}
+      </ul>
+      {total > faces.length && <p className="pt-3 text-muted-foreground">Showing {faces.length} of {total}.</p>}
       {open && <CompareFaces key={open.id} face={open} onClose={() => setOpen(null)} />}
-    </Card>
+    </ToDoList>
   );
 }
 

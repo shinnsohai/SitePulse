@@ -6,10 +6,10 @@ import { useEffect, useState } from "react";
 import { decideLeave, getLeavePhotoViews } from "@/app/admin/actions";
 import { BAD, GOOD } from "@/components/admin/badge-tones";
 import { Field } from "@/components/admin/form-dialog";
+import { ToDoList } from "@/components/admin/to-do";
 import { useAction } from "@/components/admin/use-action";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { LeavePhotoView, LeaveRow } from "@/lib/database.types";
 import { formatDate, formatDateTime, formatDay } from "@/lib/dates";
@@ -23,18 +23,13 @@ const TONE = { Pending: undefined, Approved: GOOD, Rejected: BAD, Cancelled: BAD
 export function PendingLeave({ requests, total }: { requests: LeaveRow[]; total: number }) {
   if (total === 0) return null;
   return (
-    <Card role="region" aria-label="Leave requests">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-lg font-semibold">
-          <CalendarOff aria-hidden className="size-5" /> Leave to decide: {total}
-        </CardTitle>
-        <p className="text-muted-foreground">The worker sees your answer under Leave and MC.</p>
-      </CardHeader>
-      <CardContent>
-        <LeaveList requests={requests} />
-        {total > requests.length && <p className="pt-3 text-muted-foreground">Showing {requests.length} of {total}.</p>}
-      </CardContent>
-    </Card>
+    <ToDoList
+      icon={CalendarOff} title="Leave to decide" total={total}
+      hint="The worker sees your answer under Leave and MC."
+    >
+      <LeaveList requests={requests} />
+      {total > requests.length && <p className="pt-3 text-muted-foreground">Showing {requests.length} of {total}.</p>}
+    </ToDoList>
   );
 }
 

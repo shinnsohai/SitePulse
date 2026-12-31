@@ -7,8 +7,8 @@ import { closeEarly } from "@/app/admin/timecard-actions";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { NativeSelect } from "@/components/admin/native-select";
 import { StateBadge } from "@/components/admin/timecard-state";
+import { ToDoList } from "@/components/admin/to-do";
 import { useAction } from "@/components/admin/use-action";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { EarlyKind, Timecard } from "@/lib/database.types";
 import { formatDate } from "@/lib/dates";
 import { monthDays } from "@/lib/month-grid";
@@ -71,27 +71,24 @@ export function EarlyClosingDialog({ workers, month, today, now, onClose, onDone
 export function EarlyClosings({ closings, total }: { closings: EarlyClosing[]; total: number }) {
   if (total === 0) return null;
   return (
-    <Card role="region" aria-label="Timecards closed early">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-lg font-semibold"><CalendarCheck aria-hidden className="size-5" /> Timecards closed early to review: {total}</CardTitle>
-        <p className="text-muted-foreground">These workers go on leave or resign, so do not wait for the end of the month.</p>
-      </CardHeader>
-      <CardContent>
-        <ul className="max-h-80 divide-y overflow-y-auto">
-          {closings.map((c) => (
-            <li key={c.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
-              <div className="min-w-0">
-                <Link href={`/admin/timecards/${c.worker_id}?month=${c.month.slice(0, 7)}`} className="font-medium underline-offset-4 hover:underline">
-                  {c.worker_name} ({c.worker_code})
-                </Link>
-                <p className="text-muted-foreground">{earlyWords({ early_last_day: c.last_day, early_kind: c.kind, early_note: c.note })}</p>
-              </div>
-              {c.state === "running" ? <span className="text-muted-foreground">Still working</span> : <StateBadge state={c.state} />}
-            </li>
-          ))}
-        </ul>
-        {total > closings.length && <p className="pt-3 text-muted-foreground">Showing {closings.length} of {total}.</p>}
-      </CardContent>
-    </Card>
+    <ToDoList
+      icon={CalendarCheck} title="Timecards closed early to review" total={total}
+      hint="These workers go on leave or resign, so do not wait for the end of the month."
+    >
+      <ul className="max-h-80 divide-y overflow-y-auto">
+        {closings.map((c) => (
+          <li key={c.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
+            <div className="min-w-0">
+              <Link href={`/admin/timecards/${c.worker_id}?month=${c.month.slice(0, 7)}`} className="font-medium underline-offset-4 hover:underline">
+                {c.worker_name} ({c.worker_code})
+              </Link>
+              <p className="text-muted-foreground">{earlyWords({ early_last_day: c.last_day, early_kind: c.kind, early_note: c.note })}</p>
+            </div>
+            {c.state === "running" ? <span className="text-muted-foreground">Still working</span> : <StateBadge state={c.state} />}
+          </li>
+        ))}
+      </ul>
+      {total > closings.length && <p className="pt-3 text-muted-foreground">Showing {closings.length} of {total}.</p>}
+    </ToDoList>
   );
 }

@@ -5,9 +5,9 @@ import Link from "next/link";
 import { useState } from "react";
 import { decideCorrection } from "@/app/admin/actions";
 import { Field } from "@/components/admin/form-dialog";
+import { ToDoList } from "@/components/admin/to-do";
 import { useAction } from "@/components/admin/use-action";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { recordsHref } from "@/lib/attendance-report";
 import { correctionTimes } from "@/lib/corrections";
@@ -21,34 +21,29 @@ export function Corrections({ requests, total }: { requests: CorrectionRow[]; to
   const [reviewing, setReviewing] = useState<CorrectionRow | null>(null);
   if (total === 0) return null;
   return (
-    <Card role="region" aria-label="Correction requests">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-lg font-semibold">
-          <ClipboardPen aria-hidden className="size-5" /> Corrections to decide: {total}
-        </CardTitle>
-        <p className="text-muted-foreground">Nothing changes on a record until you approve it.</p>
-      </CardHeader>
-      <CardContent>
-        <ul className="max-h-80 divide-y overflow-y-auto">
-          {requests.map((q) => (
-            <li key={q.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
-              <div className="min-w-0">
-                <p className="font-medium">{q.worker_name} ({q.worker_code}), {formatDay(q.attendance_date)}</p>
-                <p className="text-muted-foreground">
-                  {q.adds_day ? "No record on this day" : `Record: ${span(q.original_in_at, q.original_out_at)}`}. Asks for{" "}
-                  {span(q.asked_in_at, q.asked_out_at)}. {q.reason}
-                </p>
-              </div>
-              <Button variant="outline" size="sm" aria-label={`Review the request of ${q.worker_name}, ${formatDay(q.attendance_date)}`} onClick={() => setReviewing(q)}>
-                Review
-              </Button>
-            </li>
-          ))}
-        </ul>
-        {total > requests.length && <p className="pt-3 text-muted-foreground">Showing {requests.length} of {total}.</p>}
-      </CardContent>
+    <ToDoList
+      icon={ClipboardPen} title="Corrections to decide" total={total}
+      hint="Nothing changes on a record until you approve it."
+    >
+      <ul className="max-h-80 divide-y overflow-y-auto">
+        {requests.map((q) => (
+          <li key={q.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
+            <div className="min-w-0">
+              <p className="font-medium">{q.worker_name} ({q.worker_code}), {formatDay(q.attendance_date)}</p>
+              <p className="text-muted-foreground">
+                {q.adds_day ? "No record on this day" : `Record: ${span(q.original_in_at, q.original_out_at)}`}. Asks for{" "}
+                {span(q.asked_in_at, q.asked_out_at)}. {q.reason}
+              </p>
+            </div>
+            <Button variant="outline" size="sm" aria-label={`Review the request of ${q.worker_name}, ${formatDay(q.attendance_date)}`} onClick={() => setReviewing(q)}>
+              Review
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {total > requests.length && <p className="pt-3 text-muted-foreground">Showing {requests.length} of {total}.</p>}
       {reviewing && <Review key={reviewing.id} request={reviewing} onClose={() => setReviewing(null)} />}
-    </Card>
+    </ToDoList>
   );
 }
 

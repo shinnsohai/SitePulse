@@ -165,7 +165,7 @@ The Excel file has one sheet for each worker, and the PDF one page, both in the 
 
 **Phones.** Each sign-in, clock-in and clock-out saves the phone type, browser, screen size, IP address and a hidden ID that stays in the browser after signing out. Admins get an alert when a worker uses a phone that is new for them, and a stronger one when two workers used the same phone within 30 days. Nobody is blocked. A worker's first phone raises no alert. Clearing the browser, a private window, another browser, or opening the app from an iPhone's home screen for the first time all count as a new phone. These details are deleted after 12 months; the attendance record stays.
 
-**Overview.** Every figure, bar, slice and day opens the records that it counts.
+**Overview.** Every figure, bar, slice and day opens the records that it counts. What waits for an admin (late clock-ins, new faces, phones to check and so on) stands above them in one card, a line each with its count. The lists start closed, and a click opens one. A list with nothing in it is not shown; a red count is the more urgent kind.
 
 **Not clocked in.** On the Attendance page, **Not clocked in** lists the active workers without a record on a day, today to begin with. It refreshes every minute. Boxes split them into those who worked Day or Night last time (someone on nights is not late in the morning), those not seen for 7 days, and those on approved leave, who are counted apart. Buttons show how many are missing in each package. The filters go by the packages a worker is assigned to, and any record that day counts as clocked in. **Overview** has the same number, and opens this list.
 
