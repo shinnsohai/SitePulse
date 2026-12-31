@@ -10,7 +10,7 @@ import { createSessionClient } from "@/lib/supabase/server";
 import { correctionTimes } from "@/lib/corrections";
 import type { SheetCard } from "@/lib/timecard";
 import { loadSheets } from "@/lib/timecards";
-import { earlyClosingSchema, holidaySchema, mealBreakSchema, monthSchema, reasonSchema, seenSchema } from "@/lib/validation";
+import { clockOutRuleSchema, earlyClosingSchema, holidaySchema, mealBreakSchema, monthSchema, reasonSchema, seenSchema } from "@/lib/validation";
 
 type DbError = { code?: string; message: string } | null;
 
@@ -165,6 +165,15 @@ export async function saveMealBreak(input: z.input<typeof mealBreakSchema>): Pro
   const parsed = mealBreakSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const { error } = await supabase.rpc("set_meal_break", { p_from: parsed.data.from, p_hours: parsed.data.hours, p_over: parsed.data.over });
+  return done(error);
+}
+
+/** For the ticked workers, or for everyone. */
+export async function saveClockOutRule(input: z.input<typeof clockOutRuleSchema>): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  const parsed = clockOutRuleSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const { error } = await supabase.rpc("set_clock_out_rule", { p_workers: parsed.data.workers, p_from: parsed.data.from, p_minutes: parsed.data.minutes });
   return done(error);
 }
 

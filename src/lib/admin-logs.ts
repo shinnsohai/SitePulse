@@ -51,6 +51,7 @@ const ACTIONS: Record<string, [LogType, string]> = {
   "timecard.adjusted": ["timecard", "Changed the Other hours"],
   "timecard.signed_for": ["timecard", "Signed for a worker"],
   "meal_break.changed": ["timecard", "Changed the meal break"],
+  "clock_out_rule.changed": ["timecard", "Changed the clock-out rule"],
   ...list("holiday", "a public holiday", "timecard"),
   "leave.approved": ["leave", "Approved leave"],
   "leave.rejected": ["leave", "Rejected leave"],
@@ -104,7 +105,7 @@ const FIELDS: Record<string, string> = {
   body_ta: "Tamil text", body_zh: "Chinese text", package: "Package", ends_on: "Last day", photos: "Photos", expires_on: "Expiry",
   no_expiry: "No expiry", files: "Files", item: "Item", issued_on: "Issued on", clock_in: "Clock-in", clock_out: "Clock-out", other: "Other hours",
   day_start: "Day start", day_end: "Day end", night_start: "Night start", night_end: "Night end", break_hours: "Break in hours",
-  meal_over: "Taken off when over this many hours", later_rules: "Later changes, from", role: "Role", companies: "Companies",
+  meal_over: "Taken off when over this many hours", later_rules: "Later changes, from", early_out: "Early clock-out allowed", role: "Role", companies: "Companies",
   merged_into: "Merged into", records_changed: "Attendance records changed",
   records_deleted: "Attendance records deleted",
 };
@@ -148,13 +149,13 @@ export function daysWords(days: string[]): string {
 const LIST_PAGES: Record<string, string> = {
   notice: "/admin/notices", package: "/admin/packages", sub_package: "/admin/packages", trade: "/admin/trades", site: "/admin/workers",
   permit: "/admin/workers", ppe_type: "/admin/ppe/types", ppe_sub_type: "/admin/ppe/types", company: "/admin/companies", admin: "/admin/admins",
-  holiday: "/admin/timecards/rules", meal_break: "/admin/timecards/rules",
+  holiday: "/admin/rules", meal_break: "/admin/rules", clock_out_rule: "/admin/rules",
 };
 
 /** Where to look at what an entry is about. */
 function linkOf(action: string, item: AdminLogItem): string | null {
   const kind = action.split(".")[0];
-  if (!item.worker_id) return LIST_PAGES[kind] ?? null;
+  if (!item.worker_id || kind === "clock_out_rule") return LIST_PAGES[kind] ?? null;
   const q = encodeURIComponent(item.code ?? "");
   if (kind === "leave" || kind === "certificate" || kind === "ppe") return `/admin/${kind === "certificate" ? "certificates" : kind}?q=${q}`;
   const day = item.days?.[0];

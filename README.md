@@ -129,10 +129,11 @@ Workers turn reminders on for their own phone, under **Clock** or **My details**
 - Coming early adds nothing, and staying late counts up to the real clock-out.
 - A late clock-in, even by a minute, counts from the real time and is listed on **Overview**. An admin can accept it with a reason, and then it counts from the start time.
 - The meal break comes off once a day (1 hour when the day is over 6 hours).
+- Clocking out a few minutes early can still count as the full time. Under **Rules**, set how many minutes before a full or half hour are allowed: for everyone, or for the workers you tick. With 10, 21:50 counts as 22:00 and 21:20 as 21:30, while 21:49 stays 21:49. It starts at 0, which changes nothing. The attendance record keeps the real time, and the timecard says what it counts as. When someone changes package during a shift, only the last clock-out counts this way.
 - The rest is rounded down to the half hour. The first 8 hours are NT, the next 2 are OT, and what is left is Bonus.
 - **Other** holds hours that an admin adds or takes off, with a reason that the worker sees.
 
-New package times and a new meal break count from a date you choose. **Timecards > Rules** has the meal break and the public holidays, which only colour the day. Add each new year's holidays there once the Ministry of Manpower has published them.
+New package times and a new meal break count from a date you choose. **Rules** also has the meal break and the public holidays, which only colour the day. Add each new year's holidays there once the Ministry of Manpower has published them.
 
 Under **My days > My timecard**, workers sign each finished day, or all at once, and then the month after it ends. When the hours of a signed day change, its signature goes and the worker is asked again. After a warning, an admin can sign a day for a worker: the sheet then shows the admin's own e-sign, marked "on behalf". A day without a clock-out cannot be signed until its times are corrected.
 

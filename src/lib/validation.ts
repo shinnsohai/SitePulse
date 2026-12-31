@@ -253,6 +253,14 @@ export const mealBreakSchema = z
     over: z.coerce.number("Enter the hours.").min(0, "The hours cannot be less than 0.").max(24, "Enter 24 hours or less."),
   })
   .refine((m) => m.hours <= m.over, "The meal break cannot be longer than the hours it is taken from.");
+/** Without workers: the rule for everyone. Without minutes: these workers follow that one. */
+export const clockOutRuleSchema = z
+  .object({
+    workers: z.array(z.uuid()).min(1, "Tick at least one worker.").max(2000).nullable(),
+    from: calendarDay,
+    minutes: z.coerce.number("Enter the minutes.").int("Enter whole minutes.").min(0, "The minutes cannot be less than 0.").max(29, "Enter 29 minutes or less.").nullable(),
+  })
+  .refine((r) => r.workers !== null || r.minutes !== null, "Enter the minutes.");
 export const holidaySchema = z.object({ day: calendarDay, name: text("name of the holiday", 80) });
 /** Why an admin changes or signs something. The worker sees it. */
 export const reasonSchema = z.string().trim().min(1, "Write the reason.").max(300, "The reason is too long.");

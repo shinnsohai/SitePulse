@@ -168,6 +168,10 @@ _Avoid_: Correction (that changes the times of a record)
 A clock-in after the package's start time. It counts from the real time, unless an admin accepts it with a reason.
 _Avoid_: Violation, penalty
 
+**Clock-out rule**:
+How many minutes before a full or half hour a worker may clock out and still get the full time. There is one for everyone, and a worker can have their own.
+_Avoid_: Rounding up (the hours of a day are still rounded down), grace period
+
 **Signed on behalf**:
 Said of a day that an admin signed, with their own e-sign and a reason, because the worker did not.
 _Avoid_: Signed for (it hides who signed)

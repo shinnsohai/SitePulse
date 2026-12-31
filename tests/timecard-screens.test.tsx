@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LateClockIns } from "@/components/admin/late-clock-ins";
 import { TimecardDays } from "@/components/admin/timecard-days";
-import { TimecardDetail } from "@/components/admin/timecard-detail";
+import { TimecardDetail, Times } from "@/components/admin/timecard-detail";
 import { TimecardsManager } from "@/components/admin/timecards-manager";
 import { MyTimecard } from "@/components/worker/my-timecard";
 import type { LateClockIn, Timecard, TimecardDay, TimecardRecord, TimecardReview, WorkerDay } from "@/lib/database.types";
@@ -68,6 +68,16 @@ it("shows the reason for other hours and for a late clock-in before signing", ()
   render(mine({ days: [day("2027-01-04", { other: -1.5, other_reason: "Left the site", other_by: "Ben", records: [record({ late_minutes: 20, late_accepted: true, late_reason: "Queue at the gate" })] })] }));
   expect(screen.getByText(/Left the site/)).toBeTruthy();
   expect(screen.getByText("Late, but accepted: Queue at the gate")).toBeTruthy();
+});
+
+it("says what an early clock-out counts as, to the worker and to the admin", () => {
+  const early = record({ out: "2027-01-04T13:50:20Z", counts_until: "2027-01-04T14:00:00Z" });
+  render(mine({ days: [day("2027-01-04", { records: [early] }), day("2027-01-05", { records: [record({ counts_until: "2027-01-04T12:00:00Z" })] })] }));
+  expect(screen.getByText("08:00 to 21:50", { exact: false })).toBeTruthy();
+  expect(screen.getAllByText(/Your clock-out counts as/).map((p) => p.textContent)).toEqual(["Your clock-out counts as 22:00."]);
+  cleanup();
+  render(<Times record={early} />);
+  expect(screen.getByText("Clock-out counts as 22:00")).toBeTruthy();
 });
 
 it("asks for an e-sign first", () => {

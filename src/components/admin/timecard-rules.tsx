@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { addHoliday, removeHoliday, saveMealBreak } from "@/app/admin/timecard-actions";
@@ -9,6 +9,7 @@ import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { useAction } from "@/components/admin/use-action";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { FROM_THE_START } from "@/lib/clock-out-rules";
 import type { MealBreak, PublicHoliday } from "@/lib/database.types";
 import { formatDate, formatDay } from "@/lib/dates";
 import { FIRST_MONTH } from "@/lib/timecard";
@@ -20,8 +21,7 @@ type Props = {
   today: string;
 };
 const hours = (n: number) => `${Number(n)} ${Number(n) === 1 ? "hour" : "hours"}`;
-/** The first row is as old as the app, so its date means nothing to anyone. */
-const since = (date: string) => (date <= "2000-01-01" ? "from the start" : `from ${formatDate(date)}`);
+const since = (date: string) => (date <= FROM_THE_START ? "from the start" : `from ${formatDate(date)}`);
 
 export function TimecardRules({ breaks, holidays, today }: Props) {
   const { pending, run } = useAction();
@@ -32,8 +32,6 @@ export function TimecardRules({ breaks, holidays, today }: Props) {
   const nextYear = String(Number(today.slice(0, 4)) + 1);
   return (
     <>
-      <Link href="/admin/timecards" className="inline-flex items-center gap-2 text-sm font-medium underline-offset-4 hover:underline"><ArrowLeft aria-hidden className="size-4" /> All timecards</Link>
-      <h1 className="font-heading text-3xl font-semibold">Timecard rules</h1>
       <SharedListNote />
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <div className="space-y-5">
@@ -41,7 +39,8 @@ export function TimecardRules({ breaks, holidays, today }: Props) {
             <CardHeader><CardTitle className="text-lg font-semibold">How a day is counted</CardTitle></CardHeader>
             <CardContent>
               <ol className="list-decimal space-y-2 pl-5">
-                <li>Hours run from the package&apos;s start time to the real clock-out. Coming early adds nothing.</li>
+                <li>Hours run from the package&apos;s start time to the clock-out. Coming early adds nothing.</li>
+                <li>A clock-out a few minutes before a full or half hour counts as that time, if the worker&apos;s rule above allows it.</li>
                 <li>A late clock-in counts from the real time, unless an admin accepts it with a reason.</li>
                 <li>The meal break comes off once a day.</li>
                 <li>The rest is rounded down to the half hour. The first 8 hours are NT, the next 2 are OT, and what is left is Bonus.</li>

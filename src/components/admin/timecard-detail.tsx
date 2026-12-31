@@ -18,7 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import type { PublicHoliday, Timecard, TimecardApproval, TimecardDay, TimecardEarlyClosing, TimecardRecord, TimecardReview, TimecardSign } from "@/lib/database.types";
 import { formatDateTime, formatDay, formatTime } from "@/lib/dates";
 import { monthDays } from "@/lib/month-grid";
-import { canReview, FIRST_MONTH, FIRST_MONTH_NAME, seenDays, toSign } from "@/lib/timecard";
+import { countedOut, canReview, FIRST_MONTH, FIRST_MONTH_NAME, seenDays, toSign } from "@/lib/timecard";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -301,9 +301,11 @@ export function LateDialog(p: { names: string; logId: string; minutes: number; s
 }
 
 export function Times({ record: r }: { record: TimecardRecord }) {
+  const until = countedOut(r);
   return (
     <div className="whitespace-nowrap">
       {formatTime(r.in)} to {r.out ? formatTime(r.out) : "?"} <span className="text-muted-foreground">{r.shift}</span>
+      {until && <span className="block text-xs text-muted-foreground">Clock-out counts as {formatTime(until)}</span>}
       {r.late_minutes !== null && (
         <span className={cn("block text-xs whitespace-normal", r.late_accepted === null && "font-semibold text-destructive")}>
           {r.late_minutes} min late{r.late_accepted ? `, accepted by ${r.late_decided_by}: ${r.late_reason}` : r.late_accepted === false ? ", not accepted" : ""}

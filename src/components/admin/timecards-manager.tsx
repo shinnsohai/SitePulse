@@ -103,7 +103,7 @@ export function TimecardsManager({ month, today, cards }: { month: string; today
         <div className="flex flex-wrap items-center gap-3">
           <TimecardViews current="month" />
           <MonthLinks month={month} path="/admin/timecards" />
-          <Link href="/admin/timecards/rules" className={cn(buttonVariants({ variant: "outline" }))}><SlidersHorizontal aria-hidden /> Rules</Link>
+          <Link href="/admin/rules" className={cn(buttonVariants({ variant: "outline" }))}><SlidersHorizontal aria-hidden /> Rules</Link>
         </div>
       </div>
       <p className="max-w-3xl text-muted-foreground">

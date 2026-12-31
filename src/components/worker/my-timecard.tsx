@@ -14,7 +14,7 @@ import { useTranslator } from "@/lib/i18n/client";
 import type { Phrase } from "@/lib/i18n/phrases";
 import { ON_TRIAL } from "@/lib/i18n/translator";
 import { monthDays } from "@/lib/month-grid";
-import { FIRST_MONTH, seenDays, toSign } from "@/lib/timecard";
+import { countedOut, FIRST_MONTH, seenDays, toSign } from "@/lib/timecard";
 
 type Props = {
   card: Timecard;
@@ -240,6 +240,7 @@ function Facts({ day: d }: { day: TimecardDay }) {
       {d.records.map((r) => (
         <div key={r.id}>
           <p>{t("{from} to {to}", { from: time(r.in), to: r.out ? time(r.out) : "?" })} <span className="text-muted-foreground">({r.package}, {t(r.shift)})</span></p>
+          {countedOut(r) && <p className="text-base">{t("Your clock-out counts as {time}.", { time: time(countedOut(r)!) })}</p>}
           {r.late_minutes !== null && (
             <p className="text-base">
               {r.late_accepted ? t("Late, but accepted: {reason}", { reason: r.late_reason ?? "" }) : t("{minutes} minutes late. Counted from when you clocked in.", { minutes: r.late_minutes })}

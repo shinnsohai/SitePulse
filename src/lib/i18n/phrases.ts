@@ -501,6 +501,7 @@ export const PHRASES = {
   "No attendance in this month.": { bn: "এই মাসে কোনো হাজিরা নেই।", ta: "இந்த மாதத்தில் வருகைப் பதிவு இல்லை.", zh: "本月没有考勤记录。" },
   "Late, but accepted: {reason}": { bn: "দেরি, তবে মেনে নেওয়া হয়েছে: {reason}", ta: "தாமதம், ஆனால் ஏற்கப்பட்டது: {reason}", zh: "迟到，但已接受：{reason}" },
   "{minutes} minutes late. Counted from when you clocked in.": { bn: "{minutes} মিনিট দেরি। আপনার ক্লক ইনের সময় থেকে গোনা হয়েছে।", ta: "{minutes} நிமிடம் தாமதம். நீங்கள் உள்ளே வந்த நேரத்திலிருந்து கணக்கிடப்பட்டது.", zh: "迟到 {minutes} 分钟。从您打卡的时间开始计算。" },
+  "Your clock-out counts as {time}.": { bn: "আপনার ক্লক আউট {time} হিসেবে গোনা হয়েছে।", ta: "நீங்கள் வெளியேறிய நேரம் {time} எனக் கணக்கிடப்படுகிறது.", zh: "您的下班打卡按 {time} 计算。" },
   "Days to sign on your timecard: {days}": { bn: "টাইমকার্ডে সই করা বাকি: {days} দিন", ta: "நேர அட்டையில் கையொப்பமிட வேண்டிய நாட்கள்: {days}", zh: "工时卡待签名天数：{days}" },
   "Sign your timecard of last month": { bn: "গত মাসের টাইমকার্ডে সই করুন", ta: "சென்ற மாத நேர அட்டையில் கையொப்பமிடவும்", zh: "请签署上个月的工时卡" },
   "Your supervisor changed it to {from} to {to}.": { bn: "আপনার সুপারভাইজার এটি {from} থেকে {to} করেছেন।", ta: "உங்கள் மேற்பார்வையாளர் இதை {from} முதல் {to} என மாற்றினார்.", zh: "您的主管已改为 {from} 至 {to}。" },

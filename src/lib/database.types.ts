@@ -460,6 +460,8 @@ export type PackageTimes = {
   night_end: string;
 };
 export type MealBreak = { from_date: string; break_hours: number; meal_over: number };
+/** Without a worker: the rule for everyone. Without minutes: the worker follows that one. */
+export type ClockOutRule = { id: string; worker_id: string | null; from_date: string; minutes: number | null };
 export type PublicHoliday = { day: string; name: string };
 
 /** One attendance record on a timecard. */
@@ -470,6 +472,8 @@ export type TimecardRecord = {
   in: string;
   out: string | null;
   counts_from: string;
+  /** Later than "out" when a rule allows clocking out early. Not in months approved before there were such rules. */
+  counts_until?: string | null;
   /** Only for a late clock-in. "accepted" is empty until an admin decides. */
   late_minutes: number | null;
   late_accepted: boolean | null;
@@ -686,6 +690,7 @@ export type Database = {
       sites: Table<ListItem, "name">;
       package_times: Table<PackageTimes, "package_id" | "from_date">;
       meal_breaks: Table<MealBreak, keyof MealBreak>;
+      clock_out_rules: Table<ClockOutRule, "from_date">;
       public_holidays: Table<PublicHoliday, keyof PublicHoliday>;
       timecard_signs: Table<TimecardSign, never>;
       timecard_approvals: Table<TimecardApproval, never>;
@@ -777,6 +782,7 @@ export type Database = {
         Returns: undefined;
       };
       set_meal_break: { Args: { p_from: string; p_hours: number; p_over: number }; Returns: undefined };
+      set_clock_out_rule: { Args: { p_workers: string[] | null; p_from: string; p_minutes: number | null }; Returns: undefined };
       correct_times: { Args: { p_log: string; p_in: string; p_out: string; p_reason: string }; Returns: undefined };
       decide_late: { Args: { p_log: string; p_accept: boolean; p_reason?: string }; Returns: undefined };
       adjust_timecard: { Args: { p_worker: string; p_day: string; p_hours: number; p_reason: string }; Returns: undefined };

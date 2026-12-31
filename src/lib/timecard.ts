@@ -1,4 +1,4 @@
-import type { PublicHoliday, Timecard, TimecardDay } from "@/lib/database.types";
+import type { PublicHoliday, Timecard, TimecardDay, TimecardRecord } from "@/lib/database.types";
 
 /** The first month that can be signed. The database holds the same one. */
 export const FIRST_MONTH = "2026-12";
@@ -18,6 +18,10 @@ export const seenDays = (days: Pick<TimecardDay, "day" | "content">[]): Record<s
 export const canReview = (d: Pick<TimecardDay, "state">) => d.state === "unsigned" || d.state === "signed";
 
 export const toSign = (days: TimecardDay[]) => days.filter((d) => d.state === "unsigned");
+
+/** The time an early clock-out counts as, or null when the real one counts. */
+export const countedOut = (r: Pick<TimecardRecord, "out" | "counts_until">): string | null =>
+  r.out && r.counts_until && Date.parse(r.counts_until) > Date.parse(r.out) ? r.counts_until : null;
 
 /** Why a month was closed early is for admins only, so it is taken out before a worker's phone gets the timecard. */
 export const forWorker = <T extends Timecard>(c: T): T => ({ ...c, early_kind: null, early_note: null, early_by: null });
