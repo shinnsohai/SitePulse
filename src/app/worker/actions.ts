@@ -5,7 +5,7 @@ import { compare, hash } from "bcryptjs";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import type { ActionResult } from "@/lib/action-result";
 import {
   flagMissedClockOuts,
@@ -29,8 +29,9 @@ import { LANGUAGE_COOKIE, loadLanguage } from "@/lib/i18n/server";
 import { LANGUAGE_CODES } from "@/lib/i18n/translator";
 import { saveSignature } from "@/lib/signatures";
 import { CERTIFICATE_BUCKET, createServiceClient, LEAVE_BUCKET, PPE_BUCKET } from "@/lib/supabase/service";
+import { waitMs } from "@/lib/supabase/patient-fetch";
 import { forWorker, type SheetCard } from "@/lib/timecard";
-import { loadSheets } from "@/lib/timecards";
+import { loadSheets, toSignTag } from "@/lib/timecards";
 import { addedDaySchema, type CertificateInput, certificateSchema, correctionSchema, damageNoteSchema, detailReportSchema, leaveSchema, monthSchema, ownPinSchema, plainDigits, pushSubscriptionSchema, seenSchema, typedPin, workerPpeSchema } from "@/lib/validation";
 import { endWorkerSession, getWorker, startWorkerSession } from "@/lib/worker-session";
 
@@ -79,12 +80,14 @@ export async function loginWorker(_: string | null, form: FormData): Promise<str
 
   const checked = await checkPin(code, pin);
   if ("error" in checked) return checked.error;
-  await createServiceClient()
-    .from("workers")
-    .update({ failed_attempts: 0, locked_until: null })
-    .eq("id", checked.workerId);
   await startWorkerSession(checked.workerId);
-  await recordDevice(checked.workerId, await identifyDevice(form.get("device")));
+  const device = await identifyDevice(form.get("device"));
+  const [reset] = await Promise.all([
+    // The PIN was right, so a slow database must not keep the worker waiting here.
+    createServiceClient().from("workers").update({ failed_attempts: 0, locked_until: null }).eq("id", checked.workerId).abortSignal(AbortSignal.timeout(waitMs())),
+    recordDevice(checked.workerId, device),
+  ]);
+  if (reset.error) console.error("Could not clear the wrong PINs", reset.error);
   redirect("/worker");
 }
 
@@ -212,6 +215,7 @@ async function signTimecard(sign: (workerId: string) => PromiseLike<{ error: { c
     revalidatePath("/worker/timecard");
     return { ok: false, error: error.code === "P0001" ? error.message : TRY_AGAIN };
   }
+  updateTag(toSignTag(worker.id));
   revalidatePath("/worker", "layout");
   return { ok: true };
 }

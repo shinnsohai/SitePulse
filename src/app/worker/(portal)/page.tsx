@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { ClockPanel, type OpenRecord } from "@/components/worker/clock-panel";
 import { ClockReminders } from "@/components/worker/clock-reminders";
 import { ExpiryWarnings } from "@/components/worker/expiry-warnings";
@@ -22,6 +23,12 @@ export const metadata: Metadata = { title: "Clock in or out" };
 /** How far back a worker sees their own location alerts. */
 const ALERT_DAYS = 30;
 
+/** Appears when it is ready, so that nobody waits for it before clocking in. */
+async function ToSign({ workerId }: { workerId: string }) {
+  const toSign = await loadToSign(workerId).catch((e) => console.error("Could not load what is left to sign", e));
+  return toSign ? <SignReminder {...toSign} /> : null;
+}
+
 export default async function WorkerPage() {
   const worker = await requireWorker();
   if (!worker.face_descriptor) redirect("/worker/enroll");
@@ -31,7 +38,7 @@ export default async function WorkerPage() {
   const db = createServiceClient();
   const since = new Date();
   since.setDate(since.getDate() - ALERT_DAYS);
-  const [open, { packages, subPackages }, alerts, expiring, notices, reminders, toSign] = await Promise.all([
+  const [open, { packages, subPackages }, alerts, expiring, notices, reminders] = await Promise.all([
     getOpenRecord(worker.id),
     loadPackages(),
     db
@@ -49,7 +56,6 @@ export default async function WorkerPage() {
       .order("expires_on"),
     loadWorkerNotices(worker.id, language),
     loadReminderSetup(worker.id),
-    loadToSign(worker.id),
   ]);
   if (alerts.error) throw new Error(`Could not load location alerts: ${alerts.error.message}`);
   if (expiring.error) throw new Error(`Could not load expiry dates: ${expiring.error.message}`);
@@ -71,7 +77,9 @@ export default async function WorkerPage() {
       alerts={alerts.data}
       below={
         <>
-          {toSign && <SignReminder {...toSign} />}
+          <Suspense>
+            <ToSign workerId={worker.id} />
+          </Suspense>
           {!urgent && expiry}
           {reminders && <ClockReminders setup={reminders} offer />}
         </>

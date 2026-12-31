@@ -3,6 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import type { Database } from "@/lib/database.types";
 import { supabaseAnonKey, supabaseUrl } from "@/lib/env";
+import { patientFetch } from "@/lib/supabase/patient-fetch";
 
 /**
  * Acts as the signed-in admin, with row level security in force. Requests with the same
@@ -11,7 +12,7 @@ import { supabaseAnonKey, supabaseUrl } from "@/lib/env";
 export async function createSessionClient(logGroup?: string) {
   const store = await cookies();
   return createServerClient<Database>(supabaseUrl(), supabaseAnonKey(), {
-    ...(logGroup && { global: { headers: { "x-log-group": logGroup } } }),
+    global: { fetch: patientFetch, ...(logGroup && { headers: { "x-log-group": logGroup } }) },
     cookies: {
       getAll: () => store.getAll(),
       setAll: (list) => {

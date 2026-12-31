@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, LateClockIn, PublicHoliday, Timecard, TimecardEarlyClosing, TimecardState, WorkerDay } from "@/lib/database.types";
 import { addDays, sgDate } from "@/lib/dates";
@@ -117,9 +118,18 @@ export async function loadSheets(db: Db, month: string, workerIds: string[]): Pr
   }));
 }
 
-/** What this worker still has to sign, this month and last month. */
-export async function loadToSign(workerId: string): Promise<{ days: number; month: string; lastMonth: boolean } | null> {
-  const today = sgDate(new Date());
+export type ToSign = { days: number; month: string; lastMonth: boolean };
+/** Cleared when the worker signs. */
+export const toSignTag = (workerId: string) => `to-sign:${workerId}`;
+
+/**
+ * What this worker still has to sign, this month and last month. Kept for 10 minutes: it is only a
+ * reminder, and working out two timecards at every opening of Clock was most of the database's work.
+ */
+export const loadToSign = (workerId: string): Promise<ToSign | null> =>
+  unstable_cache(findToSign, ["to-sign", "1"], { tags: [toSignTag(workerId)], revalidate: 600 })(workerId, sgDate(new Date()));
+
+async function findToSign(workerId: string, today: string): Promise<ToSign | null> {
   const thisMonth = today.slice(0, 7);
   const lastMonth = addDays(`${thisMonth}-01`, -1).slice(0, 7);
   const months = [lastMonth, thisMonth].filter((m) => m >= FIRST_MONTH);

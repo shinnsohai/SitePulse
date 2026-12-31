@@ -77,6 +77,8 @@ Before going live, set each package's real location in **Packages**. The sample 
 
 ## Deploy to Vercel
 
+`vercel.json` runs the app in Dublin (`dub1`), beside the Supabase project in Ireland (`eu-west-1`), because one page asks the database several questions. If the database moves, change the region with it, for example `sin1` for Singapore.
+
 1. In the Vercel project, open **Settings > Environment Variables** and add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` for **Production**, with the values from **Supabase > Project Settings > API**.
 2. Run every migration on that Supabase project before the code that needs it goes live, and create an admin account (steps 3 and 4 above).
 3. Open **Deployments** and choose **Redeploy**. The two `NEXT_PUBLIC_` values are read when the app is built, so changing them does nothing until then.
