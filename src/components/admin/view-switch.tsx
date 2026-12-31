@@ -4,16 +4,17 @@ import { LoaderCircle } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
 import { useSearchParams } from "next/navigation";
 import { toParams } from "@/lib/attendance-report";
-import { viewHref } from "@/lib/month-grid";
+import { type AttendanceView, viewHref } from "@/lib/month-grid";
 import { cn } from "@/lib/utils";
 
 const VIEWS = [
   { view: "normal", label: "Normal view" },
   { view: "dashboard", label: "Dashboard view" },
+  { view: "missing", label: "Not clocked in" },
 ] as const;
 
-/** Switches the attendance page between its table of records and its month at a glance. */
-export function ViewSwitch({ current }: { current: "normal" | "dashboard" }) {
+/** Switches the attendance page between its table of records, its month at a glance and who is missing. */
+export function ViewSwitch({ current }: { current: AttendanceView }) {
   const params = toParams(new URLSearchParams(useSearchParams().toString()));
   return <ViewLinks views={VIEWS.map(({ view, label }) => ({ label, href: viewHref(params, view), current: view === current }))} />;
 }
@@ -21,7 +22,7 @@ export function ViewSwitch({ current }: { current: "normal" | "dashboard" }) {
 /** The same thing shown in different ways. */
 export function ViewLinks({ views }: { views: { label: string; href: string; current: boolean }[] }) {
   return (
-    <nav aria-label="View" className="flex gap-1 rounded-full border bg-card p-1">
+    <nav aria-label="View" className="flex flex-wrap gap-1 rounded-3xl border bg-card p-1">
       {views.map(({ label, href, current }) => (
         <Link
           key={label}

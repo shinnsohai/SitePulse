@@ -16,7 +16,7 @@ import { StillClockedInList } from "@/components/admin/still-clocked-in";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/admin-auth";
-import { loadCorrections, loadDetailReports, loadDeviceAlerts, loadExpiring, loadLocationAlerts, loadPendingLeave, loadPpe, loadStillClockedIn, loadWaitingCertificates, loadWaitingFaces } from "@/lib/admin-data";
+import { loadCorrections, loadDetailReports, loadDeviceAlerts, loadExpiring, loadLocationAlerts, loadNotClockedIn, loadPendingLeave, loadPpe, loadStillClockedIn, loadWaitingCertificates, loadWaitingFaces } from "@/lib/admin-data";
 import { flagMissedClockOuts } from "@/lib/attendance";
 import {
   FLAGS,
@@ -33,6 +33,7 @@ import {
 } from "@/lib/attendance-report";
 import { companyCondition, ofCompanies } from "@/lib/companies";
 import { addDays, formatDay, sgDate } from "@/lib/dates";
+import { GROUPS } from "@/lib/not-clocked-in";
 import { loadList, loadPackages } from "@/lib/reference-data";
 import { loadEarlyClosings, loadLateClockIns } from "@/lib/timecards";
 import type { AttendanceStatus } from "@/lib/database.types";
@@ -53,7 +54,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   let activeWorkers = supabase.from("workers").select("id", { count: "exact", head: true }).eq("is_active", true);
   if (filters.trades.length) activeWorkers = activeWorkers.or(tradeCondition(filters.trades));
   if (filters.companies.length) activeWorkers = activeWorkers.or(companyCondition(filters.companies));
-  const [{ packages, subPackages }, trades, active, ppe, location, devices, corrections, leave, stillIn, reports, expiring, waiting, faces, late, early, rows, trend] = await Promise.all([
+  const [{ packages, subPackages }, trades, active, ppe, location, devices, corrections, leave, stillIn, reports, expiring, waiting, faces, late, early, rows, missing, trend] = await Promise.all([
     loadPackages(),
     loadList("trades"),
     activeWorkers,
@@ -70,6 +71,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
     loadLateClockIns(supabase),
     loadEarlyClosings(supabase),
     fetchReport(supabase, filters),
+    day > today ? null : loadNotClockedIn(supabase, day, filters, { lastSeen: false }),
     Promise.all(
       week.map(async (date) => {
         const { count, error } = await reportQuery(
@@ -119,7 +121,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       <Filters mode="day" packages={packages} subPackages={subPackages} trades={trades.map((t) => t.name)} />
       <p className="text-muted-foreground">Click any figure, bar, slice or day to see its records.</p>
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         <Kpi
           label="Total active workers"
           value={active.count ?? 0}
@@ -127,6 +129,14 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           href={`/admin/workers?${workersQuery}`}
         />
         <Kpi label={isToday ? "Clocked in today" : "Clocked in"} value={s.headcount} note="Different workers" href={recordsHref(query, {})} />
+        {missing && (
+          <Kpi
+            label={isToday ? "Not clocked in yet" : "Not clocked in"}
+            value={missing.workers.filter(GROUPS.yet.has).length}
+            note={`Any shift. ${missing.workers.filter(GROUPS.leave.has).length} more on leave`}
+            href={`/admin/attendance?${toQuery({ ...params, view: "missing", date: day }, ["view", "date", "site", "package", "sub", "trade", "company"])}`}
+          />
+        )}
         <Kpi label="Completed shifts" value={s.completed} note="Clocked out, nothing to check" href={withStatus("Completed")} />
         <Kpi
           label="Flagged exceptions"

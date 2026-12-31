@@ -1,10 +1,14 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchColumns, parseFilters, type ReportFilters } from "@/lib/attendance-report";
 import type { CertificateRow, CorrectionRow, Database, DetailReportRow, DeviceAlertRow, DocumentExpiry, FaceChangeRow, LeaveRow, LocationAlert, PpeReportRow, StillClockedIn } from "@/lib/database.types";
 import { addDays } from "@/lib/dates";
 import { WARN_DAYS } from "@/lib/expiry";
 import { fetchAll } from "@/lib/fetch-all";
+import { leaveMatches } from "@/lib/leave";
+import { LOOK_BACK_DAYS, lookBackFrom, type MissingWorker, type NotClockedIn, notClockedIn } from "@/lib/not-clocked-in";
 import { signPhotos } from "@/lib/photos";
+import { loadPackages } from "@/lib/reference-data";
 import { createServiceClient, FACE_BUCKET } from "@/lib/supabase/service";
 
 /** Every PPE record, or only what workers hold now. */
@@ -104,6 +108,37 @@ export const loadApprovedLeave = (supabase: SupabaseClient<Database>, from: stri
     const query = supabase.from("leave_report").select("*").eq("status", "Approved").lte("from_date", to).gte("to_date", from);
     return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
   });
+
+/**
+ * Active workers without a record on this day, and how many there are in all. Filters go by the work
+ * they are assigned to. Without `lastSeen` it only reads that day, which is enough to count them.
+ */
+export async function loadNotClockedIn(
+  supabase: SupabaseClient<Database>,
+  day: string,
+  filters: ReportFilters,
+  { lastSeen }: { lastSeen: boolean },
+): Promise<{ workers: NotClockedIn[]; expected: number }> {
+  const everything = { ...parseFilters({}), from: lastSeen ? lookBackFrom(day) : day, to: day };
+  const [{ packages }, active, records, leave] = await Promise.all([
+    loadPackages(),
+    fetchAll<MissingWorker>((afterId, limit) => {
+      const query = supabase
+        .from("workers")
+        .select("id, worker_code, full_name, trade, packages, sub_packages, named_employer, payout_company, created_at")
+        .eq("is_active", true);
+      return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
+    }),
+    // Any record counts, also one on a package that is not theirs.
+    fetchColumns(supabase, everything, ["worker_id", "attendance_date", "shift", "package_code", "clock_in_at", "clock_out_at", "missed_clock_out"], LOOK_BACK_DAYS + 1),
+    loadApprovedLeave(supabase, day, day),
+  ]);
+  const words = filters.search?.toLowerCase() ?? "";
+  const meant = active.filter(
+    (w) => leaveMatches(w, { ...filters, shifts: [] }, packages) && [w.full_name, w.worker_code, w.trade ?? ""].some((text) => text.toLowerCase().includes(words)),
+  );
+  return { workers: notClockedIn(meant, records, leave, day), expected: meant.length };
+}
 
 const JOB_LATE_MS = 60 * 60_000;
 

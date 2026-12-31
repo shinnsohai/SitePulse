@@ -167,6 +167,8 @@ The Excel file has one sheet for each worker, and the PDF one page, both in the 
 
 **Overview.** Every figure, bar, slice and day opens the records that it counts.
 
+**Not clocked in.** On the Attendance page, **Not clocked in** lists the active workers without a record on a day, today to begin with. It refreshes every minute. Boxes split them into those who worked Day or Night last time (someone on nights is not late in the morning), those not seen for 7 days, and those on approved leave, who are counted apart. Buttons show how many are missing in each package. The filters go by the packages a worker is assigned to, and any record that day counts as clocked in. **Overview** has the same number, and opens this list.
+
 **Attendance dashboard.** On the Attendance page, **Dashboard view** shows a whole month: every worker's first in and last out for each day, missed clock-outs in red, and the daily headcount. Switch each day between times, claim times and hours. Claim times (HHMM) round the start up to the next hour and the finish to the nearest hour, so 07:04 to 19:30 becomes 0800 to 2000. **Copy claim HHMM** and **Export** give one row for each worker shown. Click a name or a day for its records and photos. It refreshes every 5 minutes; the normal view refreshes every minute.
 
 **My attendance.** Under **My days**, workers see a calendar of their own records, month by month: days, hours, and anything to check. Tapping a day shows its times, package and area. Hours are from clock in to clock out, not paid hours. Workers can only see their own records.

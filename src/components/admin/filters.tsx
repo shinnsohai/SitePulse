@@ -8,15 +8,16 @@ import { useQuery } from "@/components/admin/use-query";
 import { Input } from "@/components/ui/input";
 import { FLAGS, NO_TRADE, parseFilters, SHIFTS, STATUSES, toParams } from "@/lib/attendance-report";
 import type { Package, SubPackage } from "@/lib/database.types";
-import { parseMonth } from "@/lib/month-grid";
+import { sgDate } from "@/lib/dates";
+import { missingDay, parseMonth } from "@/lib/month-grid";
 import { scopeOptions } from "@/lib/work-scope";
 
 type Props = {
   packages: Pick<Package, "id" | "name" | "site">[];
   subPackages: Pick<SubPackage, "id" | "name" | "package_id">[];
   trades: string[];
-  /** The overview shows one day; the attendance table takes a range and search; its dashboard shows a month. */
-  mode: "day" | "range" | "month";
+  /** The overview shows one day; the attendance table takes a range and search; its dashboard shows a month; "missing" is who has no record on a day, so what only a record has is left out. */
+  mode: "day" | "range" | "month" | "missing";
 };
 
 const REFRESH_MS = 60_000;
@@ -56,12 +57,13 @@ export function Filters({ packages, subPackages, trades, mode }: Props) {
             onChange={(e) => e.target.value && set({ month: e.target.value })}
           />
         </label>
-      ) : mode === "day" ? (
+      ) : mode === "day" || mode === "missing" ? (
         <label className={field}>
           <span>Date</span>
           <Input
             type="date" className="px-2 text-sm"
-            value={filters.from}
+            max={mode === "missing" ? sgDate(new Date()) : undefined}
+            value={mode === "missing" ? missingDay(toParams(current)) : filters.from}
             onChange={(e) => e.target.value && set({ date: e.target.value, from: "", to: "" })}
           />
         </label>
@@ -91,11 +93,13 @@ export function Filters({ packages, subPackages, trades, mode }: Props) {
           </label>
         </>
       )}
-      <MultiSelect
-        label="Shift" all="All shifts" className={field}
-        options={SHIFTS.map(named)}
-        value={chosen("shift")} onChange={(shift) => set({ shift })}
-      />
+      {mode !== "missing" && (
+        <MultiSelect
+          label="Shift" all="All shifts" className={field}
+          options={SHIFTS.map(named)}
+          value={chosen("shift")} onChange={(shift) => set({ shift })}
+        />
+      )}
       <MultiSelect
         label="Site" all="All sites" className={field}
         options={options.sites.map(named)}
@@ -119,7 +123,7 @@ export function Filters({ packages, subPackages, trades, mode }: Props) {
         value={chosen("trade")} onChange={(trade) => set({ trade })}
       />
       <CompanyFilter className={`${field} sm:max-w-72`} value={chosen("company")} onChange={(company) => set({ company })} />
-      {mode !== "month" && (
+      {(mode === "day" || mode === "range") && (
         <MultiSelect
           label="Status" all="All statuses" className={field}
           options={STATUSES.map(named)}
@@ -133,7 +137,7 @@ export function Filters({ packages, subPackages, trades, mode }: Props) {
           value={chosen("flag")} onChange={(flag) => set({ flag })}
         />
       )}
-      {mode === "range" && (
+      {(mode === "range" || mode === "missing") && (
         <label className={field}>
           <span>Search</span>
           <Input

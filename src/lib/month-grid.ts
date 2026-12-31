@@ -1,4 +1,4 @@
-import { type SearchParams, toQuery } from "@/lib/attendance-report";
+import { parseFilters, type SearchParams, toQuery } from "@/lib/attendance-report";
 import type { AttendanceReportRow, LeaveRow } from "@/lib/database.types";
 import { addDays, formatDay, formatTime, isDate, sgDate } from "@/lib/dates";
 
@@ -77,8 +77,15 @@ export function parseMonth(params: SearchParams, today = sgDate(new Date())): st
   return (isDate(date) ? date : today).slice(0, 7);
 }
 
-/** The same workers in the other view of the attendance page. */
-export function viewHref(params: SearchParams, view: "normal" | "dashboard", today = sgDate(new Date())): string {
+export type AttendanceView = "normal" | "dashboard" | "missing";
+/** The day of the "Not clocked in" view: never one that is still to come. */
+export function missingDay(params: SearchParams, today = sgDate(new Date())): string {
+  const { to } = parseFilters(params, today);
+  return to < today ? to : today;
+}
+
+/** The same workers in another view of the attendance page. */
+export function viewHref(params: SearchParams, view: AttendanceView, today = sgDate(new Date())): string {
   const month = parseMonth(params, today);
   const sameMonth = parseMonth({ ...params, month: undefined }, today) === month;
   const query = new URLSearchParams(view === "dashboard" ? { view, month } : {});
@@ -87,8 +94,12 @@ export function viewHref(params: SearchParams, view: "normal" | "dashboard", tod
     query.set("from", `${month}-01`);
     query.set("to", month === today.slice(0, 7) ? today : last);
   }
-  const kept = ["shift", "site", "package", "sub", "trade"];
-  if (view === "dashboard" || sameMonth) kept.unshift("date", "from", "to");
+  const kept = ["shift", "site", "package", "sub", "trade", "company"];
+  if (view === "missing") {
+    const last = monthDays(month).at(-1)!;
+    query.set("view", view);
+    query.set("date", sameMonth || last > today ? missingDay(sameMonth ? params : {}, today) : last);
+  } else if (view === "dashboard" || sameMonth) kept.unshift("date", "from", "to");
   for (const [key, value] of toQuery(params, kept)) query.append(key, value);
   return `/admin/attendance?${query}`;
 }

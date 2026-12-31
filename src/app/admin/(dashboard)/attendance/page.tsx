@@ -4,12 +4,13 @@ import Link from "next/link";
 import { AttendanceTable } from "@/components/admin/attendance-table";
 import { MonthChart } from "@/components/admin/charts";
 import { Filters } from "@/components/admin/filters";
+import { NotClockedInList } from "@/components/admin/not-clocked-in-list";
 import { MonthTable } from "@/components/admin/month-table";
 import { ViewSwitch } from "@/components/admin/view-switch";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/admin-auth";
-import { loadApprovedLeave } from "@/lib/admin-data";
+import { loadApprovedLeave, loadNotClockedIn } from "@/lib/admin-data";
 import { flagMissedClockOuts } from "@/lib/attendance";
 import {
   fetchColumns,
@@ -20,9 +21,9 @@ import {
   SORT_COLUMNS,
   toQuery,
 } from "@/lib/attendance-report";
-import { sgDate } from "@/lib/dates";
+import { formatDay, sgDate } from "@/lib/dates";
 import { leaveMatches } from "@/lib/leave";
-import { MONTH_COLUMNS, monthDays, monthGrid, parseMonth, withLeave } from "@/lib/month-grid";
+import { missingDay, MONTH_COLUMNS, monthDays, monthGrid, parseMonth, withLeave } from "@/lib/month-grid";
 import { signPhotos } from "@/lib/photos";
 import { loadList, loadPackages } from "@/lib/reference-data";
 import { FACE_BUCKET } from "@/lib/supabase/service";
@@ -37,6 +38,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
   await flagMissedClockOuts();
   const params = await searchParams;
   if (params.view === "dashboard") return <Dashboard supabase={supabase} params={params} />;
+  if (params.view === "missing") return <Missing supabase={supabase} params={params} />;
   const filters = parseFilters(params);
 
   const load = (page: number) =>
@@ -84,6 +86,26 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
         ascending={filters.ascending}
         query={query.toString()}
       />
+    </>
+  );
+}
+
+/** Who has not clocked in on a day. */
+async function Missing({ supabase, params }: { supabase: Awaited<ReturnType<typeof requireAdmin>>["supabase"]; params: SearchParams }) {
+  const day = missingDay(params);
+  const [{ packages, subPackages }, trades, missing] = await Promise.all([
+    loadPackages(),
+    loadList("trades"),
+    loadNotClockedIn(supabase, day, parseFilters(params), { lastSeen: true }),
+  ]);
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-heading text-3xl font-semibold">Not clocked in, {day === sgDate(new Date()) ? "today" : formatDay(day)}</h1>
+        <ViewSwitch current="missing" />
+      </div>
+      <Filters mode="missing" packages={packages} subPackages={subPackages} trades={trades.map((t) => t.name)} />
+      <NotClockedInList {...missing} />
     </>
   );
 }
