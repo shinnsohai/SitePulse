@@ -3,6 +3,7 @@ import Link from "next/link";
 import { HeadcountChart, StatusChart, TrendChart } from "@/components/admin/charts";
 import { Filters } from "@/components/admin/filters";
 import { Corrections } from "@/components/admin/corrections";
+import { HeadcountMap } from "@/components/admin/headcount-map";
 import { DetailReports } from "@/components/admin/detail-reports";
 import { DeviceAlerts } from "@/components/admin/device-alerts";
 import { ExpiringDocuments } from "@/components/admin/expiry";
@@ -34,6 +35,7 @@ import {
 } from "@/lib/attendance-report";
 import { companyCondition, ofCompanies } from "@/lib/companies";
 import { addDays, formatDay, sgDate } from "@/lib/dates";
+import { mapRecords } from "@/lib/headcount-map";
 import { GROUPS } from "@/lib/not-clocked-in";
 import { loadList, loadPackages } from "@/lib/reference-data";
 import { loadEarlyClosings, loadLateClockIns } from "@/lib/timecards";
@@ -97,6 +99,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const workersQuery = new URLSearchParams([["show", "active"], ...filters.trades.map((t) => ["trade", t]), ...filters.companies.map((c) => ["company", c])]);
   const flagNote = (["outside", "uncertain", "face", "missed"] satisfies FlagKey[]).filter((key) => s.flags[key] > 0);
   const isToday = day === today;
+  const fences = packages.flatMap((p) => (p.site_lat === null || p.site_lng === null ? [] : [{ id: p.id, lat: Number(p.site_lat), lng: Number(p.site_lng), radius: p.geofence_radius_m }]));
 
   return (
     <>
@@ -163,6 +166,8 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           }
         />
       </div>
+
+      <HeadcountMap key={day} {...mapRecords(rows)} fences={fences} />
 
       <div className="grid gap-4 lg:grid-cols-5">
         <ChartCard title="Headcount by package and shift" className="lg:col-span-3">

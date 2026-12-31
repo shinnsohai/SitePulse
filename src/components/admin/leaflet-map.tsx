@@ -1,9 +1,10 @@
 "use client";
 
 import "leaflet/dist/leaflet.css";
-import type { Circle, Map as LeafletMap, Marker } from "leaflet";
+import type { Circle, LayerGroup, Map as LeafletMap, Marker } from "leaflet";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { type LatLng, distanceMeters, pointEast } from "@/lib/geo";
+import { type Bubble, bubbleRadius, bubblesAt, countBy, type MapRecord, splitZoom } from "@/lib/headcount-map";
 import { cn } from "@/lib/utils";
 
 type Leaflet = typeof import("leaflet");
@@ -158,4 +159,105 @@ export function LocationMap({ centre, radius, points }: { centre: LatLng | null;
     map.fitBounds(bounds, { padding: [40, 40], maxZoom: 18, animate: false });
   };
   return <BaseMap onReady={draw} label="Map of the clocking and the allowed area" className="h-96" />;
+}
+
+export type MapFence = LatLng & { id: string; radius: number };
+
+/** What a bubble holds, for a mouse over it. Built as text, since package names are typed by people. */
+function bubbleTip(b: Bubble, action: string): HTMLElement {
+  const box = document.createElement("div");
+  const line = (text: string, strong = false) => {
+    const p = box.appendChild(document.createElement(strong ? "strong" : "div"));
+    p.style.display = "block";
+    p.textContent = text;
+  };
+  const outside = b.records.filter((r) => r.outside);
+  line(`${b.workers} ${b.workers === 1 ? "worker" : "workers"}`, true);
+  for (const c of countBy(b.records, "package")) line(`${c.name}: ${c.workers}`);
+  line(countBy(b.records, "shift").map((c) => `${c.name} ${c.workers}`).join(", "));
+  if (outside.length) line(`Outside the site: ${new Set(outside.map((r) => r.workerId)).size}`);
+  line(action);
+  return box;
+}
+
+type BubbleMapProps = {
+  records: MapRecord[];
+  fences: MapFence[];
+  /** In the page, where scrolling past the map must not zoom it. */
+  inPage?: boolean;
+  className?: string;
+  /** For a bubble that cannot be split any more. */
+  onList: (records: MapRecord[]) => void;
+  /** For a tap, since a finger cannot hover. `next` does what a click does. */
+  onTap: (bubble: { records: MapRecord[]; next: () => void; splits: boolean } | null) => void;
+};
+
+/** Headcounts as bubbles that join when zoomed out and split when zoomed in. */
+export function BubbleMap({ records, fences, inPage = false, className, onList, onTap }: BubbleMapProps) {
+  const [drawn, setDrawn] = useState<Drawn | null>(null);
+  const [zoom, setZoom] = useState<number | null>(null);
+  const layer = useRef<LayerGroup | null>(null);
+  const list = useEffectEvent(onList);
+  const tap = useEffectEvent(onTap);
+
+  function ready({ L, map }: Drawn) {
+    if (records.length) map.fitBounds(L.latLngBounds(records), { padding: [48, 48], maxZoom: 16, animate: false });
+    map.on("zoomend", () => setZoom(map.getZoom()));
+    map.on("click", () => onTap(null));
+    if (inPage) {
+      map.scrollWheelZoom.disable();
+      map.on("click focus", () => map.scrollWheelZoom.enable());
+      map.on("mouseout blur", () => map.scrollWheelZoom.disable());
+      // One finger scrolls the page, and two move and zoom the map.
+      if (window.matchMedia("(hover: none)").matches) map.dragging.disable();
+    }
+    layer.current = L.layerGroup().addTo(map);
+    setZoom(map.getZoom());
+    setDrawn({ L, map });
+  }
+
+  // The page reloads its figures every minute. Drawing the same bubbles again would close an open tooltip.
+  const shown = JSON.stringify([records, fences]);
+  useEffect(() => {
+    if (!drawn || !layer.current || zoom === null) return;
+    const [now, areas] = JSON.parse(shown) as [MapRecord[], MapFence[]];
+    const { L, map } = drawn;
+    const group = layer.current;
+    group.clearLayers();
+    tap(null);
+    for (const f of areas) L.circle(f, { radius: f.radius, color: INSIDE, weight: 2, dashArray: "6", fill: false, interactive: false }).addTo(group);
+    for (const b of bubblesAt(now, zoom)) {
+      const closer = splitZoom(b.records, zoom);
+      const next = () => (closer === null ? list(b.records) : map.setView(L.latLngBounds(b.records).getCenter(), closer));
+      const action = closer === null ? "Click to see who" : "Click to zoom in";
+      const size = 2 * bubbleRadius(b.workers);
+      const outside = b.records.some((r) => r.outside);
+      const marker = L.marker(b, {
+        icon: L.divIcon({ className: cn("map-bubble", outside && "map-bubble-outside"), iconSize: [size, size], html: String(b.workers) }),
+        zIndexOffset: b.workers,
+      }).addTo(group);
+      marker.getElement()?.setAttribute("aria-label", `${b.workers} ${b.workers === 1 ? "worker" : "workers"}${outside ? ", some outside the site" : ""}. ${action}`);
+      if (window.matchMedia("(hover: none)").matches) {
+        marker.on("click", () => tap({ records: b.records, next, splits: closer !== null }));
+      } else {
+        marker.bindTooltip(bubbleTip(b, action), { direction: "top", offset: [0, -size / 2], opacity: 1 });
+        marker.on("click", next);
+      }
+    }
+  }, [drawn, zoom, shown]);
+
+  return (
+    <div className={cn("relative", className)}>
+      <BaseMap onReady={ready} label="Map of where workers clocked in" className="h-full" />
+      {drawn && records.length > 0 && (
+        <button
+          type="button"
+          className="absolute top-2.5 right-2.5 z-10 min-h-9 rounded-full border bg-card px-3 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring"
+          onClick={() => drawn.map.fitBounds(drawn.L.latLngBounds(records), { padding: [48, 48], maxZoom: 16 })}
+        >
+          Show all
+        </button>
+      )}
+    </div>
+  );
 }

@@ -128,6 +128,32 @@
   cursor: ew-resize;
 }
 
+/* A headcount on the Overview's map. The red ring means that someone in it clocked in outside the site. */
+/* Named twice, since Leaflet's own styles load later. */
+.leaflet-marker-icon.map-bubble {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #ffffff;
+  border-radius: 9999px;
+  background-color: #185fa5;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.map-bubble-outside {
+  box-shadow: 0 0 0 3px var(--destructive);
+}
+.map-bubble:hover,
+.map-bubble:focus-visible {
+  background-color: #0c447c;
+  outline: none;
+}
+.map-bubble:focus-visible {
+  box-shadow: 0 0 0 4px var(--ring);
+}
+
 /* The loading logo. It starts unseen, so a page that opens quickly does not flash it. */
 .logo-fade {
   animation: logo-fade 2s ease-in-out infinite;

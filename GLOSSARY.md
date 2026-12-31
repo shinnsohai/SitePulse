@@ -97,6 +97,10 @@ _Avoid_: Location, section
 **Assigned**:
 Said of the packages and sub-packages an admin has given a worker. A worker may still clock in to another package; the record then says it was not one of theirs.
 
+**Headcount map**:
+The map on the Overview of where workers clocked in on a day. It shows the place of each clock-in, not where a worker is now.
+_Avoid_: live map, tracking
+
 **Geofence**:
 The circle around a package's own position inside which a worker is expected to clock in and out.
 _Avoid_: Boundary, zone
