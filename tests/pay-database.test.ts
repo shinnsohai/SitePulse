@@ -111,7 +111,7 @@ describe("pay items", () => {
   it("are added once, kept while in use, and named in the logs", async () => {
     await saveRules(SUPER, [], "2027-02-01", [dorm]);
     await saveRules(SUPER, [], "2027-02-01", [{ ...dorm, name: "dormitory" }]);
-    const items = await rows<{ id: string }>("select id from pay_items");
+    const items = await rows<{ id: string }>("select id from pay_items where kind <> 'cost'");
     expect(items).toHaveLength(1);
     await savePay(SUPER, [{ worker_id: ids.W001, pay: pay(12.75, { items: { [items[0].id]: 150 } }) }], "Moved in");
     expect((await lastLog()).items[0]).toMatchObject({ who: expect.any(String), reason: "Moved in", changes: [{ field: "dormitory", to: 150 }, { field: "pay_from", to: "2027-01-01" }] });

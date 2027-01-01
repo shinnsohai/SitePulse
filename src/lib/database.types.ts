@@ -802,7 +802,7 @@ export type PaySettings = {
 };
 export type PayRuleSet = { id: string; name: string; note: string | null; basis: "hour" | "month"; is_active: boolean; created_at: string };
 export type PayVersion = { id: string; set_id: string; from_date: string; settings: PaySettings; lines: PayLine[]; saved_by_name: string | null; saved_at: string };
-export type PayItem = { id: string; name: string; kind: "allowance" | "deduction"; unit: "month" | "day" | "hour" | "rate"; reduces: boolean; is_active: boolean; created_at: string };
+export type PayItem = { id: string; name: string; /** A cost is what the company pays on top. It is never on the payslip. */ kind: "allowance" | "deduction" | "cost"; unit: "month" | "day" | "hour" | "rate"; reduces: boolean; is_active: boolean; created_at: string };
 export type WorkerPay = {
   id: string;
   worker_id: string;
@@ -831,6 +831,38 @@ export type WorkerLeave = {
   annual_used: number;
   sick_used: number;
   hospital_used: number;
+};
+/** Who is billed for the work. */
+export type Client = { id: string; name: string; created_at: string };
+/** Dollars an hour that a client is charged, from a day on. */
+export type ClaimRate = {
+  id: string;
+  client_id: string;
+  /** Empty: every package of the client. */
+  package_id: string | null;
+  /** Empty: every role without a rate of its own. */
+  role_id: string | null;
+  from_date: string;
+  nt: number;
+  /** Empty: OT as NT, Bonus as OT, and a Sunday or public holiday as any other day. */
+  ot: number | null;
+  bonus: number | null;
+  sunday: number | null;
+  holiday: number | null;
+  saved_by_name: string | null;
+  saved_at: string;
+};
+/** One worker's month for the boss's report. See claim_month in the database. */
+export type ClaimMonth = {
+  /** The worker's. */
+  id: string;
+  worker_code: string;
+  worker_name: string;
+  company: string | null;
+  is_active: boolean;
+  days: (Pick<TimecardDay, "day" | "state" | "nt" | "ot" | "bonus" | "other"> & {
+    records: { id: string; package_id: string | null; role: string | null; night: boolean; /** Empty while a clock-out is missing. */ hours: number | null }[];
+  })[];
 };
 export type RestDaySwap = { id: string; worker_id: string; from_day: string; to_day: string; saved_by_name: string | null };
 /** What a leave balance is worked out from. */
@@ -908,6 +940,9 @@ export type Database = {
       worker_pay: Table<WorkerPay, never>;
       worker_leave: Table<WorkerLeave, never>;
       rest_day_swaps: Table<RestDaySwap, never>;
+      clients: Table<Client, never>;
+      package_clients: Table<{ package_id: string; client_id: string }, never>;
+      claim_rates: Table<ClaimRate, never>;
       held_clockings: Table<HeldClocking, "key" | "worker_id" | "side" | "at" | "reason">;
       kiosks: Table<Kiosk, "code" | "name" | "pass_hash">;
       kiosk_packages: Table<{ kiosk_id: string; package_id: string }, "kiosk_id" | "package_id">;
@@ -1011,6 +1046,11 @@ export type Database = {
       delete_pay_rules: { Args: { p_set: string; p_from?: string }; Returns: undefined };
       delete_pay_item: { Args: { p_item: string }; Returns: undefined };
       save_worker_pay: { Args: { p_rows: unknown; p_reason?: string }; Returns: number };
+      save_claims: { Args: { p_clients: unknown; p_packages: unknown; p_rates: unknown }; Returns: number };
+      delete_claim_rate: { Args: { p_id: string }; Returns: undefined };
+      delete_client: { Args: { p_id: string }; Returns: undefined };
+      set_claim_role: { Args: { p_logs: string[]; p_role: string }; Returns: undefined };
+      claim_month: { Args: { p_month: string }; Returns: ClaimMonth[] };
       delete_worker_pay: { Args: { p_id: string }; Returns: undefined };
       swap_rest_day: { Args: { p_workers: string[]; p_from: string; p_to?: string }; Returns: undefined };
       timecards: { Args: { p_month: string; p_worker?: string }; Returns: Timecard[] };

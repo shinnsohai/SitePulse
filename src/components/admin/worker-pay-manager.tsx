@@ -181,7 +181,7 @@ function PayDialog({ worker: w, sets, items, today, pending, onSave, onClose }: 
             <fieldset className="space-y-3">
               <legend className="mb-1 font-semibold">Pay items</legend>
               <div className="grid gap-3 sm:grid-cols-3">
-                {items.filter((i) => i.is_active || v[i.id]).map((i) => <div key={i.id}>{field(i.id, i.name, { hint: `${i.kind === "deduction" ? "Taken off: " : ""}${i.unit === "rate" ? UNITS.rate : `$ ${UNITS[i.unit]}`}` })}</div>)}
+                {items.filter((i) => i.is_active || v[i.id]).map((i) => <div key={i.id}>{field(i.id, i.name, { hint: `${{ allowance: "", deduction: "Taken off: ", cost: "Company cost: " }[i.kind]}${i.unit === "rate" ? UNITS.rate : `$ ${UNITS[i.unit]}`}` })}</div>)}
               </div>
             </fieldset>
           )}

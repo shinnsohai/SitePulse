@@ -10,11 +10,11 @@ export type Sheets = { sheet: string; data: Cell[][] }[];
 export type PaySet = PayRuleSet & { versions: PayVersion[] };
 
 const yes = (b: boolean) => (b ? "Yes" : "No");
-const words = (c: Cell | undefined): string => (c === null || c === undefined ? "" : c instanceof Date ? c.toISOString().slice(0, 10) : String(c)).trim();
+export const words = (c: Cell | undefined): string => (c === null || c === undefined ? "" : c instanceof Date ? c.toISOString().slice(0, 10) : String(c)).trim();
 const empty = (row: Cell[]) => row.every((c) => words(c) === "");
 
 /** An empty cell is null. Text that is no number becomes NaN, which the schemas refuse. */
-function numberOf(c: Cell | undefined): number | null {
+export function numberOf(c: Cell | undefined): number | null {
   const s = words(c).replace(/^\$\s*/, "").replace(/,(?=\d{3}\b)/g, "");
   return s === "" ? null : Number(s);
 }
@@ -23,7 +23,7 @@ function yesNo(c: Cell | undefined): boolean | undefined {
   return ({ yes: true, y: true, true: true, no: false, n: false, false: false } as Record<string, boolean>)[words(c).toLowerCase()];
 }
 /** An Excel date, or text such as 31/12/2027. */
-function dateOf(c: Cell | undefined): string {
+export function dateOf(c: Cell | undefined): string {
   const s = words(c);
   const [, d, m, y] = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/) ?? [];
   return y ? `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}` : s;
@@ -37,7 +37,7 @@ const same = <T extends string>(list: readonly T[]) => Object.fromEntries(list.m
 
 const BASIS = { hour: "Hour", month: "Month" };
 const PAYS = { times: "Times the rate", hour: "$ an hour", day: "$ a day" };
-const KIND = { allowance: "Allowance", deduction: "Deduction" };
+const KIND = { allowance: "Allowance", deduction: "Deduction", cost: "Company cost" };
 const UNIT = { month: "Month", day: "Day worked", hour: "Hour worked", rate: "Hours of the rate, each day worked" };
 const UNPAID_WORDS = { "working days": "Working days", "26 days": "26 days", "calendar days": "Calendar days" } satisfies Record<keyof typeof UNPAID, string>;
 const RULE_COLUMNS = ["Rule set", "Rule", "When", "After hours", "Up to hours", "Pays", "Amount", "Never less than (days of pay)", "Worker's own rate"];
@@ -68,7 +68,7 @@ export function rulesSheets(sets: PaySet[], items: PayItem[], day: string): Shee
         ["Rules: Never less than", "The least pay for the work of the whole day, in days of pay, once the rule is reached. Leave empty for none."],
         ["Rules: Worker's own rate", `The worker's own rate that replaces this one: ${OWN_RATES.join(", ")}. Leave empty for none.`],
         ["Settings: Unpaid days by", Object.values(UNPAID_WORDS).join(", ")],
-        ["Pay items: Type", Object.values(KIND).join(", ")],
+        ["Pay items: Type", `${Object.values(KIND).join(", ")}. A company cost, such as the levy, is never on the payslip.`],
         ["Pay items: Amount is for a", Object.values(UNIT).join(", ")],
         ["A rule set that is not in this file", "Stays as it is."],
         ["A rule that is missing from a rule set in this file", "Is taken out of that rule set."],
@@ -77,9 +77,9 @@ export function rulesSheets(sets: PaySet[], items: PayItem[], day: string): Shee
   ];
 }
 
-const table = (sheets: Sheets, name: string) => sheets.find((s) => plain(s.sheet) === plain(name))?.data ?? [];
+export const table = (sheets: Sheets, name: string) => sheets.find((s) => plain(s.sheet) === plain(name))?.data ?? [];
 /** Reads cells by the name of their column, in any order. */
-function reader(data: Cell[][], columns: readonly string[], sheet: string, errors: string[]) {
+export function reader(data: Cell[][], columns: readonly string[], sheet: string, errors: string[]) {
   const head = (data[0] ?? []).map((c) => plain(words(c)));
   const missing = columns.filter((c) => !head.includes(plain(c)));
   if (data.length > 0 && missing.length > 0) errors.push(`The sheet ${sheet} has no column ${missing.join(", ")}.`);
@@ -179,7 +179,7 @@ export function rulesChanges(parsed: Pick<ParsedRules, "sets" | "items">, curren
 
 export type PayWorker = { id: string; worker_code: string; full_name: string; pays: WorkerPay[]; leave: WorkerLeave | null };
 const OWN_COLUMNS = { OT: "OT", Bonus: "Bonus", "Rest day": "Rest day", "Public holiday": "Public holiday" } as const;
-const excelDate = (d: string) => new Date(`${d}T00:00:00Z`);
+export const excelDate = (d: string) => new Date(`${d}T00:00:00Z`);
 
 /** Switched-off items stay as a column while a worker still has them. */
 const itemColumns = (items: PayItem[], workers: PayWorker[]) => items.filter((i) => i.is_active || workers.some((w) => w.pays.some((p) => p.items[i.id])));

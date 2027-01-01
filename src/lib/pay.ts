@@ -82,6 +82,21 @@ function dayLines(rules: Rules, c: Contract, d: PayDay) {
 /** Monday of the week that a day is in. */
 const weekOf = (day: string) => addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
 
+/** What the hours beyond those of the week add on this day. `weeks` holds the normal hours so far, so go through the days in order. */
+function overWeek(rules: Rules, c: Contract, d: PayDay, weeks: Map<string, number>): { hours: number; rate: number } | null {
+  const { settings: s, basis } = rules;
+  if (!s.over_week || d.kind !== "Normal day") return null;
+  const before = weeks.get(weekOf(d.day)) ?? 0;
+  const after = before + Math.min(d.hours, s.day_hours);
+  weeks.set(weekOf(d.day), after);
+  const hours = Math.max(0, after - Math.max(before, s.week_hours));
+  if (hours === 0) return null;
+  const hour = hourlyRate(basis, c.rate, s);
+  const overtime = rules.lines.find((l) => l.when === "Normal day" && l.own === "OT");
+  // The normal rate was already paid for these hours, by a rule or by the salary. A salary pays for the hours of the week only.
+  return { hours, rate: Math.max(0, (overtime ? lineRate(overtime, c.own, hour) : 1.5 * hour) - (basis === "hour" ? hour : 0)) };
+}
+
 /**
  * One worker's pay for a month. `days` holds every calendar day that the worker had the job.
  * A working day without hours counts as unpaid, unless it is paid leave.
@@ -98,23 +113,12 @@ export function monthPay(rules: Rules, c: Contract, days: PayDay[], itemList: Pa
   };
   const weeks = new Map<string, number>();
   const sorted = [...days].sort((a, b) => a.day.localeCompare(b.day));
-  const overtime = rules.lines.find((l) => l.when === "Normal day" && l.own === "OT") ?? null;
   for (const d of sorted) {
     const { found, floor, short } = dayLines(rules, c, d);
     for (const f of found) add(f.line.name, f.rate, f.hours, f.amount);
     if (short > 0) add(`Topped up to ${num(floor)} ${floor === 1 ? "day" : "days"} of pay`, 0, 0, short);
-    if (s.over_week && d.kind === "Normal day") {
-      const before = weeks.get(weekOf(d.day)) ?? 0;
-      const after = before + Math.min(d.hours, s.day_hours);
-      weeks.set(weekOf(d.day), after);
-      const over = Math.max(0, after - Math.max(before, s.week_hours));
-      if (over > 0) {
-        // The normal rate was already paid for these hours, by a rule or by the salary. A salary pays for the hours of the week only.
-        const paid = basis === "hour" ? hour : 0;
-        const rate = Math.max(0, (overtime ? lineRate(overtime, c.own, hour) : 1.5 * hour) - paid);
-        add(`Extra for hours over ${num(s.week_hours)} a week`, rate, over, over * rate);
-      }
-    }
+    const extra = overWeek(rules, c, d, weeks);
+    if (extra) add(`Extra for hours over ${num(s.week_hours)} a week`, extra.rate, extra.hours, extra.hours * extra.rate);
   }
 
   const worked = days.filter((d) => d.hours > 0);
@@ -151,7 +155,7 @@ export function monthPay(rules: Rules, c: Contract, days: PayDay[], itemList: Pa
 
   const items = itemList.flatMap((i) => {
     const amount = Number(c.items[i.id] ?? 0);
-    if (amount === 0) return [];
+    if (amount === 0 || i.kind === "cost") return [];
     const sign = i.kind === "deduction" ? -1 : 1;
     const [sum, total] = {
       month: i.reduces && share < 1 ? [`${money(amount)} × ${num(share * 100)}% of the month`, amount * share] : [`${money(amount)} a month`, amount],
@@ -173,6 +177,89 @@ export function monthPay(rules: Rules, c: Contract, days: PayDay[], itemList: Pa
       ...deductions.filter((d) => -d.amount > gross / 4).map((d) => `${d.name} is more than a quarter of the pay. MOM allows at most 25% for most kinds of deduction.`),
     ].filter((w): w is string => Boolean(w)),
   };
+}
+
+// --------------------------------------------------------------- day by day
+
+export type CostDay = PayDay & {
+  /** Hours added or taken off by an admin, at the normal rate. */
+  other?: number;
+  /** At work, but the hours are not known yet. */
+  unsettled?: boolean;
+  /** Before the worker started, or after they left. */
+  outside?: boolean;
+};
+export type DayCost = { /** Before deductions. Null without pay. */ pay: number | null; /** What the company pays on top. */ cost: number };
+
+/**
+ * What each day of a month costs the company. `days` holds the whole month; days after `until` have not happened yet.
+ * The pay of a finished month adds up to the gross of monthPay. A salary goes over the working days, and what is paid
+ * by the month otherwise goes over the days worked. Days without pay or cost are left out.
+ */
+export function dailyPay(contractOn: (day: string) => { rules: Rules; contract: Contract } | undefined, days: CostDay[], itemList: PayItem[], until: string): Map<string, DayCost> {
+  const sorted = [...days].sort((a, b) => a.day.localeCompare(b.day));
+  const past = sorted.filter((d) => d.day <= until);
+  const ended = past.length === sorted.length;
+  const atWork = (d: CostDay) => d.hours > 0 || Boolean(d.unsettled) || Boolean(d.other);
+  const workingDays = sorted.filter((d) => d.kind !== "Rest day").length;
+  // A day off that is paid all the same. A day of work is not one.
+  const paidOff = (d: CostDay, s: PaySettings) => !atWork(d) && d.kind !== "Rest day" && (d.away === "paid leave" ? s.pay_leave : d.kind === "Public holiday" && !d.away && s.pay_holidays);
+  const unpaid = past.filter((d) => {
+    const at = contractOn(d.day);
+    return d.kind !== "Rest day" && !atWork(d) && !(at && paidOff(d, at.rules.settings));
+  }).length;
+  const share = workingDays === 0 ? 1 : (workingDays - unpaid) / workingDays;
+
+  const worked = past.filter(atWork);
+  const off = past.filter((d) => { const at = contractOn(d.day); return at && paidOff(d, at.rules.settings); });
+  // What is not for one day goes over the days worked. Someone who was away all month still costs something.
+  const carriers = worked.length > 0 ? worked : off.length > 0 ? off : past.slice(-1);
+  const carries = new Set(carriers.map((d) => d.day));
+  const soFar = ended ? 1 : past.length / sorted.length;
+  const employed = past.filter((d) => !d.outside).length / sorted.length;
+  const last = past.length > 0 ? contractOn(past[past.length - 1].day) : undefined;
+  let topUp = 0;
+  if (ended && last?.rules.basis === "hour") {
+    const s = last.rules.settings;
+    const least = (last.contract.min_hours ?? s.min_hours ?? 0) * share;
+    const counted = worked.reduce((sum, d) => sum + d.hours, 0) + s.day_hours * off.length;
+    topUp = Math.max(0, least - counted) * hourlyRate("hour", last.contract.rate, s);
+  }
+
+  const weeks = new Map<string, number>();
+  const result = new Map<string, DayCost>();
+  for (const d of past) {
+    const at = contractOn(d.day);
+    if (!at) {
+      if (atWork(d)) result.set(d.day, { pay: null, cost: 0 });
+      continue;
+    }
+    const { rules, contract: c } = at;
+    const s = rules.settings;
+    const hour = hourlyRate(rules.basis, c.rate, s);
+    const { found, short } = dayLines(rules, c, d);
+    const extra = overWeek(rules, c, d, weeks);
+    let pay = found.reduce((sum, f) => sum + f.amount, short) + (d.other ?? 0) * hour + (extra ? extra.hours * extra.rate : 0);
+    if (rules.basis === "hour" && paidOff(d, s)) pay += dayRate("hour", c.rate, s);
+    if (rules.basis === "month" && d.kind !== "Rest day" && (atWork(d) || paidOff(d, s))) {
+      const per = s.unpaid === "26 days" ? 26 : sorted.length;
+      pay += s.unpaid === "working days" || !ended ? c.rate / workingDays : (c.rate - Math.min(c.rate, (c.rate / per) * unpaid)) / (workingDays - unpaid);
+    }
+    if (carries.has(d.day)) pay += topUp / carriers.length;
+    let cost = 0;
+    for (const i of itemList) {
+      const amount = Number(c.items[i.id] ?? 0);
+      if (amount === 0 || i.kind === "deduction") continue;
+      const part =
+        i.unit === "month" ? (carries.has(d.day) ? (amount * (i.kind === "cost" ? employed : soFar) * (i.reduces ? share : 1)) / carriers.length : 0)
+        : d.hours <= 0 ? 0
+        : i.unit === "day" ? amount : i.unit === "hour" ? amount * d.hours : amount * hour;
+      if (i.kind === "cost") cost += part;
+      else pay += part;
+    }
+    if (atWork(d) || Math.abs(pay) > 0.004 || cost > 0.004) result.set(d.day, { pay, cost });
+  }
+  return result;
 }
 
 // ------------------------------------------------------------------- MOM's least

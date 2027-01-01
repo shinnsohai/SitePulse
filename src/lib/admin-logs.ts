@@ -71,6 +71,9 @@ const ACTIONS: Record<string, [LogType, string]> = {
   "pay.saved": ["pay", "Changed the pay of a worker"],
   "pay.deleted": ["pay", "Deleted pay that had not started"],
   "pay.rest_day": ["pay", "Moved a rest day"],
+  "claims.saved": ["pay", "Changed the claim rates"],
+  "claims.deleted": ["pay", "Deleted a claim rate or client"],
+  "claims.role": ["pay", "Changed the role claimed"],
   ...list("worker", "a worker", "worker"),
   "worker.imported": ["worker", "Imported workers from a file"],
   "worker.face_reset": ["worker", "Reset a face"],
@@ -131,7 +134,7 @@ const FIELDS: Record<string, string> = {
   day_hours: "Hours a day", week_hours: "Hours a week", days_per_week: "Days a week", unpaid: "Unpaid days by", over_week: "Overtime over the hours of the week", pay_holidays: "Public holidays paid",
   pay_leave: "Leave paid", annual_first: "Annual leave in the first year", annual_step: "More annual leave each year", annual_max: "Most annual leave", sick_days: "MC days", hospital_days: "Hospital leave days",
   joined_on: "Started work on", annual_days: "Annual leave days", opening_year: "Leave year", carried: "Days carried over", annual_used: "Annual leave used", sick_used: "MC used", hospital_used: "Hospital leave used",
-  payroll: "Payroll", unpaid_days: "Unpaid days", merged_into: "Merged into", records_changed: "Attendance records changed",
+  nt: "NT", ot: "OT", bonus: "Bonus", sunday: "Sunday", holiday: "Public holiday", client: "Client", payroll: "Payroll", unpaid_days: "Unpaid days", merged_into: "Merged into", records_changed: "Attendance records changed",
   records_deleted: "Attendance records deleted",
 };
 
@@ -174,7 +177,7 @@ export function daysWords(days: string[]): string {
 const LIST_PAGES: Record<string, string> = {
   notice: "/admin/notices", package: "/admin/packages", sub_package: "/admin/packages", trade: "/admin/trades", site: "/admin/workers",
   permit: "/admin/workers", ppe_type: "/admin/ppe/types", ppe_sub_type: "/admin/ppe/types", company: "/admin/companies", admin: "/admin/admins", kiosk: "/admin/kiosks",
-  pay_rules: "/admin/pay", holiday: "/admin/rules", meal_break: "/admin/rules", clock_out_rule: "/admin/rules",
+  pay_rules: "/admin/pay", claims: "/admin/claims/rates", holiday: "/admin/rules", meal_break: "/admin/rules", clock_out_rule: "/admin/rules",
 };
 
 /** Where to look at what an entry is about. */
@@ -184,6 +187,7 @@ function linkOf(action: string, item: AdminLogItem): string | null {
   if (!item.worker_id || kind === "clock_out_rule") return LIST_PAGES[kind] ?? null;
   const q = encodeURIComponent(item.code ?? "");
   if (kind === "pay") return `/admin/pay/workers?q=${q}`;
+  if (kind === "claims") return `/admin/claims?month=${item.days?.[0]?.slice(0, 7) ?? ""}&q=${q}`;
   if (kind === "leave" || kind === "certificate" || kind === "ppe") return `/admin/${kind === "certificate" ? "certificates" : kind}?q=${q}`;
   const day = item.days?.[0];
   const month = item.month?.slice(0, 7) ?? day?.slice(0, 7);

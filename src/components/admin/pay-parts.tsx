@@ -59,7 +59,7 @@ export function LowPay({ warnings, reason, onReason }: { warnings: string[]; rea
   );
 }
 
-export function ExcelDownload({ name, count, of, sheets, disabled }: { name: string; count: number; of: "worker" | "rule set"; sheets: () => Sheets; disabled?: boolean }) {
+export function ExcelDownload({ name, count, of, sheets, disabled }: { name: string; count: number; of: "worker" | "rule set" | "claim rate"; sheets: () => Sheets; disabled?: boolean }) {
   const [busy, setBusy] = useState(false);
   const download = async () => {
     const file = `${name}-${sgDate(new Date())}.xlsx`;

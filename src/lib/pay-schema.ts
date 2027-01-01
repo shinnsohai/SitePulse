@@ -2,9 +2,9 @@ import { z } from "zod";
 import { isDate } from "@/lib/dates";
 import { FIRST_PAY_DAY, NEW_SETTINGS, OWN_RATES, readOwnRate, UNPAID, WEEKDAYS, WHENS } from "@/lib/pay";
 
-const text = (label: string, max: number) => z.string().trim().min(1, `Enter the ${label}.`).max(max, `The ${label} is too long.`);
+export const text = (label: string, max: number) => z.string().trim().min(1, `Enter the ${label}.`).max(max, `The ${label} is too long.`);
 const note = z.string().trim().max(300, "The note is too long.").nullable().transform((s) => s || null);
-const number = (label: string, min: number, max: number) =>
+export const number = (label: string, min: number, max: number) =>
   z.number(`Enter a number for ${label}.`).min(min, `${label[0].toUpperCase()}${label.slice(1)} cannot be less than ${min}.`).max(max, `${label[0].toUpperCase()}${label.slice(1)} cannot be more than ${max}.`);
 const realDate = (d: string) => isDate(d) && new Date(d).toISOString().startsWith(d);
 
@@ -81,7 +81,7 @@ export const payItemSchema = z.object({
   name: text("name of the pay item", 60)
     .refine((s) => plain(s) !== "", "Use letters in the name of the pay item.")
     .refine((s) => !WORKER_COLUMNS.some((c) => plain(c) === plain(s)), "The workers' file already has a column with this name. Choose another name."),
-  kind: z.enum(["allowance", "deduction"], "Choose allowance or deduction."),
+  kind: z.enum(["allowance", "deduction", "cost"], "Choose allowance, deduction or company cost."),
   unit: z.enum(["month", "day", "hour", "rate"], "Choose what the amount is for."),
   reduces: z.boolean(),
   is_active: z.boolean(),

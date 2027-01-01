@@ -100,7 +100,7 @@ export function PayRulesManager({ sets, items, today }: Props) {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold">Pay items</h2>
-            <p className="max-w-2xl text-muted-foreground">Your own columns, such as Transport, Food or Dormitory. Each one gets a column in the workers&apos; Excel file, where you enter the amount for each worker.</p>
+            <p className="max-w-2xl text-muted-foreground">Your own columns, such as Transport, Food or Dormitory. A company cost, such as the levy, only counts in the cost report. Each one gets a column in the workers&apos; Excel file, where you enter the amount for each worker.</p>
           </div>
           {canEdit && <Button variant="outline" onClick={() => setOpen({ name: "item", item: null })}><Plus aria-hidden /> Add a pay item</Button>}
         </div>
@@ -111,7 +111,7 @@ export function PayRulesManager({ sets, items, today }: Props) {
               {items.map((i) => (
                 <TableRow key={i.id}>
                   <TableCell className="font-medium">{i.name} {!i.is_active && <Badge variant="secondary">Switched off</Badge>}</TableCell>
-                  <TableCell>{i.kind === "allowance" ? "Allowance" : "Deduction"}</TableCell>
+                  <TableCell>{{ allowance: "Allowance", deduction: "Deduction", cost: "Company cost" }[i.kind]}</TableCell>
                   <TableCell>{i.unit === "rate" ? UNITS.rate : `$ ${UNITS[i.unit]}`}</TableCell>
                   <TableCell>{i.unit === "month" ? (i.reduces ? "Yes" : "No") : "Only days worked count"}</TableCell>
                   <TableCell className="text-right">
@@ -299,7 +299,7 @@ function ItemDialog({ item, pending, onSave, onClose }: { item: PayItem | null; 
       onSubmit={(v, form) => onSave({ ...(item && { id: item.id }), name: v.name, kind: v.kind as PayItem["kind"], unit, reduces: form.has("reduces"), is_active: item ? form.has("is_active") : true })}
     >
       <Field label="Name" name="name" required maxLength={60} defaultValue={item?.name} />
-      <Choice label="Type" name="kind" defaultValue={item?.kind ?? "allowance"} options={{ allowance: "Allowance, added to the pay", deduction: "Deduction, taken off the pay" }} />
+      <Choice label="Type" name="kind" defaultValue={item?.kind ?? "allowance"} options={{ allowance: "Allowance, added to the pay", deduction: "Deduction, taken off the pay", cost: "Company cost, never on the payslip" }} />
       <Choice label="The amount is" value={unit} onChange={(e) => setUnit(e.target.value as PayItem["unit"])} options={{ month: "Dollars a month", day: "Dollars a day worked", hour: "Dollars an hour worked", rate: "Hours of the worker's rate, each day worked" }} />
       {unit === "month" && <Tick label="Less for unpaid days" name="reduces" defaultChecked={item?.reduces ?? false} hint="With 2 unpaid days of 26, 24/26 of the amount counts." />}
       {item && <Tick label="In use" name="is_active" defaultChecked={item.is_active} hint="When it is off, workers who have it keep it, and nobody new gets it." />}
