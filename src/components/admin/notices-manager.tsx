@@ -5,7 +5,7 @@ import { useEffect, useId, useState } from "react";
 import { deleteNotice, endNotice, getNoticeReaders, saveNotice } from "@/app/admin/actions";
 import { useAccess } from "@/components/admin/access";
 import { GOOD } from "@/components/admin/badge-tones";
-import { Field, FormDialog } from "@/components/admin/form-dialog";
+import { Field, FormDialog, TextArea } from "@/components/admin/form-dialog";
 import { NativeSelect } from "@/components/admin/native-select";
 import { useAction } from "@/components/admin/use-action";
 import { PhotoPicker, usePhotoDraft } from "@/components/photo-picker";
@@ -218,22 +218,6 @@ function Audience({ sites, packages, from }: Pick<Props, "sites" | "packages"> &
           {packages.map((p) => <option key={p.id} value={`package:${p.id}`}>{p.name}</option>)}
         </optgroup>
       </NativeSelect>
-    </div>
-  );
-}
-
-function TextArea({ label, ...props }: { label: string } & React.ComponentProps<"textarea">) {
-  const id = useId();
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <textarea
-        id={id}
-        rows={3}
-        maxLength={500}
-        className="w-full rounded-lg border border-input bg-card px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-        {...props}
-      />
     </div>
   );
 }

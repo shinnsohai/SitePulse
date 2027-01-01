@@ -12,6 +12,7 @@ export const LOG_TYPES = {
   attendance: "Attendance",
   timecard: "Timecards",
   leave: "Leave",
+  roster: "Roster",
   worker: "Workers",
   certificate: "Certificates and faces",
   ppe: "PPE",
@@ -54,6 +55,10 @@ const ACTIONS: Record<string, [LogType, string]> = {
   "meal_break.changed": ["timecard", "Changed the meal break"],
   "clock_out_rule.changed": ["timecard", "Changed the clock-out rule"],
   ...list("holiday", "a public holiday", "timecard"),
+  "roster.published": ["roster", "Published the roster"],
+  "roster.note": ["roster", "Changed a note for the day"],
+  "package.briefing": ["roster", "Changed the briefing of a package"],
+  "role.confirmed": ["roster", "Confirmed the role of a worker"],
   "leave.approved": ["leave", "Approved leave"],
   "leave.rejected": ["leave", "Rejected leave"],
   "leave.cancelled": ["leave", "Cancelled approved leave"],
@@ -111,6 +116,8 @@ const FIELDS: Record<string, string> = {
   no_expiry: "No expiry", files: "Files", item: "Item", issued_on: "Issued on", clock_in: "Clock-in", clock_out: "Clock-out", other: "Other hours",
   day_start: "Day start", day_end: "Day end", night_start: "Night start", night_end: "Night end", break_hours: "Break in hours",
   meal_over: "Taken off when over this many hours", later_rules: "Later changes, from", early_out: "Early clock-out allowed", role: "Role", companies: "Companies",
+  place: "Where to go", contact: "Contact person", precautions: "Precautions", precautions_bn: "Bengali precautions", precautions_ta: "Tamil precautions",
+  precautions_zh: "Chinese precautions", note: "Note", note_bn: "Bengali note", note_ta: "Tamil note", note_zh: "Chinese note",
   merged_into: "Merged into", records_changed: "Attendance records changed",
   records_deleted: "Attendance records deleted",
 };
@@ -160,6 +167,7 @@ const LIST_PAGES: Record<string, string> = {
 /** Where to look at what an entry is about. */
 function linkOf(action: string, item: AdminLogItem): string | null {
   const kind = action.split(".")[0];
+  if (kind === "roster") return `/admin/roster?day=${item.days?.[0] ?? ""}`;
   if (!item.worker_id || kind === "clock_out_rule") return LIST_PAGES[kind] ?? null;
   const q = encodeURIComponent(item.code ?? "");
   if (kind === "leave" || kind === "certificate" || kind === "ppe") return `/admin/${kind === "certificate" ? "certificates" : kind}?q=${q}`;

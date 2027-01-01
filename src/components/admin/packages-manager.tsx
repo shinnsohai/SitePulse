@@ -4,6 +4,7 @@ import { Building2, ChevronDown, MapPin, Pencil, Plus, Trash2 } from "lucide-rea
 import { useState } from "react";
 import { deleteItem, saveListItem, savePackage, saveSubPackage, setItemActive } from "@/app/admin/actions";
 import { SharedListNote, useAccess } from "@/components/admin/access";
+import { BriefingDialog } from "@/components/admin/briefing-dialogs";
 import { ExpandAll } from "@/components/admin/expand-all";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { hoursWords, USUAL_HOURS } from "@/components/admin/hours-fields";
@@ -13,7 +14,7 @@ import { useAction } from "@/components/admin/use-action";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
-import type { ListItem, Package, PackageTimes, SubPackage, SubPackageTimes } from "@/lib/database.types";
+import type { ListItem, Package, PackageBriefing, PackageTimes, SubPackage, SubPackageTimes } from "@/lib/database.types";
 import { formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { NO_SITE, workTree } from "@/lib/work-scope";
@@ -21,6 +22,7 @@ import { NO_SITE, workTree } from "@/lib/work-scope";
 type DialogState =
   | { name: "package"; pkg: Package | null; site: string | null }
   | { name: "sub"; pkg: Package; sub: SubPackage | null }
+  | { name: "briefing"; pkg: Package }
   | { name: "delete"; table: "packages" | "sub_packages"; id: string; label: string }
   | null;
 
@@ -33,9 +35,10 @@ type Props = {
   /** Of sub-packages with their own hours, the newest first. */
   subTimes: SubPackageTimes[];
   today: string;
+  briefings: PackageBriefing[];
 };
 
-export function PackagesManager({ packages, subPackages, sites, times, subTimes, today }: Props) {
+export function PackagesManager({ packages, subPackages, sites, times, subTimes, today, briefings }: Props) {
   const { pending, run } = useAction();
   const canEdit = useAccess().allCompanies;
   const [open, setOpen] = useState<DialogState>(null);
@@ -107,6 +110,7 @@ export function PackagesManager({ packages, subPackages, sites, times, subTimes,
           )}
         </p>
         <p>{hoursWords(times.find((t) => t.package_id === pkg.id && t.from_date <= today) ?? USUAL_HOURS)}</p>
+        <Briefing briefing={briefings.find((b) => b.package_id === pkg.id)} onEdit={canEdit ? () => setOpen({ name: "briefing", pkg }) : undefined} />
         <ul className="divide-y border-y">
           {areas.map((sub) => (
             <li key={sub.id} className="flex items-center justify-between gap-3 py-2">
@@ -195,6 +199,7 @@ export function PackagesManager({ packages, subPackages, sites, times, subTimes,
           onSubmit={(values, hours) => run(() => saveSubPackage(open.sub?.id ?? null, open.pkg.id, values, hours), "Sub-package saved", close)}
         />
       )}
+      {open?.name === "briefing" && <BriefingDialog pkg={open.pkg} briefing={briefings.find((b) => b.package_id === open.pkg.id)} onClose={close} />}
       {open?.name === "delete" && (
         <FormDialog
           title={`Delete ${open.label}?`}
@@ -211,6 +216,22 @@ export function PackagesManager({ packages, subPackages, sites, times, subTimes,
         />
       )}
     </>
+  );
+}
+
+/** What workers on the roster are told about this package. */
+function Briefing({ briefing: b, onEdit }: { briefing?: PackageBriefing; onEdit?: () => void }) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0 space-y-1">
+        <p className="font-medium">Briefing for the roster</p>
+        {!b && <p className="text-muted-foreground">Nothing yet</p>}
+        {b?.place && <p>{b.place}</p>}
+        {b?.contact && <p>{b.contact}</p>}
+        {b?.precautions && <p className="whitespace-pre-line">{b.precautions}</p>}
+      </div>
+      {onEdit && <Button variant="outline" size="sm" onClick={onEdit}>{b ? "Edit briefing" : "Add briefing"}</Button>}
+    </div>
   );
 }
 

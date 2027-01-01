@@ -15,11 +15,12 @@ import { LocationAlerts } from "@/components/admin/location-alerts";
 import { PpeStatus } from "@/components/admin/ppe-status";
 import { ToDo } from "@/components/admin/to-do";
 import { WaitingCertificates, WaitingFaces } from "@/components/admin/to-check";
+import { RolesToConfirm } from "@/components/admin/roles-to-confirm";
 import { StillClockedInList } from "@/components/admin/still-clocked-in";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/admin-auth";
-import { loadCorrections, loadDetailReports, loadDeviceAlerts, loadExpiring, loadHeldClockings, loadLocationAlerts, loadNotClockedIn, loadPendingLeave, loadPpe, loadStillClockedIn, loadWaitingCertificates, loadWaitingFaces } from "@/lib/admin-data";
+import { loadCorrections, loadDetailReports, loadDeviceAlerts, loadExpiring, loadHeldClockings, loadLocationAlerts, loadNotClockedIn, loadPendingLeave, loadPpe, loadRolesToConfirm, loadStillClockedIn, loadWaitingCertificates, loadWaitingFaces } from "@/lib/admin-data";
 import { flagMissedClockOuts } from "@/lib/attendance";
 import {
   FLAGS,
@@ -58,7 +59,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   let activeWorkers = supabase.from("workers").select("id", { count: "exact", head: true }).eq("is_active", true);
   if (filters.trades.length) activeWorkers = activeWorkers.or(tradeCondition(filters.trades));
   if (filters.companies.length) activeWorkers = activeWorkers.or(companyCondition(filters.companies));
-  const [{ packages, subPackages }, trades, active, ppe, location, devices, corrections, held, leave, stillIn, reports, expiring, waiting, faces, late, early, rows, missing, trend] = await Promise.all([
+  const [{ packages, subPackages }, trades, active, ppe, location, devices, corrections, held, leave, stillIn, reports, expiring, waiting, faces, late, early, roles, rows, missing, trend] = await Promise.all([
     loadPackages(),
     loadList("trades"),
     activeWorkers,
@@ -75,6 +76,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
     loadWaitingFaces(supabase),
     loadLateClockIns(supabase),
     loadEarlyClosings(supabase),
+    loadRolesToConfirm(supabase),
     fetchReport(supabase, filters),
     day > today ? null : loadNotClockedIn(supabase, day, filters, { lastSeen: false }),
     Promise.all(
@@ -99,7 +101,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   ).toString();
   const withStatus = (status: AttendanceStatus) => recordsHref(query, { status });
   const workersQuery = new URLSearchParams([["show", "active"], ...filters.trades.map((t) => ["trade", t]), ...filters.companies.map((c) => ["company", c])]);
-  const flagNote = (["outside", "uncertain", "face", "missed", "clock", "late"] satisfies FlagKey[]).filter((key) => s.flags[key] > 0);
+  const flagNote = (["outside", "uncertain", "face", "missed", "clock", "late", "roster"] satisfies FlagKey[]).filter((key) => s.flags[key] > 0);
   const isToday = day === today;
   const fences = packages.flatMap((p) => (p.site_lat === null || p.site_lng === null ? [] : [{ id: p.id, lat: Number(p.site_lat), lng: Number(p.site_lng), radius: p.geofence_radius_m }]));
 
@@ -116,6 +118,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       <ToDo>
         <Corrections {...corrections} />
         <HeldClockings {...held} />
+        <RolesToConfirm {...roles} packages={packages} subPackages={subPackages} trades={trades} />
         <EarlyClosings {...early} />
         <LateClockIns {...late} />
         <PendingLeave {...leave} />

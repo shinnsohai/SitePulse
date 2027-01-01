@@ -1,4 +1,4 @@
-// Shows the reminder to clock out, opens the clock page without internet, and sends the clockings that waited.
+// Shows the reminder to clock out and news about the roster, opens the clock page without internet, and sends the clockings that waited.
 self.addEventListener("push", (event) => {
   let message = {};
   try {
@@ -11,7 +11,7 @@ self.addEventListener("push", (event) => {
       body: message.body,
       lang: message.lang,
       icon: "/icon-192.png",
-      tag: "clock-out", // the second reminder takes the place of the first
+      tag: message.tag || "clock-out", // a newer message takes the place of an older one of its kind
       renotify: true,
     }),
   );

@@ -1,10 +1,11 @@
 import type { ClockScope } from "@/lib/work-scope";
 import type { Shift } from "@/lib/database.types";
+import type { WorkerRoster } from "@/lib/roster";
 
 export type OpenRecord = { shift: Shift; packageName: string; subPackageName: string; clockInAt: string };
 
 /** What a phone keeps to work without internet. The ticket lets it send its clockings later, and nothing else. */
-export type WorkerCopy = ClockScope & { ticket: string; id: string; name: string; code: string; hasFace: boolean; openRecord: OpenRecord | null };
+export type WorkerCopy = ClockScope & { ticket: string; id: string; name: string; code: string; hasFace: boolean; openRecord: OpenRecord | null; /** Not in a copy from before there was a roster. */ roster?: WorkerRoster };
 export type KioskCopy = ClockScope & {
   ticket: string;
   name: string;

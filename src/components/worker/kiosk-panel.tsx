@@ -4,12 +4,13 @@ import { LoaderCircle, LogIn, LogOut, ScanFace, Search, TriangleAlert } from "lu
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
-  closeWorkerPages, findByFace, findByText, type FoundName, type KioskAnswer, type KioskPerson, logoutKiosk, openPerson, submitKioskClock,
+  closeWorkerPages, findByFace, findByText, type FoundName, type KioskAnswer, type KioskPerson, logoutKiosk, openPerson, readRosterHere, submitKioskClock,
 } from "@/app/worker/kiosk/actions";
 import { Brand } from "@/components/brand";
 import { type ClockChoice, ClockFields, clockForm, isComplete, NO_CHOICE, NOT_KEPT, ReceiptCard, recordOf, Row, SwapButton, WARNING } from "@/components/worker/clock-panel";
 import { FaceCamera } from "@/components/worker/face-camera";
 import { LanguagePicker } from "@/components/worker/language";
+import { RosterCards } from "@/components/worker/roster-cards";
 import { NoInternet, SavedHere, WaitingNote } from "@/components/worker/waiting";
 import type { ClockResult, Receipt } from "@/lib/clocking";
 import { type Capture, loadFaceApi } from "@/lib/face-client";
@@ -20,7 +21,9 @@ import type { Phrase } from "@/lib/i18n/phrases";
 import {
   keepClocking, phoneNow, readCopy, recordNow, refreshOfflineCopy, searchPeople, UNKNOWN_RECORD, useBackOnline, useWaiting, withinTime,
 } from "@/lib/offline-client";
+import type { ActionResult } from "@/lib/action-result";
 import type { KioskCopy } from "@/lib/offline-types";
+import type { RosterCard } from "@/lib/roster";
 import { cn } from "@/lib/utils";
 
 type Step =
@@ -175,7 +178,7 @@ export function KioskPanel({ name, packages, workerSignedIn, offline }: Props) {
   }
 
   function show(person: KioskPerson, capture: Capture | null, error?: string) {
-    setChoice((c) => withOnlyChoices(person, c));
+    setChoice((c) => withOnlyChoices(person, c === NO_CHOICE ? (person.roster?.now.planned ?? c) : c));
     setStep({ name: "person", person, capture, error });
   }
 
@@ -194,6 +197,17 @@ export function KioskPanel({ name, packages, workerSignedIn, offline }: Props) {
     if (!answer) return;
     if (answer.person) show(answer.person, capture);
     else ready(CANNOT_CLOCK);
+  }
+
+  /** The same person stays on the screen, with what is left to read. */
+  async function readRoster(person: KioskPerson, capture: Capture | null, days: RosterCard["days"]): Promise<ActionResult> {
+    const mine = turn.current;
+    const answer = await withinTime(readRosterHere(person.id, days));
+    if (mine !== turn.current) return { ok: true };
+    if (answer.state === "signed-out") signedOut();
+    if (answer.state === "error") return { ok: false, error: answer.error };
+    if (answer.state === "ok" && answer.person) setStep({ name: "person", person: answer.person, capture, error: answer.current ? undefined : "Your roster has changed. Read it again." });
+    return { ok: true };
   }
 
   async function send(person: KioskPerson, capture: Capture, acceptFlag: boolean) {
@@ -365,6 +379,7 @@ export function KioskPanel({ name, packages, workerSignedIn, offline }: Props) {
           <p className="font-mono text-lg text-muted-foreground">{p.code}</p>
         </div>
         {error && <p role="alert" className="notice-bad">{say(error)}</p>}
+        {p.roster && <RosterCards cards={p.roster.cards} onRead={(days) => readRoster(p, capture, days)} />}
         {!p.hasFace ? (
           <p role="alert" className="rounded-xl border-2 border-caution bg-card p-5 text-lg font-semibold">
             {t("Your face is not enrolled yet. Ask your supervisor to help you sign in once with your Worker ID and PIN.")}
@@ -380,7 +395,7 @@ export function KioskPanel({ name, packages, workerSignedIn, offline }: Props) {
                 <Row label={t("Area")}>{open.subPackageName}</Row>
               </dl>
             ) : (
-              <ClockFields packages={p.packages} subPackages={p.subPackages} choice={choice} onChange={(c) => setChoice(withOnlyChoices(p, c))} />
+              <ClockFields packages={p.packages} subPackages={p.subPackages} now={p.roster?.now} choice={choice} onChange={(c) => setChoice(withOnlyChoices(p, c))} />
             )}
             <button
               type="button"

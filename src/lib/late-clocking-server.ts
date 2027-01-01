@@ -11,7 +11,9 @@ import { getKiosk, isKioskSession } from "@/lib/kiosk-session";
 import type { LateAnswer, OfflineCopy, OpenRecord } from "@/lib/offline-types";
 import { loadPackages } from "@/lib/reference-data";
 import { createServiceClient } from "@/lib/supabase/service";
+import { getTranslator } from "@/lib/i18n/server";
 import { clockScope } from "@/lib/work-scope";
+import { loadWorkerRosterSafely } from "@/lib/worker-roster";
 import { getWorker, loadAnyWorker, signingKey } from "@/lib/worker-session";
 
 // ---------------------------------------------------------------- what a phone keeps
@@ -58,6 +60,7 @@ export async function offlineCopy(): Promise<OfflineCopy> {
       code: mine.worker_code,
       hasFace: mine.face_descriptor !== null,
       openRecord: openRecord((await openLogs(mine.id))[0], lists),
+      roster: await loadWorkerRosterSafely(mine.id, (await getTranslator()).language),
     },
     kiosk: kiosk && (await kioskCopy(kiosk, lists)),
     now: Date.now(),

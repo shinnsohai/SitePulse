@@ -5,7 +5,10 @@ import type { AttendanceStatus, Shift } from "@/lib/database.types";
 import { sgTimestamp } from "@/lib/dates";
 import { identifyDevice, recordDevice } from "@/lib/device";
 import { type LateReason, MAX_SHIFT_HOURS, placeLate, withMissed, withoutMissed } from "@/lib/late-clocking";
+import { loadList } from "@/lib/reference-data";
+import { rosteredPlace } from "@/lib/roster";
 import { createServiceClient } from "@/lib/supabase/service";
+import { loadPlan } from "@/lib/worker-roster";
 import type { SignedInWorker } from "@/lib/worker-session";
 
 export const TRY_AGAIN = "Could not save. Check your connection and try again.";
@@ -28,6 +31,8 @@ export type Receipt = {
   faceScore: number | null;
   status: AttendanceStatus;
   totalHours: number | null;
+  /** Clocked in at another place than the roster says. */
+  elsewhere: boolean;
 };
 
 export type ClockResult =
@@ -93,6 +98,9 @@ export async function saveClocking(
 
   const now = late?.at ?? new Date();
   const at = now.toISOString();
+  const plan = type === "in" ? await loadPlan(worker.id, now, shift) : null;
+  const onRoster = rosteredPlace(plan, { shift, packageId: pkg.id, subPackageId: sub.id });
+  const elsewhere = onRoster === "elsewhere";
   const decision = decideClock({
     now,
     shift,
@@ -102,6 +110,7 @@ export async function saveClocking(
     enrolledFace: worker.face_descriptor,
     liveFace: parseDescriptor(form.get("descriptor")),
     late: late?.reasons,
+    elsewhere,
   });
   if (!late && decision.askAgain && form.get("acceptFlag") !== "yes") {
     return { state: "warning", reasons: decision.reasons, distance: decision.distance };
@@ -154,6 +163,7 @@ export async function saveClocking(
       totalHours = data.total_hours;
     } else {
       await flagMissedClockOuts(worker.id);
+      const roleId = onRoster && onRoster !== "elsewhere" ? onRoster.role_id : undefined;
       const { data, error } = await db.from("attendance_logs").insert({
         worker_id: worker.id,
         trade: worker.trade,
@@ -161,7 +171,10 @@ export async function saveClocking(
         shift,
         package_id: pkg.id,
         sub_package_id: sub.id,
-        package_unassigned: worker.packages.length > 0 && !worker.packages.includes(pkg.code),
+        role: roleId ? ((await loadList("trades")).find((t) => t.id === roleId)?.name ?? null) : null,
+        rostered: elsewhere ? plan!.map(({ shift, package_id, sub_package_id, role_id }) => ({ shift, package_id, sub_package_id, role_id })) : null,
+        // The roster may send someone to any package.
+        package_unassigned: (onRoster === null || elsewhere) && worker.packages.length > 0 && !worker.packages.includes(pkg.code),
         clock_in_at: at,
         clock_in_key: key,
         clock_in_lat: lat,
@@ -205,6 +218,7 @@ export async function saveClocking(
         faceScore: decision.faceDistance,
         status: decision.status,
         totalHours,
+        elsewhere,
       },
     };
   } catch (e) {

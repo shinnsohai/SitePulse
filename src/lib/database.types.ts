@@ -134,6 +134,12 @@ export type AttendanceLog = {
   status: AttendanceStatus;
   flag_reason: string | null;
   missed_clock_out: boolean;
+  /** The work done, when there is a roster. Empty without one, and until an admin confirms it for someone who worked elsewhere. */
+  role: string | null;
+  /** What the worker was told, when they clocked in somewhere else. */
+  rostered: RosterPlace[] | null;
+  role_confirmed_at: string | null;
+  role_confirmed_by_name: string | null;
   /** When an admin last approved other times than the clocked ones. */
   corrected_at: string | null;
   created_at: string;
@@ -667,6 +673,70 @@ export type TimecardApproval = {
   reopen_reason: string | null;
 };
 
+type Translations<K extends string> = Partial<Record<K | `${K}_bn` | `${K}_ta` | `${K}_zh`, string>>;
+/** One place on a worker's day, as it was published. What is empty is left out. */
+export type RosterPlace = {
+  shift: Shift;
+  package_id: string;
+  sub_package_id?: string;
+  role_id?: string;
+  contact?: string;
+  note?: string;
+  briefing?: { place?: string; contact?: string } & Translations<"precautions">;
+  day_note?: Translations<"note">;
+};
+export type RosterDay = {
+  worker_id: string;
+  day: string;
+  plan: RosterPlace[];
+  /** The worker had been told something else before. */
+  is_change: boolean;
+  published_at: string;
+  published_by_name: string | null;
+  read_at: string | null;
+  /** The kiosk where it was read. */
+  read_on: string | null;
+};
+/** A place that an admin plans. Workers see it once it is published. */
+export type PlannedPlace = { id: string; shift: Shift; package_id: string; sub_package_id: string | null; role_id: string | null; contact: string | null; note: string | null };
+export type RosterBoardRow = {
+  worker_id: string;
+  worker_code: string;
+  worker_name: string;
+  trade: string | null;
+  places: PlannedPlace[];
+  /** The first three wait to be published. "gone" was told to be off the roster. */
+  state: "new" | "changed" | "removed" | "sent" | "gone";
+  published_at: string | null;
+  published_by_name: string | null;
+  read_at: string | null;
+  read_on: string | null;
+};
+export type PackageBriefing = {
+  package_id: string;
+  place: string | null;
+  contact: string | null;
+  precautions: string | null;
+  precautions_bn: string | null;
+  precautions_ta: string | null;
+  precautions_zh: string | null;
+};
+export type RosterNote = { day: string; package_id: string; note: string; note_bn: string | null; note_ta: string | null; note_zh: string | null };
+export type RoleToConfirm = {
+  id: string;
+  worker_id: string;
+  worker_code: string;
+  worker_name: string;
+  trade: string | null;
+  attendance_date: string;
+  shift: Shift;
+  clock_in_at: string;
+  package_name: string;
+  sub_package_name: string;
+  package_id: string;
+  rostered: RosterPlace[];
+};
+
 /** One field that an admin changed. A hidden one says that it changed, not from what to what. */
 export type AdminLogChange = { field: string; from?: unknown; to?: unknown; hidden?: true };
 export type AdminLogItem = {
@@ -752,6 +822,9 @@ export type Database = {
         | "clock_in_at"
         | "status"
       >;
+      roster_days: Table<RosterDay, "worker_id" | "day" | "plan" | "is_change" | "published_at">;
+      package_briefings: Table<PackageBriefing, "package_id">;
+      roster_notes: Table<RosterNote, "day" | "package_id" | "note">;
       held_clockings: Table<HeldClocking, "key" | "worker_id" | "side" | "at" | "reason">;
       kiosks: Table<Kiosk, "code" | "name" | "pass_hash">;
       kiosk_packages: Table<{ kiosk_id: string; package_id: string }, "kiosk_id" | "package_id">;
@@ -798,10 +871,28 @@ export type Database = {
       still_clocked_in: { Row: StillClockedIn; Relationships: [] };
       device_alerts_report: { Row: DeviceAlertRow; Relationships: [] };
       location_alerts: { Row: LocationAlert; Relationships: [] };
+      roles_to_confirm: { Row: RoleToConfirm; Relationships: [] };
       held_clockings_report: { Row: HeldClockingRow; Relationships: [] };
       ppe_report: { Row: PpeReportRow; Relationships: [] };
     };
     Functions: {
+      roster_board: { Args: { p_day: string }; Returns: RosterBoardRow[] };
+      roster_week: { Args: { p_from: string }; Returns: { day: string; workers: number; to_publish: number; unread: number }[] };
+      assign_roster: {
+        Args: { p_day: string; p_workers: string[]; p_shift: Shift; p_package: string; p_sub_package?: string; p_role?: string; p_contact?: string; p_note?: string; p_replace: boolean };
+        Returns: number;
+      };
+      edit_roster: { Args: { p_id: string; p_shift: Shift; p_package: string; p_sub_package?: string; p_role?: string; p_contact?: string; p_note?: string }; Returns: undefined };
+      remove_roster: { Args: { p_ids: string[] }; Returns: number };
+      copy_roster: { Args: { p_from: string; p_to: string }; Returns: { copied: number; on_leave: number; kept: number; left_out: number }[] };
+      publish_roster: { Args: { p_days: string[] }; Returns: { worker_id: string; day: string; is_change: boolean }[] };
+      save_package_briefing: {
+        Args: { p_package: string; p_place: string; p_contact: string; p_precautions: string; p_precautions_bn: string; p_precautions_ta: string; p_precautions_zh: string };
+        Returns: undefined;
+      };
+      save_roster_note: { Args: { p_day: string; p_package: string; p_note: string; p_note_bn: string; p_note_ta: string; p_note_zh: string }; Returns: undefined };
+      read_roster: { Args: { p_worker: string; p_day: string; p_published_at: string; p_kiosk?: string }; Returns: boolean };
+      confirm_role: { Args: { p_log: string; p_role: string }; Returns: undefined };
       my_companies: { Args: Record<never, never>; Returns: string[] };
       set_admin_companies: { Args: { p_admin: string; p_all: boolean; p_companies: string[] }; Returns: undefined };
       move_workers: { Args: { p_workers: string[]; p_trade: string }; Returns: number };

@@ -28,11 +28,14 @@ import type { Phrase } from "@/lib/i18n/phrases";
 import { cn } from "@/lib/utils";
 import { keepClocking, phoneNow, recordNow, refreshOfflineCopy, UNKNOWN_RECORD, useBackOnline, useWaiting, withinTime } from "@/lib/offline-client";
 import type { OpenRecord } from "@/lib/offline-types";
+import { isElsewhere, type RosterNow } from "@/lib/roster";
 import type { ClockScope } from "@/lib/work-scope";
 
 type Props = ClockScope & {
   worker: { id: string; name: string };
   openRecord: OpenRecord | null;
+  /** The worker's places on the roster now. */
+  now?: RosterNow;
   /** The worker's own latest clockings outside the site, newest first. */
   alerts: Pick<LocationAlert, "log_id" | "side" | "at" | "distance_m" | "package_name">[];
   /** Shown above the form, but not during a scan. */
@@ -60,18 +63,20 @@ type Step =
   | { name: "done"; receipt: Receipt }
   | { name: "kept"; type: "in" | "out"; at: number };
 
-export function ClockPanel({ worker, packages, subPackages, openRecord: known, alerts, children, below, offline = false }: Props) {
+export function ClockPanel({ worker, packages, subPackages, openRecord: known, now, alerts, children, below, offline = false }: Props) {
   const { t, say, dateTime } = useTranslator();
   const router = useRouter();
   const [step, setStep] = useState<Step>({ name: "form" });
-  const [choice, setChoice] = useState<ClockChoice>(NO_CHOICE);
+  // Until the worker chooses, it is what the roster says.
+  const [chosen, setChoice] = useState<ClockChoice | null>(null);
+  const choice = chosen ?? now?.planned ?? NO_CHOICE;
   const position = useRef<Promise<PhonePosition> | null>(null);
   const waiting = useWaiting(() => !offline && startTransition(() => router.refresh())).filter((w) => w.workerId === worker.id);
   // Without internet, what this phone knows may be old: the worker may have clocked on another one since.
   const [swapped, setSwapped] = useState(false);
   const shown = recordNow(known, waiting, worker.id);
   const openRecord = swapped ? (shown ? null : UNKNOWN_RECORD) : shown;
-  useBackOnline(offline && step.name === "form" && choice === NO_CHOICE && !swapped, () => window.location.replace("/worker"));
+  useBackOnline(offline && step.name === "form" && chosen === null && !swapped, () => window.location.replace("/worker"));
 
   const type = openRecord ? "out" : "in";
   const ready = openRecord !== null || isComplete(choice);
@@ -133,7 +138,7 @@ export function ClockPanel({ worker, packages, subPackages, openRecord: known, a
       <SavedHere
         type={step.type} at={step.at}
         onDone={() => {
-          setChoice(NO_CHOICE);
+          setChoice(null);
           setSwapped(false);
           setStep({ name: "form" });
         }}
@@ -224,7 +229,7 @@ export function ClockPanel({ worker, packages, subPackages, openRecord: known, a
       <ReceiptCard
         receipt={step.receipt}
         onDone={() => {
-          setChoice(NO_CHOICE);
+          setChoice(null);
           backToForm();
         }}
       />
@@ -246,7 +251,7 @@ export function ClockPanel({ worker, packages, subPackages, openRecord: known, a
           <Row label={t("Area")}>{openRecord.subPackageName}</Row>
         </dl>
       ) : (
-        <ClockFields packages={packages} subPackages={subPackages} choice={choice} onChange={setChoice} />
+        <ClockFields packages={packages} subPackages={subPackages} now={now} choice={choice} onChange={setChoice} />
       )}
 
       <button
@@ -331,7 +336,7 @@ export async function clockForm(p: { type: "in" | "out"; choice: ClockChoice; wh
 }
 
 /** Shift, package and area for clocking in. */
-export function ClockFields({ packages, subPackages, choice, onChange }: ClockScope & { choice: ClockChoice; onChange: (choice: ClockChoice) => void }) {
+export function ClockFields({ packages, subPackages, now, choice, onChange }: ClockScope & { now?: RosterNow; choice: ClockChoice; onChange: (choice: ClockChoice) => void }) {
   const { t } = useTranslator();
   const { shift, packageId, subPackageId } = choice;
   const ownFirst = <T extends { assigned: boolean }>(list: T[]) => list.toSorted((a, b) => Number(b.assigned) - Number(a.assigned));
@@ -403,6 +408,11 @@ export function ClockFields({ packages, subPackages, choice, onChange }: ClockSc
           ))}
         </select>
       </label>
+      {isElsewhere(now, choice) && (
+        <p role="status" className="rounded-xl border-2 border-caution bg-card p-4 text-lg font-semibold">
+          {t("This is not your place on the roster. You can still clock in. Your supervisor will see it.")}
+        </p>
+      )}
     </>
   );
 }
@@ -449,6 +459,9 @@ export function ReceiptCard({ receipt: r, who, onDone }: { receipt: Receipt; who
             <p>{t(isIn ? "Your clock-in is saved. Your supervisor has been told about the location." : "Your clock-out is saved. Your supervisor has been told about the location.")}</p>
           </div>
         )}
+        {r.elsewhere && (
+          <p role="alert" className="border-b-2 border-caution p-5 text-lg font-semibold">{t("You clocked in at another place than your roster says. Your supervisor has been told.")}</p>
+        )}
         <dl className="space-y-3 p-5 text-lg">
           {who && <p className="font-heading text-2xl font-semibold">{who}</p>}
           <Row label={t("Time")}>{dateTime(r.at)}</Row>
@@ -476,7 +489,7 @@ export function ReceiptCard({ receipt: r, who, onDone }: { receipt: Receipt; who
           </Row>
           <Row label={t("Face check")}>{t(r.faceMatched ? "Matched" : "Not matched")}</Row>
         </dl>
-        {flagged && (r.withinFence || !r.faceMatched) && (
+        {flagged && ((r.withinFence && !r.elsewhere) || !r.faceMatched) && (
           <p className="border-t-2 border-caution p-5 text-lg font-semibold">{t("Your supervisor will check this record.")}</p>
         )}
       </div>

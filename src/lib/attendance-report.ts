@@ -18,6 +18,7 @@ export const FLAGS = {
   missed: { label: "Missed clock-out", words: ["Missed Clock Out"] },
   clock: { label: "Phone clock changed", words: ["Phone Clock Changed"] },
   late: { label: "Sent late", words: ["Sent Late"] },
+  roster: { label: "Not as rostered", words: ["Not as Rostered"] },
 } as const;
 export type FlagKey = keyof typeof FLAGS;
 const FLAG_KEYS = Object.keys(FLAGS) as FlagKey[];

@@ -75,3 +75,19 @@ export function Field({ label, hint, ...input }: { label: string; hint?: string 
     </div>
   );
 }
+
+export function TextArea({ label, ...props }: { label: string } & React.ComponentProps<"textarea">) {
+  const id = useId();
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <textarea
+        id={id}
+        rows={3}
+        maxLength={500}
+        className="w-full rounded-lg border border-input bg-card px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+        {...props}
+      />
+    </div>
+  );
+}

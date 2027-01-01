@@ -98,6 +98,8 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
                     {r.worker_code}
                     {r.trade && `, ${r.trade}`}
                   </p>
+                  {r.role && r.role !== r.trade && <p className="text-xs text-muted-foreground">Worked as {r.role}</p>}
+                  {r.rostered && !r.role && <p className="text-xs text-muted-foreground">Role to confirm</p>}
                 </TableCell>
                 <TableCell>{formatDay(r.attendance_date)}</TableCell>
                 <TableCell>{r.shift}</TableCell>

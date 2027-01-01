@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchColumns, parseFilters, type ReportFilters } from "@/lib/attendance-report";
-import type { CertificateRow, CorrectionRow, Database, DetailReportRow, DeviceAlertRow, DocumentExpiry, FaceChangeRow, HeldClockingRow, LeaveRow, LocationAlert, PpeReportRow, StillClockedIn } from "@/lib/database.types";
+import type { CertificateRow, CorrectionRow, Database, DetailReportRow, DeviceAlertRow, DocumentExpiry, FaceChangeRow, HeldClockingRow, LeaveRow, LocationAlert, PpeReportRow, StillClockedIn, RoleToConfirm } from "@/lib/database.types";
 import { addDays } from "@/lib/dates";
 import { WARN_DAYS } from "@/lib/expiry";
 import { fetchAll } from "@/lib/fetch-all";
@@ -93,6 +93,13 @@ export async function loadHeldClockings(supabase: SupabaseClient<Database>): Pro
   if (error) throw new Error(`Could not load offline clockings: ${error.message}`);
   const links = await signPhotos(supabase, FACE_BUCKET, data.map((c) => c.photo_url));
   return { clockings: data.map((c) => ({ ...c, photoLink: links[c.photo_url ?? ""] ?? null })), total: count ?? data.length };
+}
+
+/** Clock-ins at another place than the roster said, whose role nobody has confirmed. */
+export async function loadRolesToConfirm(supabase: SupabaseClient<Database>): Promise<{ roles: RoleToConfirm[]; total: number }> {
+  const { data, count, error } = await supabase.from("roles_to_confirm").select("*", { count: "exact" }).order("clock_in_at").limit(ALERTS_SHOWN);
+  if (error) throw new Error(`Could not load the roles to confirm: ${error.message}`);
+  return { roles: data, total: count ?? data.length };
 }
 
 /** Leave that nobody has decided, oldest request first. */

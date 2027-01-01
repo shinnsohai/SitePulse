@@ -9,9 +9,13 @@ import { type ClockResult, saveClocking } from "@/lib/clocking";
 import { identifyDevice } from "@/lib/device";
 import { clearMatch, DESCRIPTOR_LENGTH } from "@/lib/face-match";
 import { endKioskSession, getKiosk, startKioskSession } from "@/lib/kiosk-session";
+import { sgDate } from "@/lib/dates";
+import { getTranslator } from "@/lib/i18n/server";
 import { loadPackages } from "@/lib/reference-data";
+import { cardsToShow, type RosterCard, type RosterNow, withRoster } from "@/lib/roster";
 import { createServiceClient } from "@/lib/supabase/service";
 import { type ClockScope, clockScope } from "@/lib/work-scope";
+import { loadWorkerRosterSafely, markRead } from "@/lib/worker-roster";
 import { endWorkerSession, loadWorker } from "@/lib/worker-session";
 
 const TRY_AGAIN = "Could not connect. Check the signal and try again.";
@@ -57,7 +61,7 @@ export async function closeWorkerPages() {
   await endWorkerSession();
 }
 
-export type KioskPerson = ClockScope & { id: string; code: string; name: string; hasFace: boolean; openRecord: OpenRecord | null };
+export type KioskPerson = ClockScope & { id: string; code: string; name: string; hasFace: boolean; openRecord: OpenRecord | null; /** Not from the phone's own list. */ roster?: { cards: RosterCard[]; now: RosterNow } };
 export type KioskAnswer<T> = ({ state: "ok" } & T) | { state: "signed-out" } | { state: "error"; error: string };
 
 /** Everything a kiosk asks for starts with its own sign-in. */
@@ -74,9 +78,14 @@ async function onKiosk<T>(ask: (kiosk: NonNullable<Awaited<ReturnType<typeof get
 async function loadPerson(workerId: string, kioskPackages: string[]): Promise<KioskPerson | null> {
   const worker = await loadWorker(workerId);
   if (!worker) return null;
-  const [open, { packages, subPackages }] = await Promise.all([getOpenRecord(worker.id), loadPackages()]);
+  const { language } = await getTranslator();
+  const [open, { packages, subPackages }, roster] = await Promise.all([getOpenRecord(worker.id), loadPackages(), loadWorkerRosterSafely(worker.id, language)]);
+  const scope = clockScope(worker, packages.filter((p) => kioskPackages.includes(p.id)), subPackages.filter((s) => kioskPackages.includes(s.package_id)));
+  const at = new Date();
+  const { now, ...choices } = withRoster(scope, roster, at);
   return {
-    ...clockScope(worker, packages.filter((p) => kioskPackages.includes(p.id)), subPackages.filter((s) => kioskPackages.includes(s.package_id))),
+    ...choices,
+    roster: { cards: cardsToShow(roster.cards, sgDate(at)), now },
     id: worker.id,
     code: worker.worker_code,
     name: worker.full_name,
@@ -116,6 +125,16 @@ export async function findByText(text: string): Promise<KioskAnswer<{ people: Fo
 /** A chosen worker, with whether they are at work now. */
 export async function openPerson(workerId: string): Promise<KioskAnswer<{ person: KioskPerson | null }>> {
   return onKiosk(async (kiosk) => ({ person: z.uuid().safeParse(workerId).success ? await loadPerson(workerId, kiosk.packageIds) : null }));
+}
+
+const daysSchema = z.array(z.object({ day: z.iso.date(), publishedAt: z.string().max(40) })).min(1).max(40);
+/** The person as they are now, and whether the roster was still the one on the screen. Admins see that it was read on this kiosk. */
+export async function readRosterHere(workerId: string, days: RosterCard["days"]): Promise<KioskAnswer<{ person: KioskPerson | null; current: boolean }>> {
+  return onKiosk(async (kiosk) => {
+    const id = z.uuid().parse(workerId);
+    const current = await markRead(id, daysSchema.parse(days), kiosk.name);
+    return { person: await loadPerson(id, kiosk.packageIds), current };
+  });
 }
 
 /** The face is checked against this worker again, so a wrong choice is asked about and flagged. */

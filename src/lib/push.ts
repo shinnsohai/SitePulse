@@ -1,10 +1,9 @@
 import "server-only";
 import { generateVAPIDKeys, sendNotification } from "web-push";
 import { formatTime } from "@/lib/dates";
-import { LANGUAGE_CODES } from "@/lib/i18n/translator";
 import { PHRASES } from "@/lib/i18n/phrases";
-import { createTranslator } from "@/lib/i18n/translator";
-import { deliver } from "@/lib/reminders";
+import { createTranslator, LANGUAGE_CODES, type Translator } from "@/lib/i18n/translator";
+import { deliver, sendEach } from "@/lib/reminders";
 import { createServiceClient } from "@/lib/supabase/service";
 
 type Keys = { publicKey: string; privateKey: string };
@@ -51,6 +50,50 @@ export async function loadReminderSetup(workerId: string): Promise<{ publicKey: 
   }
 }
 
+type Phone = { endpoint: string; p256dh: string; auth: string; language: string };
+type Message = { title: string; body: string; tag?: string };
+/** Sends one message in the language of the phone. It is given up after `hours`. */
+function sendTo(phone: Phone, { origin, keys, hours }: { origin: string; keys: Keys; hours: number }, write: (translator: Translator) => Message) {
+  const language = LANGUAGE_CODES.find((l) => l === phone.language) ?? "en";
+  const translator = createTranslator(
+    language,
+    language === "en" ? {} : Object.fromEntries(Object.entries(PHRASES).map(([english, p]) => [english, p[language]])),
+  );
+  return sendNotification(
+    { endpoint: phone.endpoint, keys: { p256dh: phone.p256dh, auth: phone.auth } },
+    JSON.stringify({ ...write(translator), lang: language }),
+    { vapidDetails: { subject: origin, ...keys }, TTL: hours * 60 * 60, urgency: "high", timeout: 10_000 },
+  );
+}
+
+/** Tells workers that their roster is published or has changed. Those without notifications see it in the app. */
+export async function sendRosterNews(news: { worker_id: string; day: string; is_change: boolean }[], origin: string) {
+  const db = createServiceClient();
+  const workers = [...new Set(news.map((n) => n.worker_id))];
+  // In parts, since the names of all workers do not fit in one address.
+  const parts = Array.from({ length: Math.ceil(workers.length / 100) }, (_, i) => workers.slice(i * 100, (i + 1) * 100));
+  const [keys, ...found] = await Promise.all([
+    pushKeys(),
+    ...parts.map((part) => db.from("push_subscriptions").select("endpoint, worker_id, p256dh, auth, language").in("worker_id", part)),
+  ]);
+  const phones = found.flatMap(({ data, error }) => {
+    if (error) throw new Error(`Could not find the phones: ${error.message}`);
+    return data;
+  });
+  const results = await sendEach(phones, (phone) => {
+    const mine = news.filter((n) => n.worker_id === phone.worker_id).sort((a, b) => a.day.localeCompare(b.day));
+    return sendTo(phone, { origin, keys, hours: 12 }, ({ t, day }) => ({
+      title: t(mine.some((n) => n.is_change) ? "Your roster has changed" : "Your roster is ready"),
+      body: t("{day}: open the app to see where you work.", { day: mine.length > 1 ? `${day(mine[0].day)} - ${day(mine.at(-1)!.day)}` : day(mine[0].day) }),
+      tag: "roster",
+    }));
+  });
+  const gone = results.filter((r) => r.gone).map((r) => r.phone.endpoint);
+  if (gone.length === 0) return;
+  const { error } = await db.from("push_subscriptions").delete().in("endpoint", gone);
+  if (error) console.error("Could not tidy up after the roster messages", error);
+}
+
 /** Reminds everyone who is due. `origin`, an https address, tells the phone companies who is sending. */
 export async function sendClockReminders(origin: string): Promise<number> {
   const db = createServiceClient();
@@ -59,27 +102,12 @@ export async function sendClockReminders(origin: string): Promise<number> {
   if (error) throw new Error(`Could not find who to remind: ${error.message}`);
   if (due.length === 0) return 0;
 
-  const { sent, failed, gone, missed } = await deliver(due, (phone) => {
-    const language = LANGUAGE_CODES.find((l) => l === phone.language) ?? "en";
-    const { t } = createTranslator(
-      language,
-      language === "en" ? {} : Object.fromEntries(Object.entries(PHRASES).map(([english, p]) => [english, p[language]])),
-    );
-    return sendNotification(
-      { endpoint: phone.endpoint, keys: { p256dh: phone.p256dh, auth: phone.auth } },
-      JSON.stringify({
-        title: t("You are still clocked in"),
-        body: t("You clocked in at {time}. Clock out if you have finished work.", { time: formatTime(phone.clock_in_at) }),
-        lang: language,
-      }),
-      {
-        vapidDetails: { subject: origin, ...keys },
-        TTL: 2 * 60 * 60, // later than this, the next reminder or the missed clock-out has taken its place
-        urgency: "high",
-        timeout: 10_000,
-      },
-    );
-  });
+  const { sent, failed, gone, missed } = await deliver(due, (phone) =>
+    sendTo(phone, { origin, keys, hours: 2 }, ({ t }) => ({ // later than this, the next reminder or the missed clock-out has taken its place
+      title: t("You are still clocked in"),
+      body: t("You clocked in at {time}. Clock out if you have finished work.", { time: formatTime(phone.clock_in_at) }),
+    })),
+  );
   const cleaned = await Promise.all([
     ...(gone.length ? [db.from("push_subscriptions").delete().in("endpoint", gone)] : []),
     // Not sent after all, so the next run tries again.

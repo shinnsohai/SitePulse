@@ -5,20 +5,26 @@ import { Brand } from "@/components/brand";
 import { PageLoading } from "@/components/page-loading";
 import { ClockPanel } from "@/components/worker/clock-panel";
 import { KioskPanel } from "@/components/worker/kiosk-panel";
+import { RosterCards } from "@/components/worker/roster-cards";
 import { NoInternet } from "@/components/worker/waiting";
+import { sgDate } from "@/lib/dates";
 import { fetchFaceFilesEarly } from "@/lib/face-client";
 import { useTranslator } from "@/lib/i18n/client";
-import { readCopy, useBackOnline, useWaiting } from "@/lib/offline-client";
+import { phoneNow, readCopy, useBackOnline, useWaiting } from "@/lib/offline-client";
 import type { KioskCopy, WorkerCopy } from "@/lib/offline-types";
+import { cardsToShow, type RosterCard, withRoster } from "@/lib/roster";
 
 /** What the phone knows now. It changes when a clocking was sent. */
 async function look(): Promise<Exclude<Found, null>> {
   const [worker, kiosk] = await Promise.all([readCopy("worker"), readCopy("kiosk")]);
   if (kiosk && (new URLSearchParams(location.search).has("kiosk") || !worker)) return { kiosk };
-  return worker ? { worker } : "nobody";
+  if (!worker) return "nobody";
+  const at = new Date(phoneNow());
+  const roster = worker.roster ?? { cards: [], days: [] };
+  return { worker, cards: cardsToShow(roster.cards.map((c) => ({ ...c, isRead: true })), sgDate(at)), scope: withRoster(worker, roster, at) };
 }
 
-type Found = { kiosk: KioskCopy } | { worker: WorkerCopy } | "nobody" | null;
+type Found = { kiosk: KioskCopy } | { worker: WorkerCopy; cards: RosterCard[]; scope: ReturnType<typeof withRoster> } | "nobody" | null;
 
 export function OfflineScreen() {
   const { t } = useTranslator();
@@ -51,7 +57,7 @@ export function OfflineScreen() {
     return <KioskPanel name={found.kiosk.name} packages={found.kiosk.packages.map((p) => p.name)} workerSignedIn={false} offline={found.kiosk} />;
   }
   if (typeof found !== "object") return null;
-  const { worker } = found;
+  const { worker, cards, scope } = found;
   return (
     <>
       <NoInternet />
@@ -62,7 +68,9 @@ export function OfflineScreen() {
         </div>
       </header>
       <main className="mx-auto w-full max-w-md px-5 py-6">
-        <ClockPanel worker={worker} packages={worker.packages} subPackages={worker.subPackages} openRecord={worker.openRecord} alerts={[]} offline />
+        <ClockPanel worker={worker} {...scope} openRecord={worker.openRecord} alerts={[]} offline>
+          <RosterCards cards={cards} />
+        </ClockPanel>
       </main>
     </>
   );

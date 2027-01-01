@@ -4,7 +4,7 @@ import "server-only";
 export const waitMs = () => Number(process.env.DATABASE_WAIT_MS) || 10_000;
 
 // Database functions that may be given up on: they only read, or losing their answer does no harm.
-const MAY_GIVE_UP = new Set(["claim_login_attempt", "record_device", "timecards", "timecard_review_counts", "timecards_of_day", "my_companies"]);
+const MAY_GIVE_UP = new Set(["claim_login_attempt", "record_device", "timecards", "timecard_review_counts", "timecards_of_day", "my_companies", "roster_board", "roster_week"]);
 
 /**
  * Stops waiting for a database that does not answer, so that people see a message instead of

@@ -18,6 +18,8 @@ type Clocking = {
   liveFace: number[] | null;
   /** What else an admin should look at, for a clocking that the phone sent later. */
   late?: LateReason[];
+  /** They clock in at another place than the roster says. */
+  elsewhere?: boolean;
 };
 
 export type ClockDecision = {
@@ -48,7 +50,7 @@ export function decideClock(c: Clocking): ClockDecision {
   if (face === null) reasons.push("No Face Detected");
   else if (!faceMatched) reasons.push("Low Face Match");
 
-  const all = [...reasons, ...(c.late ?? [])];
+  const all = [...reasons, ...(c.elsewhere ? ["Not as Rostered"] : []), ...(c.late ?? [])];
   const newFlag = all.length > 0 && `Clock ${c.openRecord ? "Out" : "In"}: ${all.join(", ")}`;
   const flagReason = [c.openRecord?.flag_reason, newFlag].filter(Boolean).join("; ") || null;
   return {

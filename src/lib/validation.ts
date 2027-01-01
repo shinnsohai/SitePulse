@@ -209,6 +209,22 @@ export const kioskSchema = z.object({
   name: z.string().trim().min(1, "Enter a name for the kiosk.").max(80, "The name is too long."),
   packages: z.array(z.uuid()).min(1, "Choose at least one package.").max(200),
 });
+export const rosterPlaceSchema = z.object({
+  shift: z.enum(["Day", "Night"], "Choose Day or Night."),
+  package_id: z.uuid("Choose the package."),
+  sub_package_id: z.union([z.literal(""), z.uuid()]),
+  role_id: z.union([z.literal(""), z.uuid()]),
+  contact: z.string().trim().max(120, "The contact person is too long."),
+  note: z.string().trim().max(300, "The note is too long."),
+});
+const precautions = z.string().trim().max(1000, "The precautions are too long.");
+export const briefingSchema = z.object({
+  place: z.string().trim().max(300, "The place is too long."),
+  contact: z.string().trim().max(120, "The contact person is too long."),
+  precautions, precautions_bn: precautions, precautions_ta: precautions, precautions_zh: precautions,
+});
+const dayNote = z.string().trim().max(500, "The note is too long.");
+export const rosterNoteSchema = z.object({ note: dayNote, note_bn: dayNote, note_ta: dayNote, note_zh: dayNote });
 export const adminPasswordSchema = z.string().min(8, "The password needs at least 8 characters.").max(72, "The password is too long.");
 export const ADMIN_ROLES = ["admin", "super_admin"] as const;
 export const adminSchema = z.object({

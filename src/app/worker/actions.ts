@@ -30,6 +30,7 @@ import { waitMs } from "@/lib/supabase/patient-fetch";
 import { forWorker, type SheetCard } from "@/lib/timecard";
 import { loadSheets, toSignTag } from "@/lib/timecards";
 import { addedDaySchema, type CertificateInput, certificateSchema, correctionSchema, damageNoteSchema, detailReportSchema, leaveSchema, monthSchema, ownPinSchema, plainDigits, pushSubscriptionSchema, seenSchema, typedPin, workerPpeSchema } from "@/lib/validation";
+import { markRead } from "@/lib/worker-roster";
 import { endWorkerSession, getWorker, startWorkerSession } from "@/lib/worker-session";
 
 const SIGNED_OUT = "You have been signed out. Please sign in again.";
@@ -491,6 +492,23 @@ export async function markNoticeRead(noticeId: string, editedAt: string | null):
   }
   revalidatePath("/worker", "layout");
   return { ok: true };
+}
+
+const rosterDaysSchema = z.array(z.object({ day: z.iso.date(), publishedAt: z.string().max(40) })).min(1).max(40);
+/** `publishedAt` of each day tells which version was on their screen. */
+export async function markRosterRead(days: { day: string; publishedAt: string }[]): Promise<ActionResult> {
+  const worker = await getWorker();
+  if (!worker) return { ok: false, error: SIGNED_OUT };
+  const parsed = rosterDaysSchema.safeParse(days);
+  if (!parsed.success) return { ok: false, error: TRY_AGAIN };
+  try {
+    const current = await markRead(worker.id, parsed.data);
+    revalidatePath("/worker", "layout");
+    return current ? { ok: true } : { ok: false, error: "Your roster has changed. Read it again." };
+  } catch (error) {
+    console.error("markRosterRead failed", error);
+    return { ok: false, error: TRY_AGAIN };
+  }
 }
 
 /** A worker can only report PPE that is theirs and in use. */
