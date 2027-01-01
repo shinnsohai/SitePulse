@@ -865,4 +865,5 @@ The analysis above is from [getdesign.md](https://getdesign.md/mintlify/design-m
 - **Geist Mono** is for codes only, such as worker IDs.
 - **Chart colours:** Day `{colors.brand-warn}`, Night `{colors.slate}`, Clocked In `{colors.brand-tag}`, Completed `{colors.brand-annotate}`, Flagged `#b93a3a`.
 - **The sky gradient** appears on the start page only.
+- **The sign-in pages** carry the company's own look, from clarity.com.sg: navy `#1b224e`, orange `#f29c21` for small marks only (never behind white text), and a site photo under a navy tint.
 - **Movement** is adapted from [transitions.dev](https://transitions.dev), in `src/app/transitions.css`: 150–500ms, on a smooth ease-out, and none for people who asked their device for less. Pages never blur, because workers use old phones.

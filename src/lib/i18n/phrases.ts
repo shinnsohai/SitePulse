@@ -70,6 +70,12 @@ export const PHRASES = {
   "Worker ID": { bn: "কর্মী আইডি", ta: "பணியாளர் ஐடி", zh: "工人编号" },
   PIN: { bn: "পিন (PIN)", ta: "பின் (PIN)", zh: "密码 (PIN)" },
   "Sign in": { bn: "সাইন ইন", ta: "உள்நுழை", zh: "登录" },
+  "Admin sign in": { bn: "অ্যাডমিন সাইন ইন", ta: "நிர்வாகி உள்நுழைவு", zh: "管理员登录" },
+  "Engineering, construction and industrial manpower": { bn: "ইঞ্জিনিয়ারিং, নির্মাণ ও শিল্প জনবল", ta: "பொறியியல், கட்டுமானம் மற்றும் தொழில்துறை மனிதவளம்", zh: "工程、建筑与工业人力" },
+  "People deployed": { bn: "কর্মরত জনবল", ta: "பணியாளர்கள்", zh: "派遣人员" },
+  "Companies in the group": { bn: "গ্রুপের কোম্পানি", ta: "குழும நிறுவனங்கள்", zh: "集团公司" },
+  "Years of combined experience": { bn: "বছরের সম্মিলিত অভিজ্ঞতা", ta: "ஆண்டுகள் ஒருங்கிணைந்த அனுபவம்", zh: "年综合经验" },
+  "Certified and audited": { bn: "সনদপ্রাপ্ত ও নিরীক্ষিত", ta: "சான்றளிக்கப்பட்டு தணிக்கை செய்யப்பட்டது", zh: "已认证并通过审核" },
   "No ID or forgot your PIN? Ask your supervisor.": { bn: "আইডি নেই বা পিন ভুলে গেছেন? আপনার সুপারভাইজারকে জিজ্ঞাসা করুন।", ta: "ஐடி இல்லையா அல்லது பின் மறந்துவிட்டதா? உங்கள் மேற்பார்வையாளரிடம் கேளுங்கள்.", zh: "没有编号或忘记密码？请找您的主管。" },
   "We save your phone type, browser and internet address when you sign in and clock, so nobody can clock in for you. We delete them after 12 months.": {
     bn: "অন্য কেউ যেন আপনার হয়ে ক্লক ইন করতে না পারে, তাই সাইন ইন ও ক্লক করার সময় আমরা আপনার ফোনের ধরন, ব্রাউজার ও ইন্টারনেট ঠিকানা সেভ করি। 12 মাস পর এগুলো মুছে ফেলা হয়।",

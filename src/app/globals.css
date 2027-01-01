@@ -17,6 +17,8 @@
   --color-stop: var(--stop);
   --color-stop-foreground: var(--stop-foreground);
   --color-caution: var(--caution);
+  --color-brand-navy: var(--brand-navy);
+  --color-brand-orange: var(--brand-orange);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -69,6 +71,9 @@
   --stop: #b93a3a;
   --stop-foreground: #ffffff;
   --caution: #c37d0d;
+  /* The company's own colours, from clarity.com.sg: on the sign-in pages only. */
+  --brand-navy: #1b224e;
+  --brand-orange: #f29c21;
   --radius: 0.5rem;
 }
 

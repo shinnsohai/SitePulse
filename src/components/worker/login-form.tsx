@@ -50,7 +50,7 @@ export function WorkerLoginForm() {
         />
       </label>
       {error && <p role="alert" className={cn("notice-bad", pending && "is-trying")}>{say(error)}</p>}
-      <button type="submit" disabled={pending} className="btn-big h-20 w-full bg-primary text-2xl text-primary-foreground">
+      <button type="submit" disabled={pending} className="btn-big h-20 w-full bg-brand-navy text-2xl text-white">
         {pending && <LoaderCircle aria-hidden className="animate-spin" />} {t("Sign in")}
       </button>
       <p className="text-center text-base text-muted-foreground">{t("No ID or forgot your PIN? Ask your supervisor.")}</p>
