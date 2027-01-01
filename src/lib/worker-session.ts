@@ -10,7 +10,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 const COOKIE = "sitepulse_worker";
 const MAX_AGE_S = 16 * 60 * 60; // covers one long shift
 
-function signingKey() {
+export function signingKey() {
   const secret = process.env.WORKER_SESSION_SECRET || `sitepulse-worker:${supabaseServiceKey()}`;
   return createHash("sha256").update(secret).digest();
 }
@@ -47,7 +47,11 @@ export const getWorker = cache(async () => {
   } catch {
     return null;
   }
-  if (!workerId) return null;
+  return workerId ? loadWorker(workerId) : null;
+});
+
+/** What signing in and clocking need to know, or null for someone who is switched off. */
+export async function loadWorker(workerId: string) {
   const { data, error } = await createServiceClient()
     .from("workers")
     .select("id, worker_code, full_name, trade, packages, sub_packages, face_descriptor, face_reference_url, must_change_pin, pin_changed_at")
@@ -56,7 +60,8 @@ export const getWorker = cache(async () => {
     .maybeSingle();
   if (error) throw new Error(`Could not load worker: ${error.message}`);
   return data;
-});
+}
+export type SignedInWorker = NonNullable<Awaited<ReturnType<typeof loadWorker>>>;
 
 export async function requireWorker() {
   const worker = await getWorker();

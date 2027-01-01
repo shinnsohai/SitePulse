@@ -12,6 +12,7 @@ const fence = (within: boolean | null, uncertain: boolean) => (uncertain ? "Unce
 const deviceColumns = (side: "In" | "Out", d: ClockDevice | null) => ({
   [`${side} Phone`]: d ? `${d.device_type}; ${d.browser}` : "",
   [`${side} Phone ID`]: d ? shortDeviceId(d.device_id) : "",
+  [`${side} Kiosk`]: d?.kiosk ?? "",
   [`${side} New Phone`]: d ? yesNo(d.is_new) : "",
   [`${side} IP Address`]: d?.ip ?? "",
 });

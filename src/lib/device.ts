@@ -45,10 +45,11 @@ export async function identifyDevice(rawHints: FormDataEntryValue | null): Promi
 }
 
 /** Remembers the device for this worker and raises any alert. A failure is logged and never stops the worker. */
-export async function recordDevice(workerId: string, device: Device, clocking?: { logId: string; side: "in" | "out" }) {
+export async function recordDevice(workerId: string, device: Device, clocking?: { logId: string; side: "in" | "out"; kiosk?: string }) {
   const db = createServiceClient();
   const results = await Promise.all([
-    db.rpc("record_device", { p_worker_id: workerId, p_device_id: device.id, p_label: `${device.type}, ${device.browser}` }),
+    // A kiosk is nobody's own phone.
+    !clocking?.kiosk && db.rpc("record_device", { p_worker_id: workerId, p_device_id: device.id, p_label: `${device.type}, ${device.browser}` }),
     clocking &&
       db.from("clock_devices").insert({
         log_id: clocking.logId,
@@ -58,8 +59,9 @@ export async function recordDevice(workerId: string, device: Device, clocking?: 
         browser: device.browser,
         screen: device.screen,
         ip: device.ip,
+        ...(clocking.kiosk && { kiosk: clocking.kiosk }),
       }),
   ]);
   // Supabase returns its errors, even when it cannot be reached, so nothing is thrown here.
-  for (const result of results) if (result?.error) console.error("Could not record the device", result.error);
+  for (const result of results) if (result && result.error) console.error("Could not record the device", result.error);
 }

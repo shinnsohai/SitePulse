@@ -1,4 +1,4 @@
-import { LayoutDashboard } from "lucide-react";
+import { LayoutDashboard, MonitorSmartphone } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -22,6 +22,9 @@ export default async function WorkerLoginPage() {
         <WorkerLoginForm />
         <Link href="/admin/login" className="flex min-h-14 items-center justify-center gap-2 rounded-full border border-input px-5 text-lg font-semibold">
           <LayoutDashboard aria-hidden className="size-5 shrink-0" /> {t("Admin sign in")}
+        </Link>
+        <Link href="/worker/kiosk/login" className="flex min-h-12 items-center justify-center gap-2 text-base font-semibold underline underline-offset-4">
+          <MonitorSmartphone aria-hidden className="size-5 shrink-0" /> {t("Kiosk sign in")}
         </Link>
       </main>
     </SignInLayout>

@@ -1,10 +1,11 @@
 "use client";
 
-import { BadgeCheck, Building2, CalendarOff, ClipboardList, FileClock, HardHat, LayoutDashboard, LogOut, Megaphone, Menu, Package, PanelLeftClose, PanelLeftOpen, ScrollText, SlidersHorizontal, UserCog, UserRound, Users, Wrench } from "lucide-react";
+import { BadgeCheck, Building2, CalendarOff, ClipboardList, FileClock, HardHat, LayoutDashboard, LogOut, Megaphone, Menu, MonitorSmartphone, Package, PanelLeftClose, PanelLeftOpen, ScrollText, SlidersHorizontal, UserCog, UserRound, Users, Wrench } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { logoutAdmin } from "@/app/admin/actions";
+import { useAccess } from "@/components/admin/access";
 import { Brand } from "@/components/brand";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { SIDE_BAR_COOKIE } from "@/lib/side-bar";
@@ -21,6 +22,7 @@ const LINKS = [
   { href: "/admin/ppe", label: "PPE", icon: HardHat },
   { href: "/admin/notices", label: "Notices", icon: Megaphone },
   { href: "/admin/packages", label: "Packages", icon: Package },
+  { href: "/admin/kiosks", label: "Kiosks", icon: MonitorSmartphone, allCompanies: true },
   { href: "/admin/trades", label: "Trades", icon: Wrench },
   { href: "/admin/companies", label: "Companies", icon: Building2, onlySuper: true },
   { href: "/admin/admins", label: "Admins", icon: UserCog, onlySuper: true },
@@ -78,9 +80,10 @@ export function AdminNav({ alerts, name, isSuper, collapsed: initial }: Props & 
 
 function Links({ alerts, isSuper, collapsed, onChoose }: Omit<Props, "name"> & { collapsed?: boolean; onChoose?: () => void }) {
   const pathname = usePathname();
+  const { allCompanies } = useAccess();
   return (
     <nav aria-label="Admin" className="-mx-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1">
-      {LINKS.filter((l) => isSuper || !l.onlySuper).map(({ href, label, icon: Icon }) => {
+      {LINKS.filter((l) => (isSuper || !l.onlySuper) && (allCompanies || !l.allCompanies)).map(({ href, label, icon: Icon }) => {
         const active = pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`));
         return (
           <Link

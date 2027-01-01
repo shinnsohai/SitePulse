@@ -38,6 +38,7 @@ it("has a phrase for every message a worker can be sent", () => {
   const sentences = (source: string) => source.match(/"[A-Z][^"\n]*[.?]"/g)?.map((s) => s.slice(1, -1)) ?? [];
   const messages = [
     ...sentences(read("src/app/worker/actions.ts")),
+    ...["src/lib/clocking.ts", "src/app/worker/kiosk/actions.ts", "src/components/worker/kiosk-panel.tsx", "src/components/worker/kiosk-login-form.tsx"].flatMap((f) => sentences(read(f))),
     ...sentences(read("src/lib/geo-client.ts")),
     ...["pin-form", "enroll-face", "face-camera", "ppe-list", "correction-form", "my-attendance", "clock-panel", "my-details", "expiry-warnings", "notices", "my-leave", "clock-reminders", "my-timecard", "sign-reminder"].flatMap((f) =>
       sentences(read(`src/components/worker/${f}.tsx`)),

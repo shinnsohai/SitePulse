@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, CircleHelp, MapPin, Pencil, ScanFace, Smartphone, TriangleAlert, UserRound } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, CircleHelp, MapPin, MonitorSmartphone, Pencil, ScanFace, Smartphone, TriangleAlert, UserRound } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
@@ -169,6 +169,9 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
                   {r.corrected_at && (
                     <p className="mt-1"><Badge variant="outline"><Pencil aria-hidden /> Corrected</Badge></p>
                   )}
+                  {(r.clock_in_device?.kiosk || r.clock_out_device?.kiosk) && (
+                    <p className="mt-1"><Badge variant="outline" title={kioskWords(r)}><MonitorSmartphone aria-hidden /> Kiosk</Badge></p>
+                  )}
                   {(r.clock_in_device?.is_new || r.clock_out_device?.is_new) && (
                     <p className="mt-1"><Badge variant="outline"><Smartphone aria-hidden /> New phone</Badge></p>
                   )}
@@ -242,6 +245,9 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
     </>
   );
 }
+
+const kioskWords = (r: AttendanceReportRow) =>
+  [r.clock_in_device?.kiosk && `In: ${r.clock_in_device.kiosk}`, r.clock_out_device?.kiosk && `Out: ${r.clock_out_device.kiosk}`].filter(Boolean).join(", ");
 
 function locationOf(r: AttendanceReportRow): ShownLocation {
   const points: ShownLocation["points"] = [];
@@ -355,6 +361,7 @@ function Evidence(p: {
         <p className="flex items-start gap-1.5">
           <Smartphone aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span>
+            {p.device.kiosk && <strong className="font-semibold">Kiosk: {p.device.kiosk}. </strong>}
             {p.device.is_new && <strong className="font-semibold">New phone. </strong>}
             {p.device.device_type}, {p.device.browser}
             <span className="block text-xs text-muted-foreground">

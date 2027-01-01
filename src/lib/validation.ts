@@ -204,6 +204,11 @@ export const noticeSchema = z.object({
 export const companyNameSchema = text("company name", 120);
 
 export const adminNameSchema = text("name", 120);
+export const kioskSchema = z.object({
+  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9_-]{2,29}$/, "The Kiosk ID needs 3 to 30 letters or numbers, without spaces."),
+  name: z.string().trim().min(1, "Enter a name for the kiosk.").max(80, "The name is too long."),
+  packages: z.array(z.uuid()).min(1, "Choose at least one package.").max(200),
+});
 export const adminPasswordSchema = z.string().min(8, "The password needs at least 8 characters.").max(72, "The password is too long.");
 export const ADMIN_ROLES = ["admin", "super_admin"] as const;
 export const adminSchema = z.object({

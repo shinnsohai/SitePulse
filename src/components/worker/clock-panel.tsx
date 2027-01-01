@@ -12,11 +12,12 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { startTransition, useEffect, useRef, useState } from "react";
-import { type ClockResult, type Receipt, submitClock } from "@/app/worker/actions";
+import { submitClock } from "@/app/worker/actions";
 import { SuccessCheck } from "@/components/success-check";
 import { FaceCamera } from "@/components/worker/face-camera";
 import type { FlagReason } from "@/lib/clock-decision";
-import type { LocationAlert, Package, Shift, SubPackage } from "@/lib/database.types";
+import type { ClockResult, Receipt } from "@/lib/clocking";
+import type { LocationAlert, Shift } from "@/lib/database.types";
 import { readDevice } from "@/lib/device-client";
 import { type Capture, loadFaceApi } from "@/lib/face-client";
 import { formatDistance, mapsUrl, type Position } from "@/lib/geo";
@@ -24,6 +25,7 @@ import { getPosition } from "@/lib/geo-client";
 import { useTranslator } from "@/lib/i18n/client";
 import type { Phrase } from "@/lib/i18n/phrases";
 import { cn } from "@/lib/utils";
+import type { ClockScope } from "@/lib/work-scope";
 
 export type OpenRecord = {
   shift: Shift;
@@ -32,10 +34,7 @@ export type OpenRecord = {
   clockInAt: string;
 };
 
-type Props = {
-  /** `assigned` marks the worker's own packages and areas. */
-  packages: (Pick<Package, "id" | "name" | "site"> & { assigned: boolean })[];
-  subPackages: (Pick<SubPackage, "id" | "name" | "package_id"> & { assigned: boolean })[];
+type Props = ClockScope & {
   openRecord: OpenRecord | null;
   /** The worker's own latest clockings outside the site, newest first. */
   alerts: Pick<LocationAlert, "log_id" | "side" | "at" | "distance_m" | "package_name">[];
@@ -45,7 +44,7 @@ type Props = {
   below?: React.ReactNode;
 };
 
-const WARNING: Record<FlagReason, Phrase> = {
+export const WARNING: Record<FlagReason, Phrase> = {
   "Outside Geofence": "You are not at the site.",
   "Location Uncertain": "We are not sure where you are. Your GPS signal is weak.",
   "No Face Detected": "We could not see your face.",
@@ -65,19 +64,11 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts, children
   const { t, say, dateTime } = useTranslator();
   const router = useRouter();
   const [step, setStep] = useState<Step>({ name: "form" });
-  const [shift, setShift] = useState<Shift | null>(null);
-  const [packageId, setPackageId] = useState("");
-  const [subPackageId, setSubPackageId] = useState("");
-  const [showOthers, setShowOthers] = useState(false);
+  const [choice, setChoice] = useState<ClockChoice>(NO_CHOICE);
   const position = useRef<Promise<Position> | null>(null);
 
   const type = openRecord ? "out" : "in";
-  const ownFirst = <T extends { assigned: boolean }>(list: T[]) => list.toSorted((a, b) => Number(b.assigned) - Number(a.assigned));
-  const hasOwn = packages.some((p) => p.assigned);
-  const offered = hasOwn && !showOthers ? packages.filter((p) => p.assigned) : ownFirst(packages);
-  const chosen = packages.find((p) => p.id === packageId);
-  const areas = ownFirst(subPackages.filter((s) => s.package_id === packageId));
-  const ready = openRecord !== null || (shift !== null && packageId !== "" && subPackageId !== "");
+  const ready = openRecord !== null || isComplete(choice);
 
   // Fetches the face check while the worker is still choosing. The phone keeps it after the first time.
   useEffect(() => {
@@ -101,18 +92,7 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts, children
       setStep({ name: "form", error: e instanceof Error ? e.message : "Could not find your location." });
       return;
     }
-    const form = new FormData();
-    form.set("type", type);
-    form.set("shift", shift ?? "");
-    form.set("packageId", packageId);
-    form.set("subPackageId", subPackageId);
-    form.set("lat", String(where.lat));
-    form.set("lng", String(where.lng));
-    form.set("accuracy", String(where.accuracy ?? ""));
-    form.set("device", await readDevice());
-    form.set("photo", capture.photo, "photo.jpg");
-    if (capture.descriptor) form.set("descriptor", JSON.stringify(capture.descriptor));
-    if (acceptFlag) form.set("acceptFlag", "yes");
+    const form = await clockForm({ type, choice, where, capture, acceptFlag });
     try {
       const result = await submitClock(form);
       if (result.state === "saved") setStep({ name: "done", receipt: result.receipt });
@@ -214,9 +194,7 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts, children
       <ReceiptCard
         receipt={step.receipt}
         onDone={() => {
-          setShift(null);
-          setPackageId("");
-          setSubPackageId("");
+          setChoice(NO_CHOICE);
           backToForm();
         }}
       />
@@ -237,72 +215,7 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts, children
           <Row label={t("Area")}>{openRecord.subPackageName}</Row>
         </dl>
       ) : (
-        <>
-          <fieldset>
-            <legend className="field-label">{t("Shift")}</legend>
-            <div className="grid grid-cols-2 gap-3">
-              {(["Day", "Night"] as const).map((option) => {
-                const Icon = option === "Day" ? Sun : Moon;
-                return (
-                  <button
-                    key={option}
-                    type="button"
-                    aria-pressed={shift === option}
-                    onClick={() => setShift(option)}
-                    className={cn(
-                      "t-press flex h-20 items-center justify-center gap-3 rounded-full border-2 font-heading text-2xl font-semibold outline-offset-4 outline-ring focus-visible:outline-4",
-                      shift === option
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-input bg-card",
-                    )}
-                  >
-                    <Icon aria-hidden className="size-8" /> {t(option)}
-                  </button>
-                );
-              })}
-            </div>
-          </fieldset>
-          <label className="block">
-            <span className="field-label">{t("Package")}</span>
-            <select
-              className="select-big"
-              value={packageId}
-              onChange={(e) => {
-                setPackageId(e.target.value);
-                setSubPackageId("");
-              }}
-            >
-              <option value="">{t("Choose package")}</option>
-              {offered.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-          </label>
-          {hasOwn && !showOthers && packages.some((p) => !p.assigned) && (
-            <button type="button" className="min-h-12 text-lg font-semibold underline underline-offset-4" onClick={() => setShowOthers(true)}>
-              {t("Show other packages")}
-            </button>
-          )}
-          {hasOwn && chosen && !chosen.assigned && (
-            <p role="status" className="text-lg">{t("This is not one of your packages. Your supervisor will see that.")}</p>
-          )}
-          <label className="block">
-            <span className="field-label">{t("Area (sub-package)")}</span>
-            <select
-              className="select-big"
-              value={subPackageId}
-              disabled={!packageId || areas.length === 0}
-              onChange={(e) => setSubPackageId(e.target.value)}
-            >
-              <option value="">
-                {t(!packageId ? "Choose package first" : areas.length ? "Choose area" : "No areas set up yet")}
-              </option>
-              {areas.map((s) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </select>
-          </label>
-        </>
+        <ClockFields packages={packages} subPackages={subPackages} choice={choice} onChange={setChoice} />
       )}
 
       <button
@@ -344,7 +257,105 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts, children
   );
 }
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+export type ClockChoice = { shift: Shift | null; packageId: string; subPackageId: string };
+export const NO_CHOICE: ClockChoice = { shift: null, packageId: "", subPackageId: "" };
+export const isComplete = (c: ClockChoice) => c.shift !== null && c.packageId !== "" && c.subPackageId !== "";
+
+/** What the server needs for one clocking. */
+export async function clockForm(p: { type: "in" | "out"; choice: ClockChoice; where: Position; capture: Capture; acceptFlag: boolean }) {
+  const form = new FormData();
+  form.set("type", p.type);
+  form.set("shift", p.choice.shift ?? "");
+  form.set("packageId", p.choice.packageId);
+  form.set("subPackageId", p.choice.subPackageId);
+  form.set("lat", String(p.where.lat));
+  form.set("lng", String(p.where.lng));
+  form.set("accuracy", String(p.where.accuracy ?? ""));
+  form.set("device", await readDevice());
+  form.set("photo", p.capture.photo, "photo.jpg");
+  if (p.capture.descriptor) form.set("descriptor", JSON.stringify(p.capture.descriptor));
+  if (p.acceptFlag) form.set("acceptFlag", "yes");
+  return form;
+}
+
+/** Shift, package and area for clocking in. */
+export function ClockFields({ packages, subPackages, choice, onChange }: ClockScope & { choice: ClockChoice; onChange: (choice: ClockChoice) => void }) {
+  const { t } = useTranslator();
+  const { shift, packageId, subPackageId } = choice;
+  const ownFirst = <T extends { assigned: boolean }>(list: T[]) => list.toSorted((a, b) => Number(b.assigned) - Number(a.assigned));
+  const chosen = packages.find((p) => p.id === packageId);
+  const hasOwn = packages.some((p) => p.assigned);
+  const [showOthers, setShowOthers] = useState(chosen?.assigned === false);
+  const offered = hasOwn && !showOthers ? packages.filter((p) => p.assigned) : ownFirst(packages);
+  const areas = ownFirst(subPackages.filter((s) => s.package_id === packageId));
+  return (
+    <>
+      <fieldset>
+        <legend className="field-label">{t("Shift")}</legend>
+        <div className="grid grid-cols-2 gap-3">
+          {(["Day", "Night"] as const).map((option) => {
+            const Icon = option === "Day" ? Sun : Moon;
+            return (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={shift === option}
+                onClick={() => onChange({ ...choice, shift: option })}
+                className={cn(
+                  "t-press flex h-20 items-center justify-center gap-3 rounded-full border-2 font-heading text-2xl font-semibold outline-offset-4 outline-ring focus-visible:outline-4",
+                  shift === option
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-input bg-card",
+                )}
+              >
+                <Icon aria-hidden className="size-8" /> {t(option)}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+      <label className="block">
+        <span className="field-label">{t("Package")}</span>
+        <select
+          className="select-big"
+          value={packageId}
+          onChange={(e) => onChange({ ...choice, packageId: e.target.value, subPackageId: "" })}
+        >
+          <option value="">{t("Choose package")}</option>
+          {offered.map((p) => (
+            <option key={p.id} value={p.id}>{p.name}</option>
+          ))}
+        </select>
+      </label>
+      {hasOwn && !showOthers && packages.some((p) => !p.assigned) && (
+        <button type="button" className="min-h-12 text-lg font-semibold underline underline-offset-4" onClick={() => setShowOthers(true)}>
+          {t("Show other packages")}
+        </button>
+      )}
+      {hasOwn && chosen && !chosen.assigned && (
+        <p role="status" className="text-lg">{t("This is not one of your packages. Your supervisor will see that.")}</p>
+      )}
+      <label className="block">
+        <span className="field-label">{t("Area (sub-package)")}</span>
+        <select
+          className="select-big"
+          value={subPackageId}
+          disabled={!packageId || areas.length === 0}
+          onChange={(e) => onChange({ ...choice, subPackageId: e.target.value })}
+        >
+          <option value="">
+            {t(!packageId ? "Choose package first" : areas.length ? "Choose area" : "No areas set up yet")}
+          </option>
+          {areas.map((s) => (
+            <option key={s.id} value={s.id}>{s.name}</option>
+          ))}
+        </select>
+      </label>
+    </>
+  );
+}
+
+export function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4">
       <dt className="shrink-0 text-base text-muted-foreground">{label}</dt>
@@ -353,7 +364,8 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function ReceiptCard({ receipt: r, onDone }: { receipt: Receipt; onDone: () => void }) {
+/** `who` is for a kiosk, where the next person may already be waiting. */
+export function ReceiptCard({ receipt: r, who, onDone }: { receipt: Receipt; who?: string; onDone: () => void }) {
   const { t, dateTime } = useTranslator();
   const flagged = r.status === "Flagged";
   const isIn = r.type === "in";
@@ -386,22 +398,23 @@ function ReceiptCard({ receipt: r, onDone }: { receipt: Receipt; onDone: () => v
           </div>
         )}
         <dl className="space-y-3 p-5 text-lg">
+          {who && <p className="font-heading text-2xl font-semibold">{who}</p>}
           <Row label={t("Time")}>{dateTime(r.at)}</Row>
           {r.totalHours !== null && <Row label={t("Total hours")}>{r.totalHours.toFixed(2)}</Row>}
           <Row label={t("Shift")}>{t(r.shift)}</Row>
           <Row label={t("Package")}>{r.packageName}</Row>
           <Row label={t("Area")}>{r.subPackageName}</Row>
-          <Row label={t("Location")}>
-            <a
-              href={mapsUrl(r.lat, r.lng)}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 underline underline-offset-4"
-            >
-              <MapPin aria-hidden className="size-5" />
-              {r.lat.toFixed(5)}, {r.lng.toFixed(5)}
-            </a>
-          </Row>
+          {!who && <Row label={t("Location")}>
+              <a
+                href={mapsUrl(r.lat, r.lng)}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 underline underline-offset-4"
+              >
+                <MapPin aria-hidden className="size-5" />
+                {r.lat.toFixed(5)}, {r.lng.toFixed(5)}
+              </a>
+            </Row>}
           <Row label={t("Site check")}>
             {r.distance === null
               ? t("No site limit")

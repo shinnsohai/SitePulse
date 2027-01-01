@@ -360,8 +360,25 @@ export type ClockDevice = {
   ip: string | null;
   /** The worker had clocked before, but never from this device. */
   is_new: boolean;
+  /** The name of the kiosk it was made on, if any. */
+  kiosk: string | null;
   created_at: string;
 };
+
+/** A shared phone for clocking, which signs in with its own ID and password. */
+export type Kiosk = {
+  id: string;
+  /** The Kiosk ID that is typed to sign in. */
+  code: string;
+  name: string;
+  pass_hash: string;
+  is_active: boolean;
+  failed_attempts: number;
+  locked_until: string | null;
+  created_at: string;
+};
+/** A phone that is signed in to a kiosk now. */
+export type KioskPhone = { device_id: string; kiosk_id: string; session_id: string; label: string; signed_in_at: string; last_used_at: string };
 
 type DeviceAlert = {
   id: string;
@@ -709,6 +726,9 @@ export type Database = {
         | "clock_in_at"
         | "status"
       >;
+      kiosks: Table<Kiosk, "code" | "name" | "pass_hash">;
+      kiosk_packages: Table<{ kiosk_id: string; package_id: string }, "kiosk_id" | "package_id">;
+      kiosk_phones: Table<KioskPhone, "device_id" | "kiosk_id" | "label">;
       clock_devices: Table<ClockDevice, "log_id" | "side" | "device_id" | "device_type" | "browser">;
       attendance_corrections: Table<
         Correction,
@@ -765,6 +785,15 @@ export type Database = {
         Args: { p_worker_code: string };
         Returns: { worker_id: string; pass_hash: string | null; is_locked: boolean }[];
       };
+      claim_kiosk_login: { Args: { p_code: string }; Returns: { kiosk_id: string; pass_hash: string | null; is_locked: boolean }[] };
+      start_kiosk_session: { Args: { p_kiosk: string; p_device: string; p_label: string }; Returns: string };
+      nearest_faces: { Args: { p_face: number[] }; Returns: { worker_id: string; distance: number }[] };
+      find_kiosk_workers: { Args: { p_query: string; p_limit: number }; Returns: { id: string; worker_code: string; full_name: string }[] };
+      save_kiosk: { Args: { p_id: string | null; p_code: string; p_name: string; p_packages: string[]; p_pass_hash?: string }; Returns: string };
+      set_kiosk_active: { Args: { p_id: string; p_active: boolean }; Returns: undefined };
+      set_kiosk_password: { Args: { p_id: string; p_pass_hash: string }; Returns: undefined };
+      delete_kiosk: { Args: { p_id: string }; Returns: undefined };
+      sign_out_kiosk_phone: { Args: { p_device: string }; Returns: undefined };
       decide_correction: {
         Args: { p_id: string; p_approve: boolean; p_in?: string; p_out?: string; p_note?: string };
         Returns: undefined;

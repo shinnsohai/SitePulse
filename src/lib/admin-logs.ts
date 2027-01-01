@@ -86,6 +86,9 @@ const ACTIONS: Record<string, [LogType, string]> = {
   ...list("site", "a site", "setup"),
   ...list("permit", "a certificate type", "setup"),
   ...list("company", "a company", "account"),
+  ...list("kiosk", "a kiosk", "setup"),
+  "kiosk.password_reset": ["setup", "Gave a kiosk a new password"],
+  "kiosk.phone_signed_out": ["setup", "Signed out a kiosk phone"],
   "admin.added": ["account", "Added an admin"],
   "admin.edited": ["account", "Changed an admin"],
   "admin.removed": ["account", "Removed an admin"],
@@ -149,7 +152,7 @@ export function daysWords(days: string[]): string {
 
 const LIST_PAGES: Record<string, string> = {
   notice: "/admin/notices", package: "/admin/packages", sub_package: "/admin/packages", trade: "/admin/trades", site: "/admin/workers",
-  permit: "/admin/workers", ppe_type: "/admin/ppe/types", ppe_sub_type: "/admin/ppe/types", company: "/admin/companies", admin: "/admin/admins",
+  permit: "/admin/workers", ppe_type: "/admin/ppe/types", ppe_sub_type: "/admin/ppe/types", company: "/admin/companies", admin: "/admin/admins", kiosk: "/admin/kiosks",
   holiday: "/admin/rules", meal_break: "/admin/rules", clock_out_rule: "/admin/rules",
 };
 
