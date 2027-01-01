@@ -91,6 +91,19 @@ Once the app is live, open `supabase/schedule-reminders.sql`, put your app's add
 
 Workers turn reminders on for their own phone, under **Clock** or **My details**. On an iPhone, iOS 16.4 or later is needed, and the app must first be added to the home screen and opened from there.
 
+## Close the app for a short time
+
+Set `BACK_SOON` in Vercel and redeploy. Every page then says "We will be back soon" in all languages, nothing can be saved, and no reminders go out. With a word of 8 letters or more as the value, opening `/admin?open=THE-WORD` or `/worker?open=THE-WORD` lets that one browser in, for testing. Remove the setting and redeploy to open the app again.
+
+## Move to another Supabase project
+
+Supabase cannot change the region of a project. `npm run move -- copy` fills a new project with everything from the old one: data, admin accounts with their passwords, and files. `npm run move -- check` compares the two. The old project is only read.
+
+1. Create the new project with the same **Data access** boxes as the old one.
+2. Copy `scripts/move/settings.example` to `move/settings.env` and fill it in. Put the database certificate from **Database > Settings > SSL Configuration** in the same folder. Git ignores that folder.
+3. Run `npm run move -- build`, which runs every migration on the new project, then the copy. The copy asks before it empties the new project, and refuses if that one already has its own clock-ins.
+4. On the day itself, set `BACK_SOON`, run `supabase/move/close-old.sql` in the old project, and copy again. `reopen-old.sql` undoes it.
+
 ## Commands
 
 | Command | What it does |

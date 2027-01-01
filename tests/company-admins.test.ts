@@ -125,8 +125,8 @@ describe("what a company admin can change", () => {
     };
     await review(w1);
     await expect(review(w2)).rejects.toThrow(HIDDEN);
-    await as(ANA, `select close_timecards_early(array['${w1}']::uuid[], '2026-12-20', 'Leave', null)`);
-    await expect(as(ANA, `select close_timecards_early(array['${w2}']::uuid[], '2026-12-20', 'Leave', null)`)).rejects.toThrow(HIDDEN);
+    await as(ANA, `select close_timecards_early(array['${w1}']::uuid[], (date_trunc('month', sg_today()) + interval '9 days')::date, 'Leave', null)`);
+    await expect(as(ANA, `select close_timecards_early(array['${w2}']::uuid[], (date_trunc('month', sg_today()) + interval '9 days')::date, 'Leave', null)`)).rejects.toThrow(HIDDEN);
     const [leave] = await server<{ id: string }>(`insert into leave_requests (worker_id, kind, from_date, to_date, photo_path)
       values ('${w2}', 'MC', current_date, current_date, '${w2}/a.jpg') returning id`);
     await expect(as(ANA, `select open_leave_photo('${leave.id}')`)).rejects.toThrow(HIDDEN);

@@ -518,6 +518,8 @@ export const PHRASES = {
   "This month closes early for you. Last day: {date}. Sign all your days, then the month.": { bn: "আপনার জন্য এই মাস আগেই শেষ হচ্ছে। শেষ দিন: {date}। আপনার সব দিনের জন্য সই করুন, তারপর মাসের জন্য।", ta: "இந்த மாதம் உங்களுக்கு முன்கூட்டியே முடிக்கப்படுகிறது. கடைசி நாள்: {date}. எல்லா நாட்களுக்கும் கையொப்பமிட்டு, பிறகு மாதத்திற்குக் கையொப்பமிடவும்.", zh: "您的本月工时卡将提前结算。最后一天：{date}。请先签署所有工作日，再签署本月。" },
   "Checked by your supervisor": { bn: "আপনার সুপারভাইজার দেখেছেন", ta: "உங்கள் மேற்பார்வையாளர் சரிபார்த்தார்", zh: "主管已核对" },
   "Sign your timecard of this month": { bn: "এই মাসের টাইমকার্ডে সই করুন", ta: "இந்த மாத நேர அட்டையில் கையொப்பமிடவும்", zh: "请签署本月的工时卡" },
+  "We will be back soon": { bn: "আমরা শীঘ্রই ফিরে আসছি", ta: "விரைவில் மீண்டும் வருவோம்", zh: "很快恢复使用" },
+  "You cannot clock in or out here now. Write the time on paper and give it to your supervisor.": { bn: "এখন এখানে ক্লক ইন বা ক্লক আউট করা যাবে না। সময়টি কাগজে লিখে আপনার সুপারভাইজারকে দিন।", ta: "இப்போது இங்கே கிளாக் இன் அல்லது கிளாக் அவுட் செய்ய முடியாது. நேரத்தைத் தாளில் எழுதி உங்கள் மேற்பார்வையாளரிடம் கொடுக்கவும்.", zh: "现在无法在这里上班或下班打卡。请把时间写在纸上，交给您的主管。" },
 } satisfies Record<string, Translated>;
 
 export type Phrase = keyof typeof PHRASES;
