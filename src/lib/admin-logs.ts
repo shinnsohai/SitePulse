@@ -41,6 +41,7 @@ const ACTIONS: Record<string, [LogType, string]> = {
   "late.not_accepted": ["attendance", "Did not accept a late clock-in"],
   "correction.approved": ["attendance", "Approved a correction"],
   "correction.rejected": ["attendance", "Rejected a correction"],
+  "held.closed": ["attendance", "Marked an offline clocking as done"],
   "times.corrected": ["attendance", "Corrected the clock times"],
   "timecard.reviewed": ["timecard", "Reviewed timecard days"],
   "timecard.review_undone": ["timecard", "Undid a review"],

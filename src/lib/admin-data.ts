@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchColumns, parseFilters, type ReportFilters } from "@/lib/attendance-report";
-import type { CertificateRow, CorrectionRow, Database, DetailReportRow, DeviceAlertRow, DocumentExpiry, FaceChangeRow, LeaveRow, LocationAlert, PpeReportRow, StillClockedIn } from "@/lib/database.types";
+import type { CertificateRow, CorrectionRow, Database, DetailReportRow, DeviceAlertRow, DocumentExpiry, FaceChangeRow, HeldClockingRow, LeaveRow, LocationAlert, PpeReportRow, StillClockedIn } from "@/lib/database.types";
 import { addDays } from "@/lib/dates";
 import { WARN_DAYS } from "@/lib/expiry";
 import { fetchAll } from "@/lib/fetch-all";
@@ -79,6 +79,20 @@ export async function loadWaitingFaces(supabase: SupabaseClient<Database>): Prom
     faces: data.map((f) => ({ ...f, photoLink: links[f.photo] ?? null, currentLink: links[f.current_photo ?? ""] ?? null })),
     total: count ?? data.length,
   };
+}
+
+export type HeldClocking = HeldClockingRow & { photoLink: string | null };
+/** Clockings made without internet that did not fit, which no admin has dealt with. Oldest first. */
+export async function loadHeldClockings(supabase: SupabaseClient<Database>): Promise<{ clockings: HeldClocking[]; total: number }> {
+  const { data, count, error } = await supabase
+    .from("held_clockings_report")
+    .select("*", { count: "exact" })
+    .is("done_at", null)
+    .order("at")
+    .limit(ALERTS_SHOWN);
+  if (error) throw new Error(`Could not load offline clockings: ${error.message}`);
+  const links = await signPhotos(supabase, FACE_BUCKET, data.map((c) => c.photo_url));
+  return { clockings: data.map((c) => ({ ...c, photoLink: links[c.photo_url ?? ""] ?? null })), total: count ?? data.length };
 }
 
 /** Leave that nobody has decided, oldest request first. */

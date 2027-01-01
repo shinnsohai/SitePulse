@@ -56,8 +56,16 @@ export const getKiosk = cache(async () => {
   ]);
   const error = kiosk.error ?? held.error;
   if (error) throw new Error(`Could not load the kiosk: ${error.message}`);
-  return kiosk.data && { ...kiosk.data, packageIds: (held.data ?? []).map((p) => p.package_id) };
+  return kiosk.data && { ...kiosk.data, sessionId, packageIds: (held.data ?? []).map((p) => p.package_id) };
 });
+
+/** Whether the phone is still signed in, for a clocking it made earlier. */
+export async function isKioskSession(sessionId: string) {
+  const db = createServiceClient();
+  const phone = await db.from("kiosk_phones").select("kiosk_id").eq("session_id", sessionId).maybeSingle();
+  if (phone.error) throw new Error(`Could not load the kiosk: ${phone.error.message}`);
+  return phone.data !== null;
+}
 
 export async function requireKiosk() {
   const kiosk = await getKiosk();

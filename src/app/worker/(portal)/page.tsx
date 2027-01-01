@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { ClockPanel, type OpenRecord } from "@/components/worker/clock-panel";
+import { ClockPanel } from "@/components/worker/clock-panel";
 import { ClockReminders } from "@/components/worker/clock-reminders";
 import { ExpiryWarnings } from "@/components/worker/expiry-warnings";
 import { SignReminder } from "@/components/worker/sign-reminder";
@@ -11,6 +11,7 @@ import { addDays, sgDate } from "@/lib/dates";
 import { isUrgent, WARN_DAYS } from "@/lib/expiry";
 import { getTranslator } from "@/lib/i18n/server";
 import { loadWorkerNotices } from "@/lib/notices";
+import type { OpenRecord } from "@/lib/offline-types";
 import { loadReminderSetup } from "@/lib/push";
 import { loadPackages } from "@/lib/reference-data";
 import { createServiceClient } from "@/lib/supabase/service";
@@ -72,6 +73,7 @@ export default async function WorkerPage() {
   };
   return (
     <ClockPanel
+      worker={{ id: worker.id, name: worker.full_name }}
       {...clockScope(worker, packages, subPackages)}
       openRecord={openRecord}
       alerts={alerts.data}

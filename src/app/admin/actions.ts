@@ -843,6 +843,17 @@ export async function resolveDetailReport(reportId: string, reply: string): Prom
   return { ok: true };
 }
 
+/** A clocking made without internet that did not fit the worker's records. */
+export async function closeHeldClocking(heldId: string): Promise<ActionResult> {
+  const { supabase } = await requireAdmin();
+  if (!id.safeParse(heldId).success) return UNKNOWN;
+  const { error } = await supabase.rpc("close_held_clocking", { p_id: heldId });
+  if (error?.code === "P0001") return { ok: false, error: error.message };
+  if (error) return fail(error);
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
 // --------------------------------------------------------------------- notices
 
 /**

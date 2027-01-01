@@ -1,5 +1,8 @@
 import type { Position } from "@/lib/geo";
 
+/** `at` is when it was measured, in milliseconds, often by the clock of the satellites. */
+export type PhonePosition = Position & { at?: number };
+
 /** Good enough to stop waiting for a better reading. */
 const GOOD_M = 25;
 const IMPROVE_MS = 15_000;
@@ -8,10 +11,10 @@ const IMPROVE_MS = 15_000;
  * The best position the phone finds within 15 seconds. The first reading is
  * often a rough guess from the network, so this waits for GPS to narrow it down.
  */
-export function getPosition(): Promise<Position> {
+export function getPosition(): Promise<PhonePosition> {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) return reject(new Error("This phone cannot share its location."));
-    let best: Position | null = null;
+    let best: PhonePosition | null = null;
     let waited = false;
     const stop = () => {
       navigator.geolocation.clearWatch(watch);
@@ -22,9 +25,9 @@ export function getPosition(): Promise<Position> {
       if (best) resolve(best);
     };
     const watch = navigator.geolocation.watchPosition(
-      ({ coords }) => {
+      ({ coords, timestamp }) => {
         if (!best || coords.accuracy < (best.accuracy ?? Infinity)) {
-          best = { lat: coords.latitude, lng: coords.longitude, accuracy: Math.round(coords.accuracy) };
+          best = { lat: coords.latitude, lng: coords.longitude, accuracy: Math.round(coords.accuracy), at: timestamp };
         }
         if (waited || coords.accuracy <= GOOD_M) done();
       },

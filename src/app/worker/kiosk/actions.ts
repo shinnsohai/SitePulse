@@ -3,8 +3,8 @@
 import { compare } from "bcryptjs";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import type { OpenRecord } from "@/components/worker/clock-panel";
 import { getOpenRecord } from "@/lib/attendance";
+import type { OpenRecord } from "@/lib/offline-types";
 import { type ClockResult, saveClocking } from "@/lib/clocking";
 import { identifyDevice } from "@/lib/device";
 import { clearMatch, DESCRIPTOR_LENGTH } from "@/lib/face-match";

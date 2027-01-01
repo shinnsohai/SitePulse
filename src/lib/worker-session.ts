@@ -50,16 +50,21 @@ export const getWorker = cache(async () => {
   return workerId ? loadWorker(workerId) : null;
 });
 
-/** What signing in and clocking need to know, or null for someone who is switched off. */
-export async function loadWorker(workerId: string) {
+/** Also one who is switched off, whose last clocking may still arrive. */
+export async function loadAnyWorker(workerId: string) {
   const { data, error } = await createServiceClient()
     .from("workers")
-    .select("id, worker_code, full_name, trade, packages, sub_packages, face_descriptor, face_reference_url, must_change_pin, pin_changed_at")
+    .select("id, worker_code, full_name, trade, packages, sub_packages, face_descriptor, face_reference_url, must_change_pin, pin_changed_at, is_active")
     .eq("id", workerId)
-    .eq("is_active", true)
     .maybeSingle();
   if (error) throw new Error(`Could not load worker: ${error.message}`);
   return data;
+}
+
+/** What signing in and clocking need to know, or null for someone who is switched off. */
+export async function loadWorker(workerId: string) {
+  const found = await loadAnyWorker(workerId);
+  return found?.is_active ? found : null;
 }
 export type SignedInWorker = NonNullable<Awaited<ReturnType<typeof loadWorker>>>;
 

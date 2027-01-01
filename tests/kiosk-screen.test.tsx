@@ -13,6 +13,8 @@ vi.mock("@/app/admin/kiosk-actions", () => ({}));
 // Outside Next.js, an imported picture has no size.
 vi.mock("next/image", () => ({ default: ({ alt }: { alt: string }) => <span role="img" aria-label={alt} /> }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }), usePathname: () => "/worker/kiosk" }));
+const { keepClocking, readCopy } = vi.hoisted(() => ({ keepClocking: vi.fn(), readCopy: vi.fn() }));
+vi.mock("@/lib/offline-client", async (real) => ({ ...(await real<object>()), keepClocking, readCopy }));
 vi.mock("@/lib/geo-client", () => ({ getPosition: async () => ({ lat: 1.3, lng: 103.8, accuracy: 10 }) }));
 vi.mock("@/lib/device-client", () => ({ readDevice: async () => "{}" }));
 vi.mock("@/lib/face-client", () => ({ loadFaceApi: async () => ({}), lookForFace: async () => "one", captureFace }));
@@ -116,4 +118,30 @@ it("shows admins each kiosk with its packages and phones", () => {
   for (const text of ["GATE-1", "North > Lifting", /Last used/, /Locked/]) expect(screen.getByText(text)).toBeTruthy();
   tap("Switch off Main gate");
   expect(screen.getByRole("dialog").textContent).toMatch(/phones are signed out/);
+});
+
+it("works from its own list without internet", async () => {
+  keepClocking.mockResolvedValue(true);
+  const { packages, subPackages, ...person } = ravi;
+  render(<KioskPanel name="Main gate" packages={["Lifting"]} workerSignedIn={false} offline={{ ticket: "t", name: "Main gate", packages, subPackages, people: [person] }} />);
+  expect(screen.queryByRole("button", { name: "Scan my face" })).toBeNull();
+  tap("Find my name");
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "w00" } });
+  tap(/Ravi Kumar/);
+  tap("Day");
+  tap("Clock In");
+  await screen.findByText("Saved on this phone", {}, { timeout: 3000 });
+  expect(keepClocking.mock.calls[0][0]).toMatchObject({ who: "kiosk", worker: { id: "r" }, record: { shift: "Day", packageName: "Lifting", subPackageName: "Level 2" } });
+  for (const call of Object.values(server)) expect(call).not.toHaveBeenCalled();
+});
+
+it("carries on from its own list when the internet drops halfway", async () => {
+  const { packages, subPackages, ...person } = ravi;
+  readCopy.mockResolvedValue({ ticket: "t", name: "Main gate", packages, subPackages, people: [person] });
+  server.findByFace.mockRejectedValue(new TypeError("Failed to fetch"));
+  open();
+  tap("Scan my face");
+  await screen.findByText("No internet. Find your name instead.", {}, { timeout: 3000 });
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "ravi" } });
+  expect(screen.getByRole("button", { name: /Ravi Kumar/ })).toBeTruthy();
 });

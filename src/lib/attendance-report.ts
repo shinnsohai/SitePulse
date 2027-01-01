@@ -16,6 +16,8 @@ export const FLAGS = {
   uncertain: { label: "Location uncertain", words: ["Location Uncertain"] },
   face: { label: "Face not matched", words: ["Low Face Match", "No Face Detected"] },
   missed: { label: "Missed clock-out", words: ["Missed Clock Out"] },
+  clock: { label: "Phone clock changed", words: ["Phone Clock Changed"] },
+  late: { label: "Sent late", words: ["Sent Late"] },
 } as const;
 export type FlagKey = keyof typeof FLAGS;
 const FLAG_KEYS = Object.keys(FLAGS) as FlagKey[];

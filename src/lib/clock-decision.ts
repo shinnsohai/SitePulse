@@ -2,6 +2,7 @@ import type { AttendanceLog, AttendanceStatus, Package, Shift } from "@/lib/data
 import { attendanceDate } from "@/lib/dates";
 import { faceDistance, isFaceMatch } from "@/lib/face-match";
 import { checkGeofence, type Position } from "@/lib/geo";
+import type { LateReason } from "@/lib/late-clocking";
 
 /** Why a clock-in or clock-out needs an admin's judgement. */
 export type FlagReason = "Outside Geofence" | "Location Uncertain" | "Low Face Match" | "No Face Detected";
@@ -15,6 +16,8 @@ type Clocking = {
   site: Pick<Package, "site_lat" | "site_lng" | "geofence_radius_m">;
   enrolledFace: number[];
   liveFace: number[] | null;
+  /** What else an admin should look at, for a clocking that the phone sent later. */
+  late?: LateReason[];
 };
 
 export type ClockDecision = {
@@ -45,7 +48,8 @@ export function decideClock(c: Clocking): ClockDecision {
   if (face === null) reasons.push("No Face Detected");
   else if (!faceMatched) reasons.push("Low Face Match");
 
-  const newFlag = reasons.length > 0 && `Clock ${c.openRecord ? "Out" : "In"}: ${reasons.join(", ")}`;
+  const all = [...reasons, ...(c.late ?? [])];
+  const newFlag = all.length > 0 && `Clock ${c.openRecord ? "Out" : "In"}: ${all.join(", ")}`;
   const flagReason = [c.openRecord?.flag_reason, newFlag].filter(Boolean).join("; ") || null;
   return {
     reasons,

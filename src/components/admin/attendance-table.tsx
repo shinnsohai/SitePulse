@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, CircleHelp, MapPin, MonitorSmartphone, Pencil, ScanFace, Smartphone, TriangleAlert, UserRound } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, CircleHelp, MapPin, CloudOff, MonitorSmartphone, Pencil, ScanFace, Smartphone, TriangleAlert, UserRound } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
@@ -172,6 +172,9 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
                   {(r.clock_in_device?.kiosk || r.clock_out_device?.kiosk) && (
                     <p className="mt-1"><Badge variant="outline" title={kioskWords(r)}><MonitorSmartphone aria-hidden /> Kiosk</Badge></p>
                   )}
+                  {(r.clock_in_device?.received_at || r.clock_out_device?.received_at) && (
+                    <p className="mt-1"><Badge variant="outline" title={offlineWords(r)}><CloudOff aria-hidden /> Saved offline</Badge></p>
+                  )}
                   {(r.clock_in_device?.is_new || r.clock_out_device?.is_new) && (
                     <p className="mt-1"><Badge variant="outline"><Smartphone aria-hidden /> New phone</Badge></p>
                   )}
@@ -245,6 +248,9 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
     </>
   );
 }
+
+const offlineWords = (r: AttendanceReportRow) =>
+  [["In", r.clock_in_device] as const, ["Out", r.clock_out_device] as const].flatMap(([side, d]) => (d?.received_at ? [`${side}: sent ${formatDateTime(d.received_at)}`] : [])).join(", ");
 
 const kioskWords = (r: AttendanceReportRow) =>
   [r.clock_in_device?.kiosk && `In: ${r.clock_in_device.kiosk}`, r.clock_out_device?.kiosk && `Out: ${r.clock_out_device.kiosk}`].filter(Boolean).join(", ");
@@ -325,7 +331,7 @@ function FaceBadge({ label, score }: { label: string; score: number | null }) {
   );
 }
 
-function Photo({ src, alt, className }: { src: string | undefined; alt: string; className?: string }) {
+export function Photo({ src, alt, className }: { src: string | undefined; alt: string; className?: string }) {
   return (
     <span className={cn("relative flex shrink-0 items-center justify-center overflow-hidden bg-muted", className)}>
       {src ? (
@@ -362,6 +368,7 @@ function Evidence(p: {
           <Smartphone aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span>
             {p.device.kiosk && <strong className="font-semibold">Kiosk: {p.device.kiosk}. </strong>}
+            {p.device.received_at && <strong className="font-semibold">Saved offline, sent {formatDateTime(p.device.received_at)}. </strong>}
             {p.device.is_new && <strong className="font-semibold">New phone. </strong>}
             {p.device.device_type}, {p.device.browser}
             <span className="block text-xs text-muted-foreground">

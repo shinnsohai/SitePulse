@@ -94,6 +94,9 @@ export type SubPackage = {
 
 export type AttendanceLog = {
   id: string;
+  /** Made on the phone for each clocking, so that one sent twice counts once. */
+  clock_in_key: string | null;
+  clock_out_key: string | null;
   worker_id: string;
   /** The worker's trade at clock-in. */
   trade: string | null;
@@ -362,8 +365,31 @@ export type ClockDevice = {
   is_new: boolean;
   /** The name of the kiosk it was made on, if any. */
   kiosk: string | null;
+  /** When the phone sent it, for a clocking made without internet. */
+  received_at: string | null;
   created_at: string;
 };
+
+/** A clocking made without internet that does not fit the worker's records, for an admin to look at. */
+export type HeldClocking = {
+  id: string;
+  key: string;
+  worker_id: string;
+  side: "in" | "out";
+  at: string;
+  received_at: string;
+  reason: string;
+  shift: Shift | null;
+  package_name: string | null;
+  sub_package_name: string | null;
+  lat: number | null;
+  lng: number | null;
+  photo_url: string | null;
+  kiosk: string | null;
+  done_at: string | null;
+  done_by_name: string | null;
+};
+export type HeldClockingRow = HeldClocking & { worker_code: string; worker_name: string };
 
 /** A shared phone for clocking, which signs in with its own ID and password. */
 export type Kiosk = {
@@ -726,6 +752,7 @@ export type Database = {
         | "clock_in_at"
         | "status"
       >;
+      held_clockings: Table<HeldClocking, "key" | "worker_id" | "side" | "at" | "reason">;
       kiosks: Table<Kiosk, "code" | "name" | "pass_hash">;
       kiosk_packages: Table<{ kiosk_id: string; package_id: string }, "kiosk_id" | "package_id">;
       kiosk_phones: Table<KioskPhone, "device_id" | "kiosk_id" | "label">;
@@ -771,6 +798,7 @@ export type Database = {
       still_clocked_in: { Row: StillClockedIn; Relationships: [] };
       device_alerts_report: { Row: DeviceAlertRow; Relationships: [] };
       location_alerts: { Row: LocationAlert; Relationships: [] };
+      held_clockings_report: { Row: HeldClockingRow; Relationships: [] };
       ppe_report: { Row: PpeReportRow; Relationships: [] };
     };
     Functions: {
@@ -785,6 +813,7 @@ export type Database = {
         Args: { p_worker_code: string };
         Returns: { worker_id: string; pass_hash: string | null; is_locked: boolean }[];
       };
+      close_held_clocking: { Args: { p_id: string }; Returns: undefined };
       claim_kiosk_login: { Args: { p_code: string }; Returns: { kiosk_id: string; pass_hash: string | null; is_locked: boolean }[] };
       start_kiosk_session: { Args: { p_kiosk: string; p_device: string; p_label: string }; Returns: string };
       nearest_faces: { Args: { p_face: number[] }; Returns: { worker_id: string; distance: number }[] };

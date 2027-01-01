@@ -15,26 +15,23 @@ import { startTransition, useEffect, useRef, useState } from "react";
 import { submitClock } from "@/app/worker/actions";
 import { SuccessCheck } from "@/components/success-check";
 import { FaceCamera } from "@/components/worker/face-camera";
+import { SavedHere, WaitingNote } from "@/components/worker/waiting";
 import type { FlagReason } from "@/lib/clock-decision";
 import type { ClockResult, Receipt } from "@/lib/clocking";
 import type { LocationAlert, Shift } from "@/lib/database.types";
 import { readDevice } from "@/lib/device-client";
 import { type Capture, loadFaceApi } from "@/lib/face-client";
 import { formatDistance, mapsUrl, type Position } from "@/lib/geo";
-import { getPosition } from "@/lib/geo-client";
+import { getPosition, type PhonePosition } from "@/lib/geo-client";
 import { useTranslator } from "@/lib/i18n/client";
 import type { Phrase } from "@/lib/i18n/phrases";
 import { cn } from "@/lib/utils";
+import { keepClocking, phoneNow, recordNow, refreshOfflineCopy, UNKNOWN_RECORD, useBackOnline, useWaiting, withinTime } from "@/lib/offline-client";
+import type { OpenRecord } from "@/lib/offline-types";
 import type { ClockScope } from "@/lib/work-scope";
 
-export type OpenRecord = {
-  shift: Shift;
-  packageName: string;
-  subPackageName: string;
-  clockInAt: string;
-};
-
 type Props = ClockScope & {
+  worker: { id: string; name: string };
   openRecord: OpenRecord | null;
   /** The worker's own latest clockings outside the site, newest first. */
   alerts: Pick<LocationAlert, "log_id" | "side" | "at" | "distance_m" | "package_name">[];
@@ -42,6 +39,8 @@ type Props = ClockScope & {
   children?: React.ReactNode;
   /** Shown under the button, for what can wait. */
   below?: React.ReactNode;
+  /** Opened from the phone itself. Everything stays on it until the internet is back. */
+  offline?: boolean;
 };
 
 export const WARNING: Record<FlagReason, Phrase> = {
@@ -55,17 +54,24 @@ type Step =
   | { name: "form"; error?: string }
   | { name: "scan" }
   | { name: "sending" }
-  /** The signal dropped, so the server may or may not have saved it. */
+  /** The signal dropped, so the server may or may not have saved it. Only on a phone that cannot keep it. */
   | { name: "unknown" }
-  | { name: "warning"; result: Extract<ClockResult, { state: "warning" }>; capture: Capture; position: Position }
-  | { name: "done"; receipt: Receipt };
+  | { name: "warning"; result: Extract<ClockResult, { state: "warning" }>; capture: Capture; position: PhonePosition }
+  | { name: "done"; receipt: Receipt }
+  | { name: "kept"; type: "in" | "out"; at: number };
 
-export function ClockPanel({ packages, subPackages, openRecord, alerts, children, below }: Props) {
+export function ClockPanel({ worker, packages, subPackages, openRecord: known, alerts, children, below, offline = false }: Props) {
   const { t, say, dateTime } = useTranslator();
   const router = useRouter();
   const [step, setStep] = useState<Step>({ name: "form" });
   const [choice, setChoice] = useState<ClockChoice>(NO_CHOICE);
-  const position = useRef<Promise<Position> | null>(null);
+  const position = useRef<Promise<PhonePosition> | null>(null);
+  const waiting = useWaiting(() => !offline && startTransition(() => router.refresh())).filter((w) => w.workerId === worker.id);
+  // Without internet, what this phone knows may be old: the worker may have clocked on another one since.
+  const [swapped, setSwapped] = useState(false);
+  const shown = recordNow(known, waiting, worker.id);
+  const openRecord = swapped ? (shown ? null : UNKNOWN_RECORD) : shown;
+  useBackOnline(offline && step.name === "form" && choice === NO_CHOICE && !swapped, () => window.location.replace("/worker"));
 
   const type = openRecord ? "out" : "in";
   const ready = openRecord !== null || isComplete(choice);
@@ -85,7 +91,8 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts, children
 
   async function send(capture: Capture, acceptFlag: boolean) {
     setStep({ name: "sending" });
-    let where: Position;
+    const savedAt = phoneNow();
+    let where: PhonePosition;
     try {
       where = await (position.current ?? getPosition());
     } catch (e) {
@@ -93,14 +100,24 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts, children
       return;
     }
     const form = await clockForm({ type, choice, where, capture, acceptFlag });
-    try {
-      const result = await submitClock(form);
-      if (result.state === "saved") setStep({ name: "done", receipt: result.receipt });
-      else if (result.state === "warning") setStep({ name: "warning", result, capture, position: where });
-      else backToForm(result.error);
-    } catch {
-      setStep({ name: "unknown" });
+    // One that waits must arrive first.
+    if (!offline && navigator.onLine && waiting.every((w) => w.answer)) {
+      try {
+        const result = await withinTime(submitClock(form));
+        if (result.state === "saved") {
+          setStep({ name: "done", receipt: result.receipt });
+          void refreshOfflineCopy();
+        } else if (result.state === "warning") setStep({ name: "warning", result, capture, position: where });
+        else backToForm(result.error);
+        return;
+      } catch {
+        // The phone keeps it. If the server did save it, the same key says so later.
+      }
     }
+    const record = openRecord ?? recordOf(choice, { packages, subPackages });
+    if (await keepClocking({ form, who: "worker", worker, record, savedAt, gpsAt: acceptFlag ? undefined : where.at })) setStep({ name: "kept", type, at: savedAt });
+    else if (offline) setStep({ name: "form", error: NOT_KEPT });
+    else setStep({ name: "unknown" });
   }
 
   /** Shows the form together with the worker's real status from the server. */
@@ -109,6 +126,19 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts, children
       setStep({ name: "form", error });
       router.refresh();
     });
+  }
+
+  if (step.name === "kept") {
+    return (
+      <SavedHere
+        type={step.type} at={step.at}
+        onDone={() => {
+          setChoice(NO_CHOICE);
+          setSwapped(false);
+          setStep({ name: "form" });
+        }}
+      />
+    );
   }
 
   if (step.name === "scan") {
@@ -203,11 +233,12 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts, children
 
   return (
     <div className="space-y-6">
+      <WaitingNote waiting={waiting} />
       {children}
       <h1 className="font-heading text-3xl font-semibold">{t(openRecord ? "You are at work" : "Start your shift")}</h1>
       {step.error && <p role="alert" className="notice-bad">{say(step.error)}</p>}
 
-      {openRecord ? (
+      {openRecord === UNKNOWN_RECORD ? null : openRecord ? (
         <dl className="space-y-3 rounded-xl border-2 border-go bg-card p-5 text-lg">
           <Row label={t("Clocked in")}>{dateTime(openRecord.clockInAt)}</Row>
           <Row label={t("Shift")}>{t(openRecord.shift)}</Row>
@@ -233,6 +264,7 @@ export function ClockPanel({ packages, subPackages, openRecord, alerts, children
       {!ready && (
         <p className="text-center text-base text-muted-foreground">{t("Choose shift, package and area first.")}</p>
       )}
+      {offline && <SwapButton isIn={openRecord === null} onSwap={() => setSwapped(!swapped)} />}
       {below}
       {alerts.length > 0 && (
         <section aria-labelledby="outside-title" className="space-y-2 rounded-xl border border-caution bg-card p-5">
@@ -261,9 +293,29 @@ export type ClockChoice = { shift: Shift | null; packageId: string; subPackageId
 export const NO_CHOICE: ClockChoice = { shift: null, packageId: "", subPackageId: "" };
 export const isComplete = (c: ClockChoice) => c.shift !== null && c.packageId !== "" && c.subPackageId !== "";
 
+export const NOT_KEPT: Phrase = "This phone could not save it. Ask your supervisor to write down your time.";
+
+/** What the worker chose, by name. */
+export const recordOf = (c: ClockChoice, { packages, subPackages }: ClockScope) => ({
+  shift: c.shift ?? ("Day" as const),
+  packageName: packages.find((p) => p.id === c.packageId)?.name ?? "",
+  subPackageName: subPackages.find((s) => s.id === c.subPackageId)?.name ?? "",
+});
+
+/** For a phone without internet that is wrong about whether the worker is at work. */
+export function SwapButton({ isIn, onSwap }: { isIn: boolean; onSwap: () => void }) {
+  const { t } = useTranslator();
+  return (
+    <button type="button" className="min-h-12 w-full text-lg font-semibold underline underline-offset-4" onClick={onSwap}>
+      {t(isIn ? "I need to clock out instead" : "I need to clock in instead")}
+    </button>
+  );
+}
+
 /** What the server needs for one clocking. */
 export async function clockForm(p: { type: "in" | "out"; choice: ClockChoice; where: Position; capture: Capture; acceptFlag: boolean }) {
   const form = new FormData();
+  form.set("key", crypto.randomUUID());
   form.set("type", p.type);
   form.set("shift", p.choice.shift ?? "");
   form.set("packageId", p.choice.packageId);

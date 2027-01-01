@@ -1,11 +1,9 @@
 import "server-only";
 import { DESCRIPTOR_LENGTH } from "@/lib/face-match";
 import type { AttendanceLog } from "@/lib/database.types";
+import { MAX_SHIFT_HOURS } from "@/lib/late-clocking";
 import { MAX_PHOTOS } from "@/lib/photo-limits";
 import { createServiceClient, FACE_BUCKET } from "@/lib/supabase/service";
-
-/** A record left open longer than this counts as a missed clock-out. */
-export const MAX_SHIFT_HOURS = 16;
 
 export async function getOpenRecord(workerId: string): Promise<AttendanceLog | null> {
   const since = new Date(Date.now() - MAX_SHIFT_HOURS * 3_600_000).toISOString();

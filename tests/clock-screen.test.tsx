@@ -11,6 +11,8 @@ const { submitClock, captureFace, refresh } = vi.hoisted(() => ({
 }));
 vi.mock("@/app/worker/actions", () => ({ submitClock }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+const { keepClocking } = vi.hoisted(() => ({ keepClocking: vi.fn() }));
+vi.mock("@/lib/offline-client", async (real) => ({ ...(await real<object>()), keepClocking }));
 vi.mock("@/lib/geo-client", () => ({ getPosition: async () => ({ lat: 1.3, lng: 103.8, accuracy: 40 }) }));
 vi.mock("@/lib/device-client", () => ({ readDevice: async () => '{"model":"SM-S911B"}' }));
 vi.mock("@/lib/face-client", () => ({
@@ -20,6 +22,7 @@ vi.mock("@/lib/face-client", () => ({
 }));
 
 const openRecord = { shift: "Day", packageName: "Lifting", subPackageName: "L2", clockInAt: "2026-01-05T00:00:00Z" } as const;
+const ravi = { id: "r", name: "Ravi Kumar" };
 const scan = { photo: new Blob(["x"]), descriptor: [0.1] };
 const wait = (ms: number) => act(() => new Promise((r) => setTimeout(r, ms)));
 
@@ -35,7 +38,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const startClockOut = () => {
-  render(<ClockPanel packages={[]} subPackages={[]} openRecord={openRecord} alerts={[]} />);
+  render(<ClockPanel worker={ravi} packages={[]} subPackages={[]} openRecord={openRecord} alerts={[]} />);
   fireEvent.click(screen.getByRole("button", { name: /clock out/i }));
 };
 
@@ -91,7 +94,7 @@ it("tells a worker who clocks out away from the site that it is saved and report
 });
 
 it("shows a worker their own records from outside the site", () => {
-  render(<ClockPanel packages={[]} subPackages={[]} openRecord={null}
+  render(<ClockPanel worker={ravi} packages={[]} subPackages={[]} openRecord={null}
     alerts={[{ log_id: "a", side: "in", at: "2026-01-05T00:05:00Z", distance_m: 820, package_name: "Lifting" }]} />);
   expect(screen.getByRole("region", { name: /outside the site/i }).textContent).toMatch(/Clock in.*820 m/);
 });
@@ -124,7 +127,7 @@ it("offers a worker's own packages first, and the others when asked", () => {
     { id: "b1", name: "Level 2", package_id: "b", assigned: false },
     { id: "b2", name: "Level 3", package_id: "b", assigned: true },
   ];
-  render(<ClockPanel packages={packages} subPackages={subPackages} openRecord={null} alerts={[]} />);
+  render(<ClockPanel worker={ravi} packages={packages} subPackages={subPackages} openRecord={null} alerts={[]} />);
   const names = (label: RegExp) =>
     [...(screen.getByLabelText(label) as HTMLSelectElement).options].slice(1).map((o) => o.text);
   expect(names(/^Package/)).toEqual(["Lifting"]);
@@ -138,7 +141,30 @@ it("offers a worker's own packages first, and the others when asked", () => {
 });
 
 it("offers every package to a worker who has none", () => {
-  render(<ClockPanel packages={[{ id: "a", name: "Civil", site: null, assigned: false }]} subPackages={[]} openRecord={null} alerts={[]} />);
+  render(<ClockPanel worker={ravi} packages={[{ id: "a", name: "Civil", site: null, assigned: false }]} subPackages={[]} openRecord={null} alerts={[]} />);
   expect(screen.getByRole("option", { name: "Civil" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: /show other/i })).toBeNull();
+});
+
+it("keeps the clocking on the phone when the signal drops, and sends it under the same key", async () => {
+  captureFace.mockResolvedValue(scan);
+  submitClock.mockRejectedValue(new TypeError("Failed to fetch"));
+  keepClocking.mockResolvedValue(true);
+  startClockOut();
+  await screen.findByText("Saved on this phone", {}, { timeout: 3000 });
+  const kept = keepClocking.mock.calls[0][0];
+  expect(kept).toMatchObject({ who: "worker", worker: ravi, record: openRecord });
+  expect(kept.form.get("key")).toBe(submitClock.mock.calls[0][0].get("key"));
+  expect(screen.queryByText("Signal lost")).toBeNull();
+});
+
+it("does not try the server without internet, and lets a worker say that the phone is wrong", async () => {
+  captureFace.mockResolvedValue(scan);
+  keepClocking.mockResolvedValue(true);
+  render(<ClockPanel worker={ravi} packages={[]} subPackages={[]} openRecord={null} alerts={[]} offline />);
+  fireEvent.click(screen.getByRole("button", { name: "I need to clock out instead" }));
+  fireEvent.click(screen.getByRole("button", { name: "Clock Out" }));
+  await screen.findByText("Saved on this phone", {}, { timeout: 3000 });
+  expect(submitClock).not.toHaveBeenCalled();
+  expect(keepClocking.mock.calls[0][0].form.get("type")).toBe("out");
 });

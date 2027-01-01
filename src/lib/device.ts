@@ -45,7 +45,7 @@ export async function identifyDevice(rawHints: FormDataEntryValue | null): Promi
 }
 
 /** Remembers the device for this worker and raises any alert. A failure is logged and never stops the worker. */
-export async function recordDevice(workerId: string, device: Device, clocking?: { logId: string; side: "in" | "out"; kiosk?: string }) {
+export async function recordDevice(workerId: string, device: Device, clocking?: { logId: string; side: "in" | "out"; kiosk?: string; receivedAt?: string }) {
   const db = createServiceClient();
   const results = await Promise.all([
     // A kiosk is nobody's own phone.
@@ -60,6 +60,7 @@ export async function recordDevice(workerId: string, device: Device, clocking?: 
         screen: device.screen,
         ip: device.ip,
         ...(clocking.kiosk && { kiosk: clocking.kiosk }),
+        ...(clocking.receivedAt && { received_at: clocking.receivedAt }),
       }),
   ]);
   // Supabase returns its errors, even when it cannot be reached, so nothing is thrown here.

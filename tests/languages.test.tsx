@@ -38,7 +38,7 @@ it("has a phrase for every message a worker can be sent", () => {
   const sentences = (source: string) => source.match(/"[A-Z][^"\n]*[.?]"/g)?.map((s) => s.slice(1, -1)) ?? [];
   const messages = [
     ...sentences(read("src/app/worker/actions.ts")),
-    ...["src/lib/clocking.ts", "src/app/worker/kiosk/actions.ts", "src/components/worker/kiosk-panel.tsx", "src/components/worker/kiosk-login-form.tsx"].flatMap((f) => sentences(read(f))),
+    ...["src/lib/clocking.ts", "src/app/worker/kiosk/actions.ts", "src/components/worker/kiosk-panel.tsx", "src/components/worker/kiosk-login-form.tsx", "src/components/worker/waiting.tsx", "src/components/worker/offline-screen.tsx"].flatMap((f) => sentences(read(f))),
     ...sentences(read("src/lib/geo-client.ts")),
     ...["pin-form", "enroll-face", "face-camera", "ppe-list", "correction-form", "my-attendance", "clock-panel", "my-details", "expiry-warnings", "notices", "my-leave", "clock-reminders", "my-timecard", "sign-reminder"].flatMap((f) =>
       sentences(read(`src/components/worker/${f}.tsx`)),
@@ -82,7 +82,7 @@ it("writes dates in the order each language uses", () => {
 
 it("shows the clock screen in the worker's language, but sends the same shift and leaves names as typed", () => {
   const { container } = inside("ta", (
-    <ClockPanel packages={[{ id: "a", name: "Lifting", site: null, assigned: true }]} subPackages={[]} openRecord={null} alerts={[]} />
+    <ClockPanel worker={{ id: "r", name: "Ravi Kumar" }} packages={[{ id: "a", name: "Lifting", site: null, assigned: true }]} subPackages={[]} openRecord={null} alerts={[]} />
   ));
   expect(container.querySelector("[lang=ta]")).toBeTruthy();
   expect(screen.getByRole("button", { name: "கிளாக் இன்" })).toBeTruthy();
