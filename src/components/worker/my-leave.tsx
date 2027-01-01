@@ -9,16 +9,19 @@ import { SuccessCheck } from "@/components/success-check";
 import { useTranslator } from "@/lib/i18n/client";
 import type { Phrase } from "@/lib/i18n/phrases";
 import { ASK_KINDS, leaveDays } from "@/lib/leave";
+import type { LeaveBalance } from "@/lib/leave-balance";
 
 type Props = {
   /** Latest leave first. */
   requests: MyLeaveRequest[];
+  /** Null until the office has entered when they started work. */
+  balance: LeaveBalance | null;
   /** The first and last day that can be asked for. */
   earliest: string;
   latest: string;
 };
 
-export function MyLeave({ requests, earliest, latest }: Props) {
+export function MyLeave({ requests, balance, earliest, latest }: Props) {
   const { t } = useTranslator();
   const [asking, setAsking] = useState(false);
   const [sent, setSent] = useState(false);
@@ -30,6 +33,7 @@ export function MyLeave({ requests, earliest, latest }: Props) {
           <SuccessCheck className="size-6" /> {t("Request sent. Look here for the answer.")}
         </p>
       )}
+      {balance && <Balance balance={balance} />}
       {asking ? (
         <LeaveForm
           earliest={earliest}
@@ -58,6 +62,25 @@ export function MyLeave({ requests, earliest, latest }: Props) {
   );
 }
 
+function Balance({ balance: b }: { balance: LeaveBalance }) {
+  const { t, date } = useTranslator();
+  const days = (n: number) => (n === 1 ? t("1 day") : t("{days} days", { days: Math.max(0, n) }));
+  const rows = [
+    { name: "Annual leave", text: b.annual.from ? t("From {date}", { date: date(b.annual.from) }) : days(b.annual.left) },
+    { name: "MC", text: days(b.sick.left) },
+    { name: "Hospital leave", text: days(b.hospital.left) },
+  ] satisfies { name: Phrase; text: string }[];
+  return (
+    <section aria-labelledby="balance-title" className="space-y-2 rounded-xl border bg-card p-5 text-lg">
+      <h2 id="balance-title" className="text-xl font-semibold">{t("Paid leave you have left in {year}", { year: b.year })}</h2>
+      <dl className="divide-y">
+        {rows.map((r) => <div key={r.name} className="flex flex-wrap justify-between gap-x-4 py-2"><dt>{t(r.name)}</dt><dd className="font-semibold">{r.text}</dd></div>)}
+      </dl>
+      <p className="text-base text-muted-foreground">{t("Urgent leave uses your annual leave. Rest days and public holidays are not counted.")}</p>
+    </section>
+  );
+}
+
 const STATUS = {
   Pending: { icon: Hourglass, label: "Waiting for an answer" },
   Approved: { icon: CircleCheck, label: "Approved" },
@@ -79,6 +102,7 @@ function Request({ request: r }: { request: MyLeaveRequest }) {
         {days === 1 ? date(r.from_date) : t("{from} to {to}", { from: date(r.from_date), to: date(r.to_date) })}{" "}
         <span className="text-muted-foreground">({days === 1 ? t("1 day") : t("{days} days", { days })})</span>
       </p>
+      {r.unpaid_days > 0 && <p>{t("Unpaid days: {days}", { days: r.unpaid_days })}</p>}
       {r.note && <p className="break-words whitespace-pre-line">{r.note}</p>}
       {r.decision_note && <p className="break-words"><strong className="font-semibold">{t("Answer:")}</strong> {r.decision_note}</p>}
       {r.hasPhoto && (

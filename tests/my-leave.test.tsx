@@ -9,13 +9,13 @@ const { askForLeave } = vi.hoisted(() => ({ askForLeave: vi.fn() }));
 vi.mock("@/app/worker/actions", () => ({ askForLeave, withdrawLeave: vi.fn(), requestCorrection: vi.fn(), withdrawCorrection: vi.fn() }));
 afterEach(cleanup);
 const request = (r: Partial<MyLeaveRequest>): MyLeaveRequest => ({
-  id: "1", kind: "MC", from_date: "2026-12-28", to_date: "2026-12-28", note: null, status: "Pending", decision_note: null, photo_deleted_at: null, hasPhoto: false, ...r,
+  id: "1", kind: "MC", from_date: "2026-12-28", to_date: "2026-12-28", note: null, status: "Pending", decision_note: null, unpaid_days: 0, photo_deleted_at: null, hasPhoto: false, ...r,
 });
 
 it("asks for one day unless a later last day is chosen, and keeps the form when the server says no", async () => {
   window.scrollTo = vi.fn();
   askForLeave.mockResolvedValueOnce({ ok: false, error: "You already asked for leave on some of these days." }).mockResolvedValueOnce({ ok: true });
-  render(<MyLeave requests={[]} earliest="2026-11-26" latest="2027-12-26" />);
+  render(<MyLeave balance={null} requests={[]} earliest="2026-11-26" latest="2027-12-26" />);
   fireEvent.click(screen.getByRole("button", { name: "Ask for leave" }));
   fireEvent.change(screen.getByLabelText("Type of leave"), { target: { value: "MC" } });
   fireEvent.change(screen.getByLabelText("First day"), { target: { value: "2026-12-28" } });
@@ -30,7 +30,7 @@ it("asks for one day unless a later last day is chosen, and keeps the form when 
 });
 
 it("shows the answer, and lets a worker cancel only what is still waiting", () => {
-  render(<MyLeave earliest="2026-11-26" latest="2027-12-26" requests={[request({ hasPhoto: true }), request({ id: "2", status: "Rejected", decision_note: "Send the MC" })]} />);
+  render(<MyLeave balance={null} earliest="2026-11-26" latest="2027-12-26" requests={[request({ hasPhoto: true }), request({ id: "2", status: "Rejected", decision_note: "Send the MC" })]} />);
   expect(screen.getAllByRole("button", { name: "Cancel this request" })).toHaveLength(1);
   expect(screen.getByText("Send the MC", { exact: false })).toBeTruthy();
   expect(screen.getByRole("link", { name: "See the photo" }).getAttribute("href")).toBe("/worker/leave/1/photo");

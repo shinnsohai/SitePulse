@@ -19,3 +19,26 @@ export function saveFile(blob: Blob, name: string) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
+
+type Cell = string | number | boolean | Date | null;
+
+/** An Excel file with several sheets, header rows first. Runs in the browser. */
+export async function excelSheets(sheets: { sheet: string; data: Cell[][] }[]): Promise<Blob> {
+  const { default: writeExcelFile } = await import("write-excel-file/browser");
+  const cell = (value: Cell) =>
+    value === null || value === "" ? null : value instanceof Date ? { value, type: Date, format: "dd/mm/yyyy" } : typeof value === "number" ? { value, type: Number } : { value: String(value), type: String, wrap: true };
+  return writeExcelFile(
+    sheets.map(({ sheet, data: [head, ...body] }) => ({
+      sheet,
+      data: [head.map((value) => ({ value: String(value), type: String, fontWeight: "bold" as const, wrap: true })), ...body.map((row) => row.map(cell))],
+      columns: head.map((_, i) => ({ width: Math.min(70, Math.max(11, ...[head, ...body].slice(0, 300).map((row) => (row[i] instanceof Date ? 10 : String(row[i] ?? "").length) + 2))) })),
+      stickyRowsCount: 1,
+    })),
+  ).toBlob();
+}
+
+/** Every sheet of an Excel file. Runs in the browser. */
+export async function readSheets(file: File): Promise<{ sheet: string; data: Cell[][] }[]> {
+  const { default: readExcelFile } = await import("read-excel-file/browser");
+  return readExcelFile(file);
+}

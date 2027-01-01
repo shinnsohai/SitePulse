@@ -8,7 +8,7 @@ import { loadCompanies } from "@/lib/reference-data";
 import { SIDE_BAR_COOKIE } from "@/lib/side-bar";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const { supabase, name, isSuper, allCompanies, companies } = await requireAdmin();
+  const { supabase, name, isSuper, payroll, allCompanies, companies } = await requireAdmin();
   const names = allCompanies ? (await loadCompanies()).map((c) => c.name) : companies;
   const counts = await Promise.all([
     supabase.from("location_alerts").select("log_id", { count: "exact", head: true }).is("seen_at", null),
@@ -33,6 +33,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           alerts={counts.reduce((sum, { count }) => sum + (count ?? 0), 0)}
           name={name}
           isSuper={isSuper}
+          payroll={payroll}
           collapsed={(await cookies()).get(SIDE_BAR_COOKIE)?.value === "collapsed"}
         />
         <main className="mx-auto w-full max-w-[110rem] min-w-0 flex-1 space-y-5 px-4 py-6 sm:px-6">

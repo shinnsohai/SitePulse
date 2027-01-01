@@ -233,6 +233,8 @@ export const adminSchema = z.object({
   role: z.enum(ADMIN_ROLES, "Choose Admin or Super Admin."),
   /** Whose workers they see. A Super Admin always sees all. */
   companies: z.union([z.literal("all"), z.array(z.uuid()).min(1, "Choose at least one company, or All companies.").max(500)], "Choose at least one company, or All companies."),
+  /** Sees and sets pay. A Super Admin always does. */
+  payroll: z.boolean(),
   password: adminPasswordSchema,
 });
 

@@ -18,6 +18,7 @@ const TONE: Record<LeaveKind, string> = {
   "Annual leave": "border-[#a9c3ee] bg-[#e3edfc] text-[#1d3f7a]",
   "Urgent leave": "border-[#ecc58f] bg-[#fdf0dc] text-[#743c00]",
   MC: "border-[#c9b5ee] bg-[#efe8fc] text-[#4b2a8c]",
+  "Hospital leave": "border-[#e3a9c3] bg-[#fce6ef] text-[#7a1d46]",
   Leave: "border-border bg-secondary text-foreground",
   Other: "border-border bg-secondary text-foreground",
 };

@@ -3,10 +3,10 @@ import { NO_TRADE, type ReportFilters } from "@/lib/attendance-report";
 import { ofCompanies } from "@/lib/companies";
 import type { LeaveKind, LeaveRequest, LeaveRow, Package } from "@/lib/database.types";
 
-export const LEAVE_KINDS = ["Annual leave", "Urgent leave", "MC", "Leave", "Other"] as const satisfies LeaveKind[];
+export const LEAVE_KINDS = ["Annual leave", "Urgent leave", "MC", "Hospital leave", "Leave", "Other"] as const satisfies LeaveKind[];
 /** What a worker can choose from now on. */
 export const ASK_KINDS = LEAVE_KINDS.filter((kind) => kind !== "Leave");
-export const LEAVE_SHORT: Record<LeaveKind, string> = { "Annual leave": "AL", "Urgent leave": "UL", MC: "MC", Leave: "Leave", Other: "Other" };
+export const LEAVE_SHORT: Record<LeaveKind, string> = { "Annual leave": "AL", "Urgent leave": "UL", MC: "MC", "Hospital leave": "HL", Leave: "Leave", Other: "Other" };
 /** How long the photo is kept after the last day. The dates, the type and the answer stay. */
 export const PHOTO_MONTHS = 12;
 

@@ -21,6 +21,8 @@ export type AdminAccount = {
   isSuper: boolean;
   /** IDs of the companies whose workers they see. */
   companies: "all" | string[];
+  /** Sees and sets pay. */
+  payroll: boolean;
   /** They have not chosen their own password yet. */
   mustChangePassword: boolean;
   hasSignature: boolean;
@@ -68,7 +70,7 @@ export function AdminsManager({ admins, myId, companies }: { admins: AdminAccoun
                     <span className="font-medium">{name}</span>{a.id === myId && " (you)"}
                     <span className="block text-muted-foreground">{a.email}</span>
                   </TableCell>
-                  <TableCell><Badge variant={a.isSuper ? "default" : "outline"}>{a.isSuper ? "Super Admin" : "Admin"}</Badge></TableCell>
+                  <TableCell><Badge variant={a.isSuper ? "default" : "outline"}>{a.isSuper ? "Super Admin" : "Admin"}</Badge>{!a.isSuper && a.payroll && <Badge variant="outline" className="ml-1.5">Payroll</Badge>}</TableCell>
                   <TableCell className="max-w-72 whitespace-normal"><CompanyNames value={a.companies} companies={companies} /></TableCell>
                   <TableCell className={a.hasSignature ? undefined : "text-muted-foreground"}>{a.hasSignature ? "Saved" : "Not yet"}</TableCell>
                   <TableCell>
@@ -94,7 +96,7 @@ export function AdminsManager({ admins, myId, companies }: { admins: AdminAccoun
       {open?.name === "add" && (
         <FormDialog
           title="Add admin" submitLabel="Add admin" pending={pending} onClose={close}
-          onSubmit={(v, form) => run(() => addAdmin({ full_name: v.full_name, email: v.email, role: v.role, companies: chosen(form), password: v.password }), `${v.full_name} can sign in`, close)}
+          onSubmit={(v, form) => run(() => addAdmin({ full_name: v.full_name, email: v.email, role: v.role, companies: chosen(form), payroll: form.has("payroll"), password: v.password }), `${v.full_name} can sign in`, close)}
         >
           <Field label="Full name" name="full_name" required maxLength={120} />
           <Field label="Email" name="email" type="email" required maxLength={200} />
@@ -105,7 +107,7 @@ export function AdminsManager({ admins, myId, companies }: { admins: AdminAccoun
       {open?.name === "edit" && (
         <FormDialog
           title={`Edit ${open.admin.email}`} submitLabel="Save changes" pending={pending} onClose={close}
-          onSubmit={(v, form) => run(() => updateAdmin(open.admin.id, { full_name: v.full_name, role: v.role, companies: chosen(form) }), "Changes saved", close)}
+          onSubmit={(v, form) => run(() => updateAdmin(open.admin.id, { full_name: v.full_name, role: v.role, companies: chosen(form), payroll: form.has("payroll") }), "Changes saved", close)}
         >
           <Field label="Full name" name="full_name" required maxLength={120} defaultValue={open.admin.name} />
           <AccessFields companies={companies} current={open.admin} />
@@ -160,7 +162,7 @@ function AccessFields({ companies, current }: { companies: Company[]; current?: 
         </NativeSelect>
       </div>
       {role === "super_admin" ? (
-        <p className="text-sm text-muted-foreground">A Super Admin always sees the workers of all companies.</p>
+        <p className="text-sm text-muted-foreground">A Super Admin always sees the workers of all companies, and pay.</p>
       ) : (
         <div className="space-y-1.5">
           <MultiSelect
@@ -172,6 +174,12 @@ function AccessFields({ companies, current }: { companies: Company[]; current?: 
             They see workers whose Work Permit company or payout company is ticked here. Only admins of all companies can change shared lists, such as packages and trades.
           </p>
         </div>
+      )}
+      {role !== "super_admin" && (
+        <label className="flex items-start gap-2.5 text-sm">
+          <input type="checkbox" name="payroll" defaultChecked={current?.payroll ?? false} className="mt-0.5 size-4 shrink-0 accent-primary" />
+          <span><span className="font-medium">Payroll</span><span className="block text-xs text-muted-foreground">They see and set the pay of the workers they look after. With All companies they can also change the pay rules.</span></span>
+        </label>
       )}
       {all ? <input type="hidden" name="all_companies" value="yes" /> : chosen.map((c) => <input key={c} type="hidden" name="companies" value={c} />)}
     </>

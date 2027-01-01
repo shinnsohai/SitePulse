@@ -300,7 +300,7 @@ export type DetailReportRow = DetailReport & { worker_code: string; worker_name:
 
 /** A worker's request to be away, for whole days. */
 /** "Leave" is only on requests from before annual and urgent leave were told apart. */
-export type LeaveKind = "Annual leave" | "Urgent leave" | "MC" | "Leave" | "Other";
+export type LeaveKind = "Annual leave" | "Urgent leave" | "MC" | "Hospital leave" | "Leave" | "Other";
 export type LeaveRequest = {
   id: string;
   worker_id: string;
@@ -318,6 +318,8 @@ export type LeaveRequest = {
   decided_by: string | null;
   decided_by_name: string | null;
   decision_note: string | null;
+  /** How many of the last days are not paid. Rest days and public holidays inside the leave are not counted. */
+  unpaid_days: number;
   created_at: string;
 };
 export type LeaveRow = LeaveRequest & WorkerCompanies & Pick<Worker, "worker_code" | "trade" | "packages" | "sub_packages"> & { worker_name: string };
@@ -765,6 +767,79 @@ export type AdminLog = {
   times: number;
 };
 
+export type Weekday = "Sunday" | "Monday" | "Tuesday" | "Wednesday" | "Thursday" | "Friday" | "Saturday";
+/** One rule: what a stretch of hours on one kind of day pays. */
+export type PayLine = {
+  name: string;
+  when: "Normal day" | "Rest day" | "Public holiday" | "Any day worked" | "Night shift";
+  /** Hours of the day after which it starts, and where it stops. */
+  from: number;
+  to: number | null;
+  pays: "times" | "hour" | "day";
+  value: number;
+  /** The least pay for the work of the whole day, in days of pay, once this rule is reached. */
+  floor: number | null;
+  /** The column of a worker's own rates that replaces this one. */
+  own: "OT" | "Bonus" | "Rest day" | "Public holiday" | null;
+};
+export type PaySettings = {
+  day_hours: number;
+  week_hours: number;
+  days_per_week: number;
+  rest_day: Weekday;
+  /** The least hours to pay in a month. */
+  min_hours: number | null;
+  unpaid: "working days" | "26 days" | "calendar days";
+  /** Normal hours beyond the hours of the week count as overtime. */
+  over_week: boolean;
+  pay_holidays: boolean;
+  pay_leave: boolean;
+  annual_first: number;
+  annual_step: number;
+  annual_max: number;
+  sick_days: number;
+  hospital_days: number;
+};
+export type PayRuleSet = { id: string; name: string; note: string | null; basis: "hour" | "month"; is_active: boolean; created_at: string };
+export type PayVersion = { id: string; set_id: string; from_date: string; settings: PaySettings; lines: PayLine[]; saved_by_name: string | null; saved_at: string };
+export type PayItem = { id: string; name: string; kind: "allowance" | "deduction"; unit: "month" | "day" | "hour" | "rate"; reduces: boolean; is_active: boolean; created_at: string };
+export type WorkerPay = {
+  id: string;
+  worker_id: string;
+  from_date: string;
+  set_id: string;
+  /** Dollars an hour, or a month, as the rule set says. */
+  rate: number;
+  /** "1.5x" or "24.50" */
+  own: Partial<Record<"OT" | "Bonus" | "Rest day" | "Public holiday", string>>;
+  /** Amounts by the ID of the pay item. */
+  items: Record<string, number>;
+  min_hours: number | null;
+  rest_day: Weekday | null;
+  cpf: boolean;
+  saved_by_name: string | null;
+  saved_at: string;
+};
+export type WorkerLeave = {
+  worker_id: string;
+  joined_on: string;
+  /** Empty: as in the pay rules. */
+  annual_days: number | null;
+  /** The year that the numbers below are about. */
+  opening_year: number;
+  carried: number;
+  annual_used: number;
+  sick_used: number;
+  hospital_used: number;
+};
+export type RestDaySwap = { id: string; worker_id: string; from_day: string; to_day: string; saved_by_name: string | null };
+/** What a leave balance is worked out from. */
+export type LeaveFacts = WorkerLeave & {
+  settings: Pick<PaySettings, "annual_first" | "annual_step" | "annual_max" | "sick_days" | "hospital_days"> | null;
+  rest_day: Weekday;
+  swaps: { from: string; to: string }[];
+};
+
 type Table<Row, Required extends keyof Row> = {
   Row: Row;
   Insert: Pick<Row, Required> & Partial<Row>;
@@ -781,6 +856,8 @@ type Profile = {
   must_change_password: boolean;
   /** Also companies that are added later. A Super Admin always sees all. */
   all_companies: boolean;
+  /** Sees and sets pay. A Super Admin always does. */
+  payroll: boolean;
   created_at: string;
 };
 
@@ -825,6 +902,12 @@ export type Database = {
       roster_days: Table<RosterDay, "worker_id" | "day" | "plan" | "is_change" | "published_at">;
       package_briefings: Table<PackageBriefing, "package_id">;
       roster_notes: Table<RosterNote, "day" | "package_id" | "note">;
+      pay_rule_sets: Table<PayRuleSet, never>;
+      pay_rule_versions: Table<PayVersion, never>;
+      pay_items: Table<PayItem, never>;
+      worker_pay: Table<WorkerPay, never>;
+      worker_leave: Table<WorkerLeave, never>;
+      rest_day_swaps: Table<RestDaySwap, never>;
       held_clockings: Table<HeldClocking, "key" | "worker_id" | "side" | "at" | "reason">;
       kiosks: Table<Kiosk, "code" | "name" | "pass_hash">;
       kiosk_packages: Table<{ kiosk_id: string; package_id: string }, "kiosk_id" | "package_id">;
@@ -919,9 +1002,17 @@ export type Database = {
         Returns: undefined;
       };
       decide_leave: {
-        Args: { p_id: string; p_approve: boolean; p_note?: string };
+        Args: { p_id: string; p_approve: boolean; p_note?: string; p_unpaid_days?: number };
         Returns: undefined;
       };
+      leave_facts: { Args: { p_workers?: string[] }; Returns: LeaveFacts[] };
+      save_pay_rules: { Args: { p_items: unknown; p_sets: unknown; p_from: string; p_reason?: string }; Returns: undefined };
+      set_pay_rules_active: { Args: { p_set: string; p_active: boolean }; Returns: undefined };
+      delete_pay_rules: { Args: { p_set: string; p_from?: string }; Returns: undefined };
+      delete_pay_item: { Args: { p_item: string }; Returns: undefined };
+      save_worker_pay: { Args: { p_rows: unknown; p_reason?: string }; Returns: number };
+      delete_worker_pay: { Args: { p_id: string }; Returns: undefined };
+      swap_rest_day: { Args: { p_workers: string[]; p_from: string; p_to?: string }; Returns: undefined };
       timecards: { Args: { p_month: string; p_worker?: string }; Returns: Timecard[] };
       set_package_times: {
         Args: { p_package: string; p_from: string; p_day_start: string; p_day_end: string; p_night_start: string; p_night_end: string };

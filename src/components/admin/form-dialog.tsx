@@ -20,8 +20,8 @@ type Props = {
   description?: ReactNode;
   submitLabel: string;
   destructive?: boolean;
-  /** Room for two columns of fields. */
-  wide?: boolean;
+  /** Room for two columns of fields, or for four. */
+  wide?: boolean | "extra";
   pending: boolean;
   /** What the button says while pending. */
   pendingLabel?: string;
@@ -37,7 +37,7 @@ type Props = {
 export function FormDialog(p: Props) {
   return (
     <Dialog open onOpenChange={(open) => !open && p.onClose()}>
-      <DialogContent className={cn("max-h-[92dvh] overflow-y-auto", p.wide ? "sm:max-w-2xl" : "sm:max-w-md")}>
+      <DialogContent className={cn("max-h-[92dvh] overflow-y-auto", p.wide === "extra" ? "sm:max-w-4xl" : p.wide ? "sm:max-w-2xl" : "sm:max-w-md")}>
         <form
           className="grid gap-4"
           onSubmit={(e) => {

@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 const [A, B] = ["Alpha", "Beta"].map((name) => ({ id: name.toLowerCase(), name, logo: null, is_active: true, created_at: "2026-01-01T00:00:00Z" }));
-const ana: AdminAccount = { id: "ana", name: "Ana", email: "ana@example.test", isSuper: false, companies: ["alpha"], mustChangePassword: false, hasSignature: true, lastSignIn: null };
+const ana: AdminAccount = { id: "ana", name: "Ana", email: "ana@example.test", isSuper: false, companies: ["alpha"], payroll: false, mustChangePassword: false, hasSignature: true, lastSignIn: null };
 const as = (companies: string[], ui: React.ReactNode, allCompanies = false) => render(<AccessProvider value={{ allCompanies, companies }}>{ui}</AccessProvider>);
 const openCompanies = () => fireEvent.click(screen.getByRole("button", { name: /^Companies/ }));
 
@@ -29,7 +29,7 @@ describe("choosing the companies of an admin", () => {
     openCompanies();
     fireEvent.click(screen.getByRole("checkbox", { name: "Beta" }));
     fireEvent.click(screen.getByText("Save changes"));
-    await waitFor(() => expect(updateAdmin).toHaveBeenLastCalledWith("ana", { full_name: "Ana", role: "admin", companies: ["alpha", "beta"] }));
+    await waitFor(() => expect(updateAdmin).toHaveBeenLastCalledWith("ana", { full_name: "Ana", role: "admin", companies: ["alpha", "beta"], payroll: false }));
   });
   it("lets All companies replace single ones", async () => {
     render(<AdminsManager admins={[ana]} myId="me" companies={[A, B]} />);
@@ -38,7 +38,7 @@ describe("choosing the companies of an admin", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /^All companies/ }));
     expect((screen.getByRole("checkbox", { name: "Alpha" }) as HTMLInputElement).checked).toBe(false);
     fireEvent.click(screen.getByText("Save changes"));
-    await waitFor(() => expect(updateAdmin).toHaveBeenLastCalledWith("ana", { full_name: "Ana", role: "admin", companies: "all" }));
+    await waitFor(() => expect(updateAdmin).toHaveBeenLastCalledWith("ana", { full_name: "Ana", role: "admin", companies: "all", payroll: false }));
   });
 });
 

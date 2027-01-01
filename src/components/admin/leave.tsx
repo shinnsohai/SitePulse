@@ -3,9 +3,10 @@
 import { CalendarOff, FileImage } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { decideLeave, getLeavePhotoViews } from "@/app/admin/actions";
+import { decideLeave, getLeaveCheck, getLeavePhotoViews } from "@/app/admin/actions";
 import { BAD, GOOD } from "@/components/admin/badge-tones";
 import { Field } from "@/components/admin/form-dialog";
+import { NativeSelect } from "@/components/admin/native-select";
 import { ToDoList } from "@/components/admin/to-do";
 import { useAction } from "@/components/admin/use-action";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import type { LeavePhotoView, LeaveRow } from "@/lib/database.types";
 import { formatDate, formatDateTime, formatDay } from "@/lib/dates";
 import { leaveDays } from "@/lib/leave";
+import { isAnnual, type LeaveCheck } from "@/lib/leave-balance";
 
 const plural = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 const span = (l: LeaveRow) => (l.from_date === l.to_date ? formatDate(l.from_date) : `${formatDay(l.from_date)} to ${formatDate(l.to_date)}`);
@@ -64,7 +66,24 @@ export function LeaveList({ requests, withPackages = false }: { requests: LeaveR
 function LeaveDialog({ leave: l, onClose }: { leave: LeaveRow; onClose: () => void }) {
   const { pending, run } = useAction();
   const [note, setNote] = useState("");
-  const decide = (approve: boolean, done: string) => run(() => decideLeave({ id: l.id, approve, note }), done, onClose);
+  const [check, setCheck] = useState<LeaveCheck | null | "loading" | "failed">(l.status === "Pending" ? "loading" : null);
+  const [choice, setChoice] = useState<Paid | null>(null);
+  const [some, setSome] = useState<string | null>(null);
+  useEffect(() => {
+    if (l.status !== "Pending") return;
+    let current = true;
+    getLeaveCheck(l.id).catch(() => "failed" as const).then((found) => current && setCheck(found));
+    return () => {
+      current = false;
+    };
+  }, [l.id, l.status]);
+  const known = typeof check === "object" ? check : null;
+  const all = known?.days ?? leaveDays(l);
+  const over = known?.over ?? 0;
+  // Nobody can tell from "Other" whether it is paid, so the admin says so.
+  const paid: Paid | "" = choice ?? (l.kind === "Other" ? "" : over === 0 ? "paid" : over >= all ? "unpaid" : "some");
+  const unpaid = paid === "unpaid" ? all : paid === "some" ? Number(some ?? (over || 1)) : 0;
+  const decide = (approve: boolean, done: string) => run(() => decideLeave({ id: l.id, approve, note, unpaid: approve ? unpaid : 0 }), done, onClose);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-md">
@@ -84,12 +103,29 @@ function LeaveDialog({ leave: l, onClose }: { leave: LeaveRow; onClose: () => vo
           {l.decided_at && (
             <p>
               {l.status} on {formatDateTime(l.decided_at)}{l.decided_by_name && ` by ${l.decided_by_name}`}.
+              {l.unpaid_days > 0 && ` ${plural(l.unpaid_days)} unpaid.`}
               {l.decision_note && ` ${l.decision_note}`}
             </p>
           )}
           <Link href={`/admin/workers?q=${encodeURIComponent(l.worker_code)}`} className="w-fit underline underline-offset-4">See the worker</Link>
           {(l.status === "Pending" || l.status === "Approved") && (
             <>
+              {l.status === "Pending" && (
+                <div className="space-y-3 rounded-lg border p-3 text-sm">
+                  <p role="status">{balanceWords(l, check)}</p>
+                  {over > 0 && <p role="alert" className="font-medium text-destructive">{over === 1 ? "1 day is" : `${over} days are`} more than they have left.</p>}
+                  <label className="block space-y-1.5">
+                    <span className="font-medium">Is this leave paid?</span>
+                    <NativeSelect required value={paid} onChange={(e) => setChoice((e.target.value || null) as Paid | null)}>
+                      {l.kind === "Other" && <option value="">Choose</option>}
+                      <option value="paid">Paid</option>
+                      <option value="unpaid">Unpaid</option>
+                      {all > 1 && <option value="some">Some days unpaid</option>}
+                    </NativeSelect>
+                  </label>
+                  {paid === "some" && <Field label="Unpaid days" type="number" required min={1} max={all} step={1} value={some ?? String(over || 1)} onChange={(e) => setSome(e.target.value)} hint="The last days of the leave. They do not use up the balance." />}
+                </div>
+              )}
               <Field
                 label="Note to the worker" hint={l.status === "Pending" ? "Needed if you reject." : "Needed to cancel this leave."}
                 maxLength={300} value={note} onChange={(e) => setNote(e.target.value)}
@@ -98,7 +134,7 @@ function LeaveDialog({ leave: l, onClose }: { leave: LeaveRow; onClose: () => vo
                 {l.status === "Pending" ? (
                   <>
                     <Button type="button" variant="destructive" disabled={pending || !note.trim()} onClick={() => decide(false, "Rejected. The worker can see your note")}>Reject</Button>
-                    <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Approve"}</Button>
+                    <Button type="submit" disabled={pending || check === "loading"}>{pending ? "Saving…" : "Approve"}</Button>
                   </>
                 ) : (
                   <Button type="button" variant="destructive" disabled={pending || !note.trim()} onClick={() => decide(false, "Leave cancelled. The worker can see your note")}>Cancel this leave</Button>
@@ -110,6 +146,18 @@ function LeaveDialog({ leave: l, onClose }: { leave: LeaveRow; onClose: () => vo
       </DialogContent>
     </Dialog>
   );
+}
+
+type Paid = "paid" | "unpaid" | "some";
+function balanceWords(l: LeaveRow, check: LeaveCheck | null | "loading" | "failed"): string {
+  if (check === "loading") return "Checking the balance…";
+  if (check === "failed") return "Could not load the balance. Check it under Leave, Balances.";
+  if (check === null) return "There is no balance, because the day they started work is not entered yet.";
+  const days = check.days === 0 ? "All of these days are rest days or public holidays." : `${check.days} working ${check.days === 1 ? "day" : "days"}, without rest days and public holidays.`;
+  if (check.left === null) return days;
+  if (check.from) return `${days} They can take annual leave from ${formatDate(check.from)}, after 3 months of work.`;
+  const kind = isAnnual(l.kind) ? "annual leave" : l.kind === "MC" ? "MC" : "hospital leave";
+  return `${days} Before this leave they have ${plural(Math.max(0, check.left))} of ${kind} left.`;
 }
 
 /** Opens the photo in a new tab, and lists who has done so. */

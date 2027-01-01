@@ -28,6 +28,7 @@ export default async function AdminsPage() {
         email: data.user?.email ?? "",
         isSuper: p.role === "super_admin",
         companies: p.role === "super_admin" || p.all_companies ? ("all" as const) : (chosen.data ?? []).filter((c) => c.admin_id === p.id).map((c) => c.company_id),
+        payroll: p.payroll,
         mustChangePassword: p.must_change_password,
         hasSignature: signed.has(p.id),
         lastSignIn: data.user?.last_sign_in_at ?? null,

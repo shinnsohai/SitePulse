@@ -7,13 +7,13 @@ import { leaveCalendar } from "@/lib/leave";
 
 const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/admin/leave", useRouter: () => ({ replace, refresh: () => {} }), useSearchParams: () => new URLSearchParams("view=calendar&month=2027-01") }));
-vi.mock("@/app/admin/actions", () => ({ decideLeave: vi.fn(), getLeavePhotoViews: vi.fn() }));
+vi.mock("@/app/admin/actions", () => ({ decideLeave: vi.fn(), getLeaveCheck: vi.fn(), getLeavePhotoViews: vi.fn() }));
 afterEach(cleanup);
 
 const row = (name: string, r: Partial<LeaveRow>): LeaveRow => ({
   id: name, worker_id: name, worker_code: name, worker_name: name, trade: null, named_employer: null, payout_company: null, packages: ["LIFT"], sub_packages: [], kind: "MC",
   from_date: "2027-01-05", to_date: "2027-01-05", note: null, photo_path: null, photo_deleted_at: null, status: "Approved",
-  decided_at: null, decided_by: null, decided_by_name: null, decision_note: null, created_at: "2027-01-01T00:00:00Z", ...r,
+  decided_at: null, decided_by: null, decided_by_name: null, decision_note: null, unpaid_days: 0, created_at: "2027-01-01T00:00:00Z", ...r,
 });
 
 it("says how many are away together, and lists them for the chosen day", () => {

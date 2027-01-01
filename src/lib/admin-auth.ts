@@ -9,7 +9,7 @@ export const getAdmin = cache(async () => {
   const { data } = await supabase.auth.getUser();
   if (!data.user) return null;
   const [{ data: profile }, mine] = await Promise.all([
-    supabase.from("profiles").select("full_name, role, must_change_password, all_companies").eq("id", data.user.id).maybeSingle(),
+    supabase.from("profiles").select("full_name, role, must_change_password, all_companies, payroll").eq("id", data.user.id).maybeSingle(),
     supabase.rpc("my_companies"),
   ]);
   if (!profile) return null;
@@ -23,6 +23,8 @@ export const getAdmin = cache(async () => {
     isSuper,
     /** The database hides everyone else's workers. These two are for what the screens offer. */
     allCompanies: isSuper || profile.all_companies,
+    /** They see and set pay. */
+    payroll: isSuper || profile.payroll,
     /** The names of the companies chosen for them. Says nothing about someone who sees all. */
     companies: mine.data,
     mustChangePassword: profile.must_change_password,
@@ -35,6 +37,13 @@ export async function requireAdmin({ evenWithGivenPassword = false } = {}) {
   if (!admin) redirect("/admin/login");
   // Someone else knows a password that a Super Admin set, so it is good for nothing but choosing a new one.
   if (admin.mustChangePassword && !evenWithGivenPassword) redirect("/admin/password");
+  return admin;
+}
+
+/** Starts everything about pay. */
+export async function requirePayroll() {
+  const admin = await requireAdmin();
+  if (!admin.payroll) redirect("/admin");
   return admin;
 }
 

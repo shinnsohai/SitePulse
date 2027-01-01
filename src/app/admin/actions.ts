@@ -13,6 +13,8 @@ import { readPhotos, removePhoto, removePhotos, uploadPhotos } from "@/lib/atten
 import { areNewFiles, type UploadLink, uploadLinks } from "@/lib/certificate-files";
 import { isWorthKeeping } from "@/lib/certificates";
 import { correctionTimes } from "@/lib/corrections";
+import type { LeaveCheck } from "@/lib/leave-balance";
+import { checkLeaveRequest } from "@/lib/leave-data";
 import type { CertificateRow, LeavePhotoView, NoticeReader } from "@/lib/database.types";
 import { sgDate } from "@/lib/dates";
 import { fetchAll } from "@/lib/fetch-all";
@@ -940,15 +942,21 @@ export async function getNoticeReaders(noticeId: string): Promise<NoticeReader[]
 // ----------------------------------------------------------------------- leave
 
 /** Decides a request, or cancels leave that was approved (approve: false). */
-export async function decideLeave(input: { id: string; approve: boolean; note: string }): Promise<ActionResult> {
+export async function decideLeave(input: { id: string; approve: boolean; note: string; unpaid?: number }): Promise<ActionResult> {
   const { supabase } = await requireAdmin();
-  const parsed = z.object({ id, approve: z.boolean(), note: z.string().trim().max(300, "The note is too long.") }).safeParse(input);
+  const parsed = z.object({ id, approve: z.boolean(), note: z.string().trim().max(300, "The note is too long."), unpaid: z.number("Write how many days are unpaid.").int("Write whole days.").min(0).default(0) }).safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
-  const { error } = await supabase.rpc("decide_leave", { p_id: parsed.data.id, p_approve: parsed.data.approve, p_note: parsed.data.note });
+  const { error } = await supabase.rpc("decide_leave", { p_id: parsed.data.id, p_approve: parsed.data.approve, p_note: parsed.data.note, p_unpaid_days: parsed.data.unpaid });
   if (error?.code === "P0001") return { ok: false, error: error.message };
   if (error) return fail(error);
   revalidatePath("/admin", "layout");
   return { ok: true };
+}
+
+/** What approving a request would do to the worker's balance. Null while nobody entered when they started work. */
+export async function getLeaveCheck(leaveId: string): Promise<LeaveCheck | null> {
+  const { supabase } = await requireAdmin();
+  return checkLeaveRequest(supabase, id.parse(leaveId));
 }
 
 /** Everyone who opened the photo, latest first. */
