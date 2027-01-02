@@ -34,7 +34,7 @@ const sets: PaySet[] = [{ id: uuid(1), name: "Hourly workers", note: null, basis
 const items: PayItem[] = [{ id: uuid(5), name: "Transport", kind: "allowance", unit: "day", reduces: false, is_active: true, created_at: "" }];
 const worker = (n: number, name: string, rate?: number): PayListWorker => ({
   id: uuid(n), worker_code: `W${n}`, full_name: name, trade: null, is_active: true, named_employer: null, payout_company: null, leave: null,
-  pays: rate ? [{ id: uuid(n + 50), worker_id: uuid(n), from_date: "2027-01-01", set_id: uuid(1), rate, own: {}, items: {}, min_hours: null, rest_day: null, cpf: false, saved_by_name: null, saved_at: "" }] : [],
+  pays: rate ? [{ id: uuid(n + 50), worker_id: uuid(n), from_date: "2027-01-01", set_id: uuid(1), rate, own: {}, items: {}, min_hours: null, rest_day: null, cpf: false, group_id: null, saved_by_name: null, saved_at: "" }] : [],
 });
 const type = (label: string | RegExp, value: string, within_: ReturnType<typeof within> | typeof screen = screen) => fireEvent.change(within_.getByLabelText(label), { target: { value } });
 const submit = () => fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
@@ -95,13 +95,13 @@ it("moves the rest day of ticked workers, but only from their own rest day", asy
 it("tries a month of pay, where holidays and rest days count as such", () => {
   render(<PayTry sets={sets} items={items} workers={[worker(21, "Test Two", 12)]} holidays={["2027-02-08"]} swaps={[]} month="2027-02" />);
   const pay = within(screen.getByRole("region", { name: "Pay" }));
-  // February 2027: 4 Sundays, 1 holiday, 23 normal days of 8 hours at $10, and the holiday paid as 8 hours.
-  expect(pay.getByText("184 h × $10.00")).toBeTruthy();
-  expect(pay.getByText("Total pay").nextSibling?.textContent).toBe("$1,920.00");
+  // February 2027: 4 Sundays, 1 holiday, 19 days of 8 hours and 4 Saturdays of 4 hours at $10, and the holiday paid as 8 hours.
+  expect(pay.getByText("168 h × $10.00")).toBeTruthy();
+  expect(pay.getByText("Total pay").nextSibling?.textContent).toBe("$1,760.00");
   type("Hours on Sun 7 Feb", "3");
   expect(pay.getByText("Topped up to 2 days of pay").parentElement?.nextSibling?.textContent).toBe("$100.00");
   type("Worker", uuid(21));
-  expect(pay.getByText("184 h × $12.00")).toBeTruthy();
+  expect(pay.getByText("168 h × $12.00")).toBeTruthy();
 });
 
 const leave = (l: Partial<LeaveRow>): LeaveRow => ({

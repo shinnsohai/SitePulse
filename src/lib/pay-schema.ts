@@ -30,6 +30,7 @@ export const payLineSchema = z
 export const paySettingsSchema = z
   .object({
     day_hours: number("hours a day", 1, 24),
+    saturday_hours: number("normal hours on a Saturday", 0, 24).nullish().transform((n) => n || null),
     week_hours: number("hours a week", 1, 168),
     days_per_week: number("days a week", 1, 7),
     rest_day: z.enum(WEEKDAYS, "Choose the rest day."),
@@ -45,6 +46,7 @@ export const paySettingsSchema = z
     hospital_days: number("the days of hospital leave", 0, 365),
   })
   .refine((s) => s.annual_max >= s.annual_first, { error: "The most annual leave cannot be less than in the first year.", path: ["annual_max"] })
+  .refine((s) => s.saturday_hours === null || s.saturday_hours <= s.day_hours, { error: "A Saturday cannot have more normal hours than other days.", path: ["saturday_hours"] })
   // The same order always, so that the database can tell whether something changed.
   .transform((s) => Object.fromEntries(Object.keys(NEW_SETTINGS).map((k) => [k, s[k as keyof typeof s]])) as typeof s);
 
@@ -71,7 +73,7 @@ export type PaySetInput = z.infer<typeof paySetSchema>;
 
 /** Columns of the workers' file that a pay item cannot be called. */
 export const WORKER_COLUMNS = [
-  "Worker ID", "Name", "Rule set", "Pay from", "Rate", "OT", "Bonus", "Rest day", "Public holiday", "Minimum hours", "Weekly rest day", "CPF applies",
+  "Worker ID", "Name", "Rule set", "Pay from", "Rate", "OT", "Bonus", "Rest day", "Public holiday", "Minimum hours", "Weekly rest day", "CPF applies", "Cost group",
   "Started work on", "Annual leave days", "Leave year", "Carried over", "Annual leave used", "MC used", "Hospital leave used",
 ] as const;
 export const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
@@ -98,7 +100,28 @@ export const workerPaySchema = z.object({
   min_hours: number("the minimum hours", 0, 400).nullable(),
   rest_day: z.enum(WEEKDAYS, "Choose the weekly rest day.").nullable(),
   cpf: z.boolean(),
+  group_id: z.uuid("Choose a cost group from the list.").nullish().transform((g) => g ?? null),
 });
+/** What a cost group costs from a day on, in dollars by pay item. */
+export const costGroupSchema = z.object({
+  id: z.uuid().nullable(),
+  name: text("name of the cost group", 80),
+  from: payDaySchema,
+  items: z.record(z.uuid(), number("the amount", 0, 100_000)).transform((items) => Object.fromEntries(Object.entries(items).filter(([, n]) => n > 0))),
+});
+export type CostGroupInput = z.input<typeof costGroupSchema>;
+
+const firstOfMonth = z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/, "Choose a month.").refine((m) => m >= FIRST_PAY_DAY.slice(0, 7), "Choose a month from December 2026.").transform((m) => `${m}-01`);
+const someMoney = (label: string) => number(label, 0.01, 1_000_000).transform((n) => Math.round(n * 100) / 100);
+const why = z.string().trim().max(300, "The reason is too long.");
+export const adjustmentSchema = z
+  .object({ id: z.uuid().nullable(), worker: z.uuid(), month: firstOfMonth, kind: z.enum(["Addition", "Advance", "Penalty", "Deduction", "CPF", "Company CPF"], "Choose what it is."), amount: someMoney("the amount"), reason: why })
+  .refine((a) => a.kind === "CPF" || a.kind === "Company CPF" || a.reason !== "", { error: "Write the reason.", path: ["reason"] });
+export type AdjustmentInput = z.input<typeof adjustmentSchema>;
+export const loanSchema = z
+  .object({ worker: z.uuid(), amount: someMoney("the loan"), monthly: someMoney("what is taken off each month"), from: firstOfMonth, reason: why.min(1, "Write the reason.") })
+  .refine((l) => l.monthly <= l.amount, { error: "The part of each month cannot be more than the loan.", path: ["monthly"] });
+export type LoanInput = z.input<typeof loanSchema>;
 export type WorkerPayInput = z.infer<typeof workerPaySchema>;
 const days = (label: string) => number(label, 0, 365);
 export const workerLeaveSchema = z.object({

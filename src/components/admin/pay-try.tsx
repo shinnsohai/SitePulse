@@ -9,7 +9,7 @@ import type { PayItem, RestDaySwap } from "@/lib/database.types";
 import { formatDay } from "@/lib/dates";
 import { isRestDay } from "@/lib/leave-balance";
 import { monthDays } from "@/lib/month-grid";
-import { currentOr, type DayKind, money, monthPay, type PayDay, type PayRow } from "@/lib/pay";
+import { currentOr, type DayKind, isSaturday, money, monthPay, type PayDay, type PayRow } from "@/lib/pay";
 import type { PayListWorker } from "@/lib/pay-data";
 import type { PaySet } from "@/lib/pay-excel";
 import { cn } from "@/lib/utils";
@@ -38,7 +38,7 @@ export function PayTry({ sets, items, workers, holidays, swaps, month: first }: 
     const kind = kindOf(day);
     const t = typed[day] ?? {};
     if (worker?.leave && day < worker.leave.joined_on) return { day, kind, hours: 0, away: "unpaid" };
-    const usual = kind === "Normal day" ? String(version?.settings.day_hours ?? 8) : "0";
+    const usual = kind === "Normal day" ? String((isSaturday(day) && version?.settings.saturday_hours) || (version?.settings.day_hours ?? 8)) : "0";
     return { day, kind, hours: t.away ? 0 : Math.min(24, Math.max(0, Number(t.hours ?? usual) || 0)), night: t.night, away: t.away };
   });
   const result = set && version && days.length > 0 ? monthPay({ basis: set.basis, ...version }, pay ? { ...pay, rate: Number(pay.rate) } : { rate: Number(rate) || 0, own: {}, items: {} }, list, items) : null;

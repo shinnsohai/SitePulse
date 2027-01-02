@@ -8,14 +8,16 @@ import type { PaySet, PayWorker } from "@/lib/pay-excel";
 type Db = Awaited<ReturnType<typeof requirePayroll>>["supabase"];
 
 export async function loadPayRules(db: Db) {
-  const [sets, versions, items] = await Promise.all([
+  const [sets, versions, items, groups, amounts] = await Promise.all([
     db.from("pay_rule_sets").select("*").order("created_at"),
     db.from("pay_rule_versions").select("*").order("from_date", { ascending: false }),
     db.from("pay_items").select("*").order("created_at"),
+    db.from("cost_groups").select("*").order("name"),
+    db.from("cost_group_amounts").select("*").order("from_date", { ascending: false }),
   ]);
-  const error = sets.error ?? versions.error ?? items.error;
+  const error = sets.error ?? versions.error ?? items.error ?? groups.error ?? amounts.error;
   if (error) throw new Error(`Could not load the pay rules: ${error.message}`);
-  return { sets: sets.data!.map((s): PaySet => ({ ...s, versions: versions.data!.filter((v) => v.set_id === s.id) })), items: items.data! };
+  return { sets: sets.data!.map((s): PaySet => ({ ...s, versions: versions.data!.filter((v) => v.set_id === s.id) })), items: items.data!, groups: groups.data!, amounts: amounts.data! };
 }
 
 export type PayListWorker = PayWorker & { trade: string | null; is_active: boolean; named_employer: string | null; payout_company: string | null };

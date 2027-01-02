@@ -116,7 +116,7 @@ export function CostReport({ rows, month, until, roles, search: firstSearch, fir
           <ul className="max-w-3xl list-disc space-y-1 pl-5 text-sm text-muted-foreground">
             <li>A monthly salary is spread over the working days of the month. Monthly allowances and company costs are spread over the days worked.</li>
             <li>Paid MC, leave and public holidays have pay but no claim, so they show as a minus.</li>
-            <li>A top-up to the minimum hours only counts once the month is over. The employer&apos;s CPF is not included.</li>
+            <li>A top-up to the minimum hours only counts once the month is over. The company&apos;s CPF counts once it is entered under Monthly pay.</li>
             <li>A subcontractor&apos;s workers have no pay here. What the subcontractor gets for them, by its prices, is in its own column.</li>
             <li>Claims follow the claim sheet of the package: the first hours of a day at the normal price, and the hours after that as overtime.</li>
             <li>&ldquo;Other&rdquo; hours of a timecard count at the normal rate.</li>

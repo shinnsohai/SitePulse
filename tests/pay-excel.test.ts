@@ -11,7 +11,7 @@ const TODAY = "2027-01-15";
 const version = { id: uuid(90), set_id: uuid(1), from_date: "2026-12-01", settings: NEW_SETTINGS, lines: NEW_LINES, saved_by_name: null, saved_at: "" };
 const sets: PaySet[] = [{ id: uuid(1), name: "Hourly workers", note: null, basis: "hour", is_active: true, created_at: "", versions: [version] }];
 const items: PayItem[] = [{ id: uuid(5), name: "Dormitory", kind: "deduction", unit: "month", reduces: false, is_active: true, created_at: "" }];
-const pay: WorkerPay = { id: uuid(70), worker_id: uuid(20), from_date: "2027-01-01", set_id: uuid(1), rate: 12.5, own: { OT: "1.5x" }, items: { [uuid(5)]: 150 }, min_hours: null, rest_day: null, cpf: false, saved_by_name: null, saved_at: "" };
+const pay: WorkerPay = { id: uuid(70), worker_id: uuid(20), from_date: "2027-01-01", set_id: uuid(1), rate: 12.5, own: { OT: "1.5x" }, items: { [uuid(5)]: 150 }, min_hours: null, rest_day: null, cpf: false, group_id: null, saved_by_name: null, saved_at: "" };
 const workers: PayWorker[] = [
   { id: uuid(20), worker_code: "W001", full_name: "Test One", pays: [pay], leave: { worker_id: uuid(20), joined_on: "2025-03-01", annual_days: null, opening_year: 2027, carried: 2, annual_used: 0, sick_used: 0, hospital_used: 0 } },
   { id: uuid(21), worker_code: "W002", full_name: "Test Two", pays: [], leave: null },
@@ -94,6 +94,16 @@ describe("the file of workers' pay", () => {
     expect(errors("Dormitory", "free")).toEqual(["Row 2 (W001): Dormitory: write an amount from 0."]);
     expect(errors("Pay from", "31/02/2027")).toEqual(["Row 2 (W001): Choose a start date from 1 December 2026."]);
     expect(readPay([{ sheet: "Workers' pay", data: [[...file[0].data[0], "Bicycle"], ...file[0].data.slice(1)] }]).errors).toEqual(["These columns are not known: Bicycle. Add them as pay items first."]);
+  });
+  it("puts workers in a cost group by its name, and keeps the group when the column is missing", () => {
+    const groups = [{ id: uuid(40), name: "R1, dormitory", saved_by_name: null, saved_at: "", created_at: "" }];
+    const member = workers.map((w) => ({ ...w, pays: w.pays.map((p) => ({ ...p, group_id: uuid(40) })) }));
+    const read = (list: PayWorker[], change: (s: Sheets) => Sheets) => parseWorkersPay(change(workersSheets(list, sets, items, TODAY, groups)), list, sets, items, 2027, groups);
+    expect(read(workers, (s) => edit(s, "Workers' pay", 1, "Cost group", "r1, Dormitory")).rows[0].pay).toMatchObject({ group_id: uuid(40) });
+    expect(read(workers, (s) => edit(s, "Workers' pay", 1, "Cost group", "R9")).errors).toEqual([expect.stringMatching(/there is no cost group R9/)]);
+    expect(read(member, (s) => edit(s, "Workers' pay", 1, "Cost group", null)).rows[0].pay).toMatchObject({ group_id: null });
+    const without = (s: Sheets) => s.map((x) => (x.sheet === "Workers' pay" ? { ...x, data: x.data.map((row) => row.filter((_, i) => x.data[0][i] !== "Cost group")) } : x));
+    expect(read(member, without).rows[0].pay).toMatchObject({ group_id: uuid(40) });
   });
   it("finds an own rate below MOM's minimum", () => {
     const row = readPay(edit(workersSheets(workers, sets, items, TODAY), "Workers' pay", 1, "OT", "1.2x")).rows[0].pay!;

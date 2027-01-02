@@ -3,13 +3,14 @@ import type { requirePayroll } from "@/lib/admin-auth";
 import { type ReportRow, reportRows } from "@/lib/claims";
 import { type ClaimFacts, claimOfDay, type SheetClaim, sheetClaims, subLines, subOfDay, tallyOf, workingDays } from "@/lib/claim-sheets";
 import type { ClaimSetup } from "@/lib/claims-excel";
-import type { ClaimLine, ClaimMonth, ClaimUse, LeaveRequest, RestDaySwap, SubBill, SubLine, WorkerLeave, WorkerPay } from "@/lib/database.types";
+import type { ClaimLine, ClaimMonth, ClaimUse, DayMark, LeaveRequest, PayAdjustment, PayLoan, RestDaySwap, SubBill, SubLine, WorkerLeave, WorkerPay } from "@/lib/database.types";
 import { addDays } from "@/lib/dates";
 import { fetchAll } from "@/lib/fetch-all";
 import { monthDays } from "@/lib/month-grid";
+import { monthlyPay, type MonthRow, type PersonFacts } from "@/lib/monthly-pay";
 import { loadPayRules } from "@/lib/pay-data";
 import { type SubSetup, withWorkers } from "@/lib/subs-excel";
-import { loadList, loadPackages } from "@/lib/reference-data";
+import { loadCompanies, loadList, loadPackages } from "@/lib/reference-data";
 import { FIRST_MONTH } from "@/lib/timecard";
 import { loadHolidays } from "@/lib/timecards";
 
@@ -75,15 +76,17 @@ const loadMonth = (db: Db, first: string) =>
     return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
   });
 
-export async function loadReport(db: Db, month: string, until: string, setup: ClaimSetup, subs: SubSetup): Promise<ReportRow[]> {
+/** Everything that the pay of a month comes from, for the workers that this admin looks after. */
+async function loadPayMonth(db: Db, month: string) {
   const days = monthDays(month);
-  const [workers, { sets, items }, holidays, pays, joined, swaps, leave] = await Promise.all([
-    loadMonth(db, days[0]),
+  const [first, last] = [days[0], days[days.length - 1]];
+  const [workers, { sets, items, groups, amounts }, holidays, pays, joined, people, swaps, leave, marks, adjustments] = await Promise.all([
+    loadMonth(db, first),
     loadPayRules(db),
     // Leave can start in the month before, so its holidays count too.
     loadHolidays(db, "2026-01-01", "2099-12-31"),
     fetchAll<WorkerPay>((afterId, limit) => {
-      const query = db.from("worker_pay").select("*").lte("from_date", days[days.length - 1]);
+      const query = db.from("worker_pay").select("*").lte("from_date", last);
       return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
     }),
     fetchAll<Pick<WorkerLeave, "worker_id" | "joined_on"> & { id: string }>(async (afterId, limit) => {
@@ -91,17 +94,60 @@ export async function loadReport(db: Db, month: string, until: string, setup: Cl
       const { data, error } = await (afterId ? query.gt("worker_id", afterId) : query).order("worker_id").limit(limit);
       return { data: data?.map((l) => ({ ...l, id: l.worker_id })) ?? null, error };
     }),
+    fetchAll<PersonFacts & { last_day: string | null }>((afterId, limit) => {
+      const query = db.from("workers").select("id, trade, named_employer, payout_company, last_day");
+      return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
+    }),
     fetchAll<RestDaySwap>((afterId, limit) => {
       const query = db.from("rest_day_swaps").select("*");
       return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
     }),
     fetchAll<Pick<LeaveRequest, "id" | "kind" | "from_date" | "to_date" | "unpaid_days"> & { worker_id: string }>((afterId, limit) => {
-      const query = db.from("leave_requests").select("id, worker_id, kind, from_date, to_date, unpaid_days").eq("status", "Approved").lte("from_date", days[days.length - 1]).gte("to_date", days[0]);
+      const query = db.from("leave_requests").select("id, worker_id, kind, from_date, to_date, unpaid_days").eq("status", "Approved").lte("from_date", last).gte("to_date", first);
+      return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
+    }),
+    loadMarks(db, first, last),
+    fetchAll<PayAdjustment>((afterId, limit) => {
+      const query = db.from("pay_adjustments").select("*").eq("month", first);
       return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
     }),
   ]);
+  return {
+    workers, sets, items, groups: amounts, groupNames: new Map(groups.map((g) => [g.id, g.name])), pays, swaps, leave, marks, adjustments, month: days, holidays: new Set(holidays.map((h) => h.day)),
+    joined: new Map(joined.map((l) => [l.worker_id, l.joined_on])), people: new Map(people.map((p) => [p.id, p])), lastDays: new Map(people.flatMap((p) => (p.last_day ? [[p.id, p.last_day] as const] : []))),
+  };
+}
+
+/** Course and downtime days. */
+export async function loadMarks(db: Db, from: string, to: string, worker?: string): Promise<DayMark[]> {
+  const found: DayMark[] = [];
+  for (let at = 0; ; at += 1000) {
+    const query = db.from("day_marks").select("*").gte("day", from).lte("day", to);
+    const { data, error } = await (worker ? query.eq("worker_id", worker) : query).order("day").order("worker_id").range(at, at + 999);
+    if (error) throw new Error(`Could not load the course and downtime days: ${error.message}`);
+    found.push(...data);
+    if (data.length < 1000) return found;
+  }
+}
+
+/** The pay of everyone whom a subcontractor does not pay, and how many were left out for that. */
+export async function loadMonthlyPay(db: Db, month: string, until: string): Promise<{ rows: MonthRow[]; ofSubs: number }> {
+  const [facts, loans, companies] = await Promise.all([
+    loadPayMonth(db, month),
+    fetchAll<PayLoan>((afterId, limit) => {
+      const query = db.from("pay_loans").select("*").lte("from_month", `${month}-01`);
+      return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
+    }),
+    loadCompanies(),
+  ]);
+  const subs = new Set(companies.filter((c) => c.is_subcontractor).map((c) => c.name));
+  const own = facts.workers.filter((w) => !subs.has(w.company ?? ""));
+  return { rows: monthlyPay({ ...facts, workers: own, until, loans }), ofSubs: facts.workers.length - own.length };
+}
+
+export async function loadReport(db: Db, month: string, until: string, setup: ClaimSetup, subs: SubSetup): Promise<ReportRow[]> {
   return reportRows({
-    workers, month: days, until, sets, items, pays, swaps, leave, holidays: new Set(holidays.map((h) => h.day)), joined: new Map(joined.map((l) => [l.worker_id, l.joined_on])),
+    ...(await loadPayMonth(db, month)), until,
     packages: setup.packages, roles: setup.roles, clients: setup.clients, sheets: setup.sheets, lines: setup.lines, subs: subs.subs, subLines: subs.lines,
     sheetPackages: setup.packages.flatMap((p) => (p.sheet_id ? [{ package_id: p.id, sheet_id: p.sheet_id }] : [])),
   });

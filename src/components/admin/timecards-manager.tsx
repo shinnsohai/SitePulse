@@ -1,11 +1,12 @@
 "use client";
 
-import { CalendarCheck, CircleCheck, FileSpreadsheet, FileText, LoaderCircle, SlidersHorizontal } from "lucide-react";
+import { CalendarCheck, CircleCheck, GraduationCap, FileSpreadsheet, FileText, LoaderCircle, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { recordExport } from "@/app/admin/log-actions";
 import { approveTimecards, loadTimecardSheets, reviewMonths } from "@/app/admin/timecard-actions";
+import { DayMarksDialog } from "@/components/admin/day-marks";
 import { EarlyClosingDialog, earlyWords } from "@/components/admin/early-closing";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { MonthLinks } from "@/components/admin/month-links";
@@ -34,6 +35,7 @@ export function TimecardsManager({ month, today, cards }: { month: string; today
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [approving, setApproving] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [marking, setMarking] = useState(false);
   const [making, setMaking] = useState<string | null>(null);
 
   const words = find.trim().toLowerCase();
@@ -59,10 +61,11 @@ export function TimecardsManager({ month, today, cards }: { month: string; today
   // Why a button is faded, since a faded button cannot say it itself.
   const hint =
     month < FIRST_MONTH ? `Timecards start with ${FIRST_MONTH_NAME}. This month can only be looked at and saved.`
-    : ticked.length === 0 ? `Tick some, or Excel, PDF and Approve work on all of them. To mark days as reviewed${canClose ? " or close early" : ""}, tick workers first.`
+    : ticked.length === 0 ? `Tick some, or Excel, PDF and Approve work on all of them. To mark days as reviewed${month >= FIRST_MONTH ? `${canClose ? ", close early" : ""} or enter a course or downtime` : canClose ? " or close early" : ""}, tick workers first.`
     : canClose && closable.length === 0 ? "An approved month cannot be closed early."
     : reviewable.length === 0 ? "They have no finished day left to review."
     : "";
+  const markable = month >= FIRST_MONTH ? ticked.filter((c) => c.state !== "approved") : [];
   const notSigned = ready.filter((c) => c.state === "worker").length;
   const late = ready.reduce((sum, c) => sum + c.late, 0);
   const notReviewed = ready.reduce((sum, c) => sum + c.to_review, 0);
@@ -141,6 +144,7 @@ export function TimecardsManager({ month, today, cards }: { month: string; today
               <CalendarCheck aria-hidden /> Close early {closable.length > 0 && closable.length}
             </Button>
           )}
+          {month >= FIRST_MONTH && <Button variant="outline" disabled={markable.length === 0} onClick={() => setMarking(true)}><GraduationCap aria-hidden /> Course or downtime {markable.length > 0 && markable.length}</Button>}
           <Button disabled={ready.length === 0} onClick={() => setApproving(true)}><CircleCheck aria-hidden /> Approve {ready.length > 0 && ready.length}</Button>
         </div>
         <p className="px-4 pb-3 text-sm text-muted-foreground" aria-live="polite">
@@ -199,6 +203,7 @@ export function TimecardsManager({ month, today, cards }: { month: string; today
         {shown.length === 0 && <p className="py-12 text-center text-muted-foreground">No timecards match.</p>}
       </section>
 
+      {marking && <DayMarksDialog workers={markable.map((c) => ({ id: c.id, name: c.worker_name }))} month={month} onClose={() => setMarking(false)} onDone={() => setChosen(new Set())} />}
       {closing && (
         <EarlyClosingDialog
           workers={closable.map((c) => ({ id: c.id, name: c.worker_name }))} month={month} today={today}

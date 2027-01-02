@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowLeft, CalendarCheck, CircleCheck, LockOpen, Pencil, Signature } from "lucide-react";
+import { ArrowLeft, CalendarCheck, CircleCheck, GraduationCap, LockOpen, Pencil, Signature } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { recordExport } from "@/app/admin/log-actions";
 import { adjustTimecard, approveTimecards, cancelEarlyClosing, correctTimes, decideLate, loadTimecardSheets, reopenTimecard, reviewDays, signOnBehalf, undoReview } from "@/app/admin/timecard-actions";
+import { DayMarksDialog } from "@/components/admin/day-marks";
 import { EarlyClosingDialog, earlyWords } from "@/components/admin/early-closing";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { ReviewButton, undecidedLate } from "@/components/admin/review";
@@ -15,7 +16,7 @@ import { TimecardSheet } from "@/components/timecard-sheets";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import type { PublicHoliday, Timecard, TimecardApproval, TimecardDay, TimecardEarlyClosing, TimecardRecord, TimecardReview, TimecardSign } from "@/lib/database.types";
+import type { DayMark, PublicHoliday, Timecard, TimecardApproval, TimecardDay, TimecardEarlyClosing, TimecardRecord, TimecardReview, TimecardSign } from "@/lib/database.types";
 import { formatDateTime, formatDay, formatTime } from "@/lib/dates";
 import { monthDays } from "@/lib/month-grid";
 import { countedOut, canReview, FIRST_MONTH, FIRST_MONTH_NAME, seenDays, toSign } from "@/lib/timecard";
@@ -36,9 +37,12 @@ type Props = {
   reviews: TimecardReview[];
   approvals: TimecardApproval[];
   closings: TimecardEarlyClosing[];
+  /** Course and downtime days. */
+  marks?: DayMark[];
 };
 type Open =
   | { name: "behalf" | "approve" | "reopen" | "early" }
+  | { name: "mark"; day: string; marked: boolean }
   | { name: "other"; day: string; now: TimecardDay | undefined }
   | { name: "times"; day: string; record: TimecardRecord }
   | { name: "late"; day: string; record: TimecardRecord }
@@ -47,7 +51,7 @@ type Open =
 const fixed = (hours: number | null | undefined, digits: number) => (hours === null || hours === undefined ? "" : hours.toFixed(digits));
 const REASON = { label: "Reason", name: "reason", required: true, maxLength: 300, hint: "The worker sees this before signing." };
 
-export function TimecardDetail({ card, month, today, holidays, isSuper, hasSignature, signs, reviews, approvals, closings }: Props) {
+export function TimecardDetail({ card, month, today, holidays, isSuper, hasSignature, signs, reviews, approvals, closings, marks = [] }: Props) {
   const { pending, run } = useAction();
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
@@ -133,6 +137,7 @@ export function TimecardDetail({ card, month, today, holidays, isSuper, hasSigna
             {monthDays(month).map((date) => {
               const d = byDay.get(date);
               const holiday = holidays.find((h) => h.day === date);
+              const mark = marks.find((m) => m.day === date);
               const weekday = formatDay(date).slice(0, 3);
               return (
                 <TableRow key={date} className={cn(holiday || weekday === "Sun" ? "bg-[#ffc7ce]/35 hover:bg-[#ffc7ce]/50" : weekday === "Sat" && "bg-[#ffeb9c]/35 hover:bg-[#ffeb9c]/50")}>
@@ -141,7 +146,7 @@ export function TimecardDetail({ card, month, today, holidays, isSuper, hasSigna
                     {holiday && <span className="block text-xs">{holiday.name}</span>}
                   </TableCell>
                   <TableCell>{d?.records.map((r) => <Times key={r.id} record={r} />)}</TableCell>
-                  <TableCell className="whitespace-nowrap">{d?.packages ?? (d?.leave_kind && (d.leave_kind === "MC" ? "MC" : "Leave"))}</TableCell>
+                  <TableCell className="whitespace-nowrap">{d?.packages ?? mark?.kind ?? (d?.leave_kind && (d.leave_kind === "MC" ? "MC" : "Leave"))}{!d?.packages && mark?.note && <span className="block max-w-48 text-xs whitespace-normal text-muted-foreground">{mark.note}</span>}</TableCell>
                   <TableCell className="text-right tabular-nums">{fixed(d?.nt, 1)}</TableCell>
                   <TableCell className="text-right tabular-nums">{fixed(d?.ot, 1)}</TableCell>
                   <TableCell className="text-right tabular-nums">{fixed(d?.bonus, 2)}</TableCell>
@@ -162,6 +167,7 @@ export function TimecardDetail({ card, month, today, holidays, isSuper, hasSigna
                         )}
                       </span>
                     ))}
+                    {canChange && !d?.records.length && <Button size="sm" variant="outline" aria-label={`Course or downtime on ${formatDay(date)}`} onClick={() => setOpen({ name: "mark", day: date, marked: mark !== undefined })}><GraduationCap aria-hidden /> Course</Button>}
                     {canChange && date <= today && <Button size="sm" variant="outline" aria-label={`Change Other of ${formatDay(date)}`} onClick={() => setOpen({ name: "other", day: date, now: d })}><Pencil aria-hidden /> Other</Button>}
                   </TableCell>
                 </TableRow>
@@ -210,6 +216,7 @@ export function TimecardDetail({ card, month, today, holidays, isSuper, hasSigna
         </Card>
       )}
 
+      {open?.name === "mark" && <DayMarksDialog workers={[{ id: card.id, name: card.worker_name }]} month={month} day={open.day} marked={open.marked} onClose={close} />}
       {open?.name === "late" && <LateDialog names={`${card.worker_name}, ${formatDay(open.day)}`} logId={open.record.id} minutes={open.record.late_minutes ?? 0} startsAt={null} onClose={close} />}
       {open?.name === "times" && (
         <FormDialog

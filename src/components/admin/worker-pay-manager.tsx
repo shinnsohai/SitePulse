@@ -13,20 +13,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ofCompanies } from "@/lib/companies";
-import type { PayItem } from "@/lib/database.types";
+import type { CostGroup, PayItem } from "@/lib/database.types";
 import { addDays, formatDate } from "@/lib/dates";
 import { currentOr, FIRST_PAY_DAY, money, OWN_RATES, UNITS, WEEKDAYS } from "@/lib/pay";
 import type { PayListWorker } from "@/lib/pay-data";
 import { parseWorkersPay, payChanges, type PaySet, workerLowPay, workersSheets } from "@/lib/pay-excel";
 import { type WorkerPayRow, workerPayRowSchema } from "@/lib/pay-schema";
 
-type Props = { workers: PayListWorker[]; /** How many are not here, because a subcontractor pays them. */ ofSubs?: number; sets: PaySet[]; items: PayItem[]; today: string; search: string };
+type Props = { workers: PayListWorker[]; /** How many are not here, because a subcontractor pays them. */ ofSubs?: number; sets: PaySet[]; items: PayItem[]; groups?: CostGroup[]; today: string; search: string };
 type DialogState = { name: "edit"; worker: PayListWorker } | { name: "swap" | "upload" } | null;
 const NONE = "none";
 const BOX = "size-4 shrink-0 accent-primary";
 const people = (n: number) => `${n} ${n === 1 ? "worker" : "workers"}`;
 
-export function WorkerPayManager({ workers, ofSubs = 0, sets, items, today, search: first }: Props) {
+export function WorkerPayManager({ workers, ofSubs = 0, sets, items, groups = [], today, search: first }: Props) {
   const { pending, run } = useAction();
   const [open, setOpen] = useState<DialogState>(null);
   const [search, setSearch] = useState(first);
@@ -58,7 +58,7 @@ export function WorkerPayManager({ workers, ofSubs = 0, sets, items, today, sear
         <Input type="search" aria-label="Find a worker" placeholder="Find name or ID" className="w-56" value={search} onChange={(e) => setSearch(e.target.value)} />
         <MultiSelect label="Rule set" all="All rule sets" className={SHORT} options={[...sets.map((s) => ({ value: s.id, label: s.name })), { value: NONE, label: "No pay yet" }]} value={inSets} onChange={setInSets} />
         <CompanyFilter className={SHORT} value={companies} onChange={setCompanies} />
-        <ExcelDownload name="workers-pay" of="worker" count={shown.length} disabled={shown.length === 0} sheets={() => workersSheets(shown, sets, items, today)} />
+        <ExcelDownload name="workers-pay" of="worker" count={shown.length} disabled={shown.length === 0} sheets={() => workersSheets(shown, sets, items, today, groups)} />
         <Button variant="outline" onClick={() => setOpen({ name: "upload" })}><Upload aria-hidden /> Upload Excel</Button>
         <Button variant="outline" disabled={chosen.length === 0} onClick={() => setOpen({ name: "swap" })}><CalendarSync aria-hidden /> Move a rest day{chosen.length > 0 && ` (${chosen.length})`}</Button>
       </div>
@@ -76,7 +76,7 @@ export function WorkerPayManager({ workers, ofSubs = 0, sets, items, today, sear
               const p = currentOr(w.pays, today);
               const set = sets.find((s) => s.id === p?.set_id);
               const later = w.pays.filter((x) => x.from_date > today && x.id !== p?.id).length;
-              const extras = p ? [...OWN_RATES.filter((o) => p.own[o]).map((o) => `${o} ${p.own[o]}`), ...items.filter((i) => p.items[i.id]).map((i) => `${i.name} ${i.unit === "rate" ? `${p.items[i.id]} h` : money(Number(p.items[i.id]))}`), p.min_hours !== null && `At least ${Number(p.min_hours)} h`, p.rest_day && `Rests on ${p.rest_day}`, p.cpf && "CPF"].filter(Boolean) : [];
+              const extras = p ? [...OWN_RATES.filter((o) => p.own[o]).map((o) => `${o} ${p.own[o]}`), ...items.filter((i) => p.items[i.id]).map((i) => `${i.name} ${i.unit === "rate" ? `${p.items[i.id]} h` : money(Number(p.items[i.id]))}`), p.min_hours !== null && `At least ${Number(p.min_hours)} h`, p.rest_day && `Rests on ${p.rest_day}`, p.cpf && "CPF", groups.find((g) => g.id === p.group_id)?.name].filter(Boolean) : [];
               return (
                 <TableRow key={w.id}>
                   <TableCell><input type="checkbox" className={BOX} aria-label={`Tick ${w.full_name}`} checked={ticked.includes(w.id)} onChange={() => setTicked(ticked.includes(w.id) ? ticked.filter((id) => id !== w.id) : [...ticked, w.id])} /></TableCell>
@@ -94,16 +94,16 @@ export function WorkerPayManager({ workers, ofSubs = 0, sets, items, today, sear
         {shown.length === 0 && <p className="px-5 py-8 text-center text-muted-foreground">No workers match.</p>}
       </div>
 
-      {open?.name === "edit" && <PayDialog {...{ sets, items, today, pending }} worker={workers.find((w) => w.id === open.worker.id) ?? open.worker} onClose={close} onSave={(row, reason) => save([row], reason)} />}
+      {open?.name === "edit" && <PayDialog {...{ sets, items, groups, today, pending }} worker={workers.find((w) => w.id === open.worker.id) ?? open.worker} onClose={close} onSave={(row, reason) => save([row], reason)} />}
       {open?.name === "swap" && <SwapDialog workers={chosen} sets={sets} today={today} pending={pending} onClose={close} onSave={(from, to) => run(() => swapRestDay(chosen.map((w) => w.id), from, to), to ? `Rest day moved for ${people(chosen.length)}` : "The rest day is back on its own day", () => { close(); setTicked([]); })} />}
       {open?.name === "upload" && (
         <ExcelUpload
           title="Upload workers' pay" pending={pending} onClose={close}
           description="Download the Excel file here, fill it in, and upload it again. You see every change before it is saved. Workers who are not in the file stay as they are."
           read={(sheets) => {
-            const parsed = parseWorkersPay(sheets, workers, sets, items, Number(today.slice(0, 4)));
+            const parsed = parseWorkersPay(sheets, workers, sets, items, Number(today.slice(0, 4)), groups);
             const of = (row: WorkerPayRow) => workers.find((w) => w.id === row.worker_id)!;
-            const changed = parsed.rows.map((row) => ({ row, name: `${of(row).full_name} (${of(row).worker_code})`, changes: payChanges(row, of(row), sets, items) })).filter((c) => c.changes.length > 0);
+            const changed = parsed.rows.map((row) => ({ row, name: `${of(row).full_name} (${of(row).worker_code})`, changes: payChanges(row, of(row), sets, items, groups) })).filter((c) => c.changes.length > 0);
             return {
               errors: parsed.errors, rows: changed.map((c) => c.row), changes: changed,
               warnings: changed.flatMap((c) => (c.row.pay ? workerLowPay(c.row.pay, sets).map((w) => `${c.name}. ${w}`) : [])),
@@ -120,7 +120,7 @@ export function WorkerPayManager({ workers, ofSubs = 0, sets, items, today, sear
 const shown = (v: number | string | null | undefined) => (v === null || v === undefined ? "" : String(Number(v)));
 const number = (s: string | undefined) => (!s?.trim() ? null : Number(s));
 
-function PayDialog({ worker: w, sets, items, today, pending, onSave, onClose }: { worker: PayListWorker; sets: PaySet[]; items: PayItem[]; today: string; pending: boolean; onSave: (row: WorkerPayRow, reason: string) => void; onClose: () => void }) {
+function PayDialog({ worker: w, sets, items, groups, today, pending, onSave, onClose }: { worker: PayListWorker; sets: PaySet[]; items: PayItem[]; groups: CostGroup[]; today: string; pending: boolean; onSave: (row: WorkerPayRow, reason: string) => void; onClose: () => void }) {
   const { pending: deleting, run } = useAction();
   const old = currentOr(w.pays, today);
   const [setId, setSetId] = useState(old?.set_id ?? "");
@@ -130,6 +130,7 @@ function PayDialog({ worker: w, sets, items, today, pending, onSave, onClose }: 
     joined_on: w.leave?.joined_on ?? "", annual_days: shown(w.leave?.annual_days), opening_year: shown(w.leave?.opening_year ?? Number(today.slice(0, 4))), carried: shown(w.leave?.carried ?? 0),
     annual_used: shown(w.leave?.annual_used ?? 0), sick_used: shown(w.leave?.sick_used ?? 0), hospital_used: shown(w.leave?.hospital_used ?? 0),
   });
+  const [group, setGroup] = useState(old?.group_id ?? "");
   const [cpf, setCpf] = useState(old?.cpf ?? false);
   const [reason, setReason] = useState("");
   const [tried, setTried] = useState(false);
@@ -141,7 +142,7 @@ function PayDialog({ worker: w, sets, items, today, pending, onSave, onClose }: 
     worker_id: w.id,
     pay: setId
       ? {
-          from_date: v.from, set_id: setId, rate: number(v.rate), cpf, min_hours: number(v.min_hours), rest_day: v.rest_day || null,
+          from_date: v.from, set_id: setId, rate: number(v.rate), cpf, group_id: group || null, min_hours: number(v.min_hours), rest_day: v.rest_day || null,
           own: Object.fromEntries(OWN_RATES.filter((o) => v[o].trim()).map((o) => [o, v[o]])),
           items: Object.fromEntries(items.flatMap((i) => (number(v[i.id]) ? [[i.id, number(v[i.id])]] : Number.isNaN(number(v[i.id])) ? [[i.id, NaN]] : []))),
         }
@@ -185,6 +186,7 @@ function PayDialog({ worker: w, sets, items, today, pending, onSave, onClose }: 
               </div>
             </fieldset>
           )}
+          <Choice label="Cost group" options={{ "": "None", ...Object.fromEntries(groups.map((g) => [g.id, g.name])) }} value={group} onChange={(e) => setGroup(e.target.value)} hint="What the worker costs the company each month. A company cost of their own above comes first." />
           <Tick label="CPF applies" checked={cpf} onChange={(e) => setCpf(e.target.checked)} hint="For Singaporeans and permanent residents. HR enters the amounts each month." />
         </>
       )}

@@ -1,4 +1,4 @@
-import type { PayItem, PayLine, PaySettings, PayVersion, Weekday, WorkerPay } from "@/lib/database.types";
+import type { DayMark, PayItem, PayLine, PaySettings, PayVersion, Weekday, WorkerPay } from "@/lib/database.types";
 import { addDays } from "@/lib/dates";
 
 // How hours become pay. Everything an admin can choose is in the rules; nothing here is a rate.
@@ -49,12 +49,29 @@ export type PayDay = {
   night?: boolean;
   /** Not at work, or for part of a month not in the job. */
   away?: "paid leave" | "unpaid";
+  /** A day without work that is paid as a normal day, whatever the rules say about leave. */
+  mark?: DayMark["kind"];
+  /** Hours added or taken off by an admin, at the normal rate. */
+  other?: number;
+  /** At work, but the hours are not known yet. */
+  unsettled?: boolean;
+  /** Before the worker started, or after they left. */
+  outside?: boolean;
 };
 export type PayRow = { name: string; /** "22 days × $20.00" */ sum: string; amount: number };
-type Contract = Pick<WorkerPay, "rate" | "own" | "items"> & { min_hours?: number | null };
-type Rules = { basis: "hour" | "month" } & Pick<PayVersion, "settings" | "lines">;
+export type Contract = Pick<WorkerPay, "rate" | "own" | "items"> & { min_hours?: number | null };
+export type Rules = { basis: "hour" | "month" } & Pick<PayVersion, "settings" | "lines">;
 
-const inBand = (l: PayLine, hours: number) => Math.max(0, Math.min(hours, l.to ?? Infinity) - l.from);
+export const isSaturday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay() === 6;
+/** The normal hours of a day, which are fewer on a Saturday when the rules say so. */
+const normalHours = (s: PaySettings, day: string) => (isSaturday(day) && s.saturday_hours ? Math.min(s.saturday_hours, s.day_hours) : s.day_hours);
+/** On a day with fewer normal hours, the rule that starts after the normal hours starts earlier. The later ones, such as over 10 hours, stay. */
+function inBand(l: PayLine, hours: number, d: Pick<PayDay, "day" | "kind">, s: PaySettings): number {
+  const normal = l.when === "Normal day" ? normalHours(s, d.day) : s.day_hours;
+  const from = l.from === s.day_hours ? normal : l.from < s.day_hours ? Math.min(l.from, normal) : l.from;
+  const to = l.to === null ? Infinity : l.to <= s.day_hours ? Math.min(l.to, normal) : l.to;
+  return Math.max(0, Math.min(hours, to) - from);
+}
 /** Dollars an hour for a rule that pays by the hour. */
 function lineRate(l: PayLine, own: WorkerPay["own"], hour: number): number {
   const mine = l.own && own[l.own] ? readOwnRate(own[l.own]!) : null;
@@ -67,7 +84,7 @@ function dayLines(rules: Rules, c: Contract, d: PayDay) {
   const hour = hourlyRate(rules.basis, c.rate, rules.settings);
   const found = rules.lines.flatMap((l) => {
     const applies = l.when === "Any day worked" || (l.when === "Night shift" ? d.night : l.when === d.kind);
-    const hours = applies && d.hours > 0 ? inBand(l, d.hours) : 0;
+    const hours = applies && d.hours > 0 ? inBand(l, d.hours, d, rules.settings) : 0;
     if (hours === 0) return [];
     // A whole-day amount is paid once, as soon as the hours reach the rule.
     return [l.pays === "day" ? { line: l, hours: 0, rate: l.value, amount: l.value } : { line: l, hours, rate: lineRate(l, c.own, hour), amount: hours * lineRate(l, c.own, hour) }];
@@ -87,7 +104,7 @@ function overWeek(rules: Rules, c: Contract, d: PayDay, weeks: Map<string, numbe
   const { settings: s, basis } = rules;
   if (!s.over_week || d.kind !== "Normal day") return null;
   const before = weeks.get(weekOf(d.day)) ?? 0;
-  const after = before + Math.min(d.hours, s.day_hours);
+  const after = before + Math.min(d.hours, normalHours(s, d.day));
   weeks.set(weekOf(d.day), after);
   const hours = Math.max(0, after - Math.max(before, s.week_hours));
   if (hours === 0) return null;
@@ -97,13 +114,58 @@ function overWeek(rules: Rules, c: Contract, d: PayDay, weeks: Map<string, numbe
   return { hours, rate: Math.max(0, (overtime ? lineRate(overtime, c.own, hour) : 1.5 * hour) - (basis === "hour" ? hour : 0)) };
 }
 
+export type At = { rules: Rules; contract: Contract };
+/** The pay and the rules that are in force on a day. */
+export type ContractOn = (day: string) => At | undefined;
+
+const atWork = (d: PayDay) => d.hours > 0 || Boolean(d.unsettled) || Boolean(d.other);
+/** A day off that is paid all the same. A day of work is not one. */
+const paidOff = (d: PayDay, s: PaySettings) => !atWork(d) && (Boolean(d.mark) || (d.kind !== "Rest day" && (d.away === "paid leave" ? s.pay_leave : d.kind === "Public holiday" && !d.away && s.pay_holidays)));
+/** A course or downtime is paid as a day of the usual length, also on a Saturday. */
+const offHours = (d: PayDay, s: PaySettings) => (d.mark ? s.day_hours : normalHours(s, d.day));
+
+/** What the pay of a month and the pay of its days have in common. `days` holds the whole month; days after `until` have not happened yet. */
+function monthFacts(contractOn: ContractOn, days: PayDay[], until: string) {
+  const sorted = [...days].sort((a, b) => a.day.localeCompare(b.day));
+  const past = sorted.filter((d) => d.day <= until);
+  const ended = past.length === sorted.length;
+  const isOff = (d: PayDay) => { const at = contractOn(d.day); return at !== undefined && paidOff(d, at.rules.settings); };
+  // Public holidays are working days; rest days are not.
+  const workingDays = sorted.filter((d) => d.kind !== "Rest day").length;
+  const unpaid = past.filter((d) => d.kind !== "Rest day" && !atWork(d) && !isOff(d)).length;
+  const share = workingDays === 0 ? 1 : (workingDays - unpaid) / workingDays;
+  const worked = past.filter(atWork);
+  const off = past.filter(isOff);
+  // What is not for one day goes over the days worked. Someone who was away all month still costs something.
+  const carriers = worked.length > 0 ? worked : off.length > 0 ? off : past.slice(-1);
+  const last = past.length > 0 ? contractOn(past[past.length - 1].day) : undefined;
+  let least = 0;
+  let counted = 0;
+  if (ended && last?.rules.basis === "hour") {
+    least = (last.contract.min_hours ?? last.rules.settings.min_hours ?? 0) * share;
+    counted = worked.reduce((sum, d) => sum + d.hours + (d.other ?? 0), 0) + off.reduce((sum, d) => sum + offHours(d, last.rules.settings), 0);
+  }
+  return {
+    sorted, past, ended, workingDays, unpaid, share, carriers, least, counted,
+    topUp: last ? Math.max(0, least - counted) * hourlyRate(last.rules.basis, last.contract.rate, last.rules.settings) : 0, topUpRate: last ? hourlyRate(last.rules.basis, last.contract.rate, last.rules.settings) : 0,
+    /** The part of the month that is over, and the part of it in the job. */
+    soFar: sorted.length === 0 ? 1 : past.length / sorted.length, employed: sorted.length === 0 ? 1 : past.filter((d) => !d.outside).length / sorted.length,
+    /** What one paid working day of a salary is worth. */
+    salaryDay: ({ rules, contract: c }: At) => {
+      if (rules.settings.unpaid === "working days" || !ended) return c.rate / (workingDays || 1);
+      return (c.rate - Math.min(c.rate, (c.rate / (rules.settings.unpaid === "26 days" ? 26 : sorted.length)) * unpaid)) / (workingDays - unpaid || 1);
+    },
+  };
+}
+const ofSalary = (d: PayDay, s: PaySettings) => d.kind !== "Rest day" && (atWork(d) || paidOff(d, s));
+
 /**
- * One worker's pay for a month. `days` holds every calendar day that the worker had the job.
- * A working day without hours counts as unpaid, unless it is paid leave.
+ * One worker's pay for a month, line by line. A working day without hours counts as unpaid, unless it is paid leave.
+ * Pay that changes within the month counts from its day on.
  */
-export function monthPay(rules: Rules, c: Contract, days: PayDay[], itemList: PayItem[]) {
-  const { settings: s, basis } = rules;
-  const hour = hourlyRate(basis, c.rate, s);
+export function payOfMonth(contractOn: ContractOn, days: PayDay[], itemList: PayItem[], until: string) {
+  const f = monthFacts(contractOn, days, until);
+  const { past, workingDays, unpaid, share, carriers } = f;
   const rows: PayRow[] = [];
   const sums = new Map<string, { name: string; hours: number; days: number; rate: number; amount: number }>();
   const add = (name: string, rate: number, hours: number, amount: number) => {
@@ -112,123 +174,101 @@ export function monthPay(rules: Rules, c: Contract, days: PayDay[], itemList: Pa
     sums.set(key, { ...e, hours: e.hours + hours, days: e.days + 1, amount: e.amount + amount });
   };
   const weeks = new Map<string, number>();
-  const sorted = [...days].sort((a, b) => a.day.localeCompare(b.day));
-  for (const d of sorted) {
+  const salaries = new Map<number, { at: At; days: number }>();
+  const offs = new Map<string, { name: string; hours: number; rate: number }>();
+  for (const d of past) {
+    const at = contractOn(d.day);
+    if (!at) continue;
+    const { rules, contract: c } = at;
+    const s = rules.settings;
+    const hour = hourlyRate(rules.basis, c.rate, s);
     const { found, floor, short } = dayLines(rules, c, d);
-    for (const f of found) add(f.line.name, f.rate, f.hours, f.amount);
+    for (const l of found) add(l.line.name, l.rate, l.hours, l.amount);
     if (short > 0) add(`Topped up to ${num(floor)} ${floor === 1 ? "day" : "days"} of pay`, 0, 0, short);
     const extra = overWeek(rules, c, d, weeks);
     if (extra) add(`Extra for hours over ${num(s.week_hours)} a week`, extra.rate, extra.hours, extra.hours * extra.rate);
+    if (d.other) add("Other hours", hour, d.other, d.other * hour);
+    if (rules.basis === "month") {
+      const e = salaries.get(c.rate) ?? { at, days: 0 };
+      salaries.set(c.rate, { at, days: e.days + (ofSalary(d, s) ? 1 : 0) });
+    } else if (paidOff(d, s)) {
+      const name = d.mark ?? (d.away ? "Paid leave" : "Public holiday, not worked");
+      const e = offs.get(`${name} ${hour}`) ?? { name, hours: 0, rate: hour };
+      offs.set(`${name} ${hour}`, { ...e, hours: e.hours + offHours(d, s) });
+    }
   }
 
-  const worked = days.filter((d) => d.hours > 0);
-  const hoursWorked = worked.reduce((sum, d) => sum + d.hours, 0);
-  // Public holidays are working days; rest days are not.
-  const workingDays = days.filter((d) => d.kind !== "Rest day");
-  const paidLeave = workingDays.filter((d) => d.hours === 0 && d.away === "paid leave").length;
-  const paidHolidays = workingDays.filter((d) => d.hours === 0 && d.kind === "Public holiday" && !d.away).length;
-  const unpaid = workingDays.filter((d) => d.hours === 0 && d.away !== "paid leave" && !(d.kind === "Public holiday" && !d.away)).length + (s.pay_leave ? 0 : paidLeave) + (s.pay_holidays ? 0 : paidHolidays);
-  const share = workingDays.length === 0 ? 1 : (workingDays.length - unpaid) / workingDays.length;
-
-  if (basis === "month") {
-    const some = s.unpaid === "working days" && unpaid > 0;
-    rows.push({ name: "Monthly salary", sum: some ? `${money(c.rate)} × ${workingDays.length - unpaid} of ${workingDays.length} working days` : "the whole month", amount: cents(some ? c.rate * share : c.rate) });
-    if (unpaid > 0 && !some) {
-      const per = s.unpaid === "26 days" ? 26 : days.length;
-      rows.push({ name: "Unpaid days", sum: `${unpaid} × ${money(c.rate)} ÷ ${per}`, amount: -cents(Math.min(c.rate, (c.rate / per) * unpaid)) });
+  for (const [rate, { at, days: paid }] of salaries) {
+    const how = at.rules.settings.unpaid;
+    // One salary for the whole month that is over reads as it is in the contract.
+    if (!f.ended || (how !== "working days" && paid !== workingDays - unpaid) || (how === "working days" && paid < workingDays)) {
+      rows.push({ name: "Monthly salary", sum: `${money(rate)} × ${paid} of ${workingDays} working days`, amount: cents(paid * f.salaryDay(at)) });
+      continue;
+    }
+    rows.push({ name: "Monthly salary", sum: "the whole month", amount: cents(rate) });
+    if (unpaid > 0) {
+      const per = how === "26 days" ? 26 : f.sorted.length;
+      rows.push({ name: "Unpaid days", sum: `${unpaid} × ${money(rate)} ÷ ${per}`, amount: -cents(Math.min(rate, (rate / per) * unpaid)) });
     }
   }
   for (const e of sums.values()) {
-    const sum = e.rate === 0 ? `${e.days} ${e.days === 1 ? "day" : "days"}` : e.hours > 0 ? `${num(e.hours)} h × ${money(e.rate)}` : `${e.days} ${e.days === 1 ? "day" : "days"} × ${money(e.rate)}`;
+    const sum = e.rate === 0 ? `${e.days} ${e.days === 1 ? "day" : "days"}` : e.hours !== 0 ? `${num(e.hours)} h × ${money(e.rate)}` : `${e.days} ${e.days === 1 ? "day" : "days"} × ${money(e.rate)}`;
     rows.push({ name: e.name, sum, amount: cents(e.amount) });
   }
-  const day = dayRate(basis, c.rate, s);
-  if (basis === "hour" && s.pay_leave && paidLeave > 0) rows.push({ name: "Paid leave", sum: `${paidLeave} × ${money(day)}`, amount: cents(paidLeave * day) });
-  if (basis === "hour" && s.pay_holidays && paidHolidays > 0) rows.push({ name: "Public holiday, not worked", sum: `${paidHolidays} × ${money(day)}`, amount: cents(paidHolidays * day) });
+  for (const o of offs.values()) rows.push({ name: o.name, sum: `${num(o.hours)} h × ${money(o.rate)}`, amount: cents(o.hours * o.rate) });
+  if (f.least - f.counted > 0.005) rows.push({ name: "Up to the minimum hours", sum: `${num(f.least)} h less ${num(f.counted)} h, × ${money(f.topUpRate)}`, amount: cents(f.topUp) });
 
-  const least = (c.min_hours ?? s.min_hours ?? 0) * share;
-  const counted = hoursWorked + s.day_hours * ((s.pay_leave ? paidLeave : 0) + (s.pay_holidays ? paidHolidays : 0));
-  if (basis === "hour" && least - counted > 0.005) {
-    rows.push({ name: "Up to the minimum hours", sum: `${num(least)} h less ${num(counted)} h, × ${money(hour)}`, amount: cents((least - counted) * hour) });
-  }
-  const earned = rows.reduce((sum, r) => sum + r.amount, 0);
-
+  const worked = past.filter((d) => d.hours > 0);
+  /** The days by what they have of an item: one entry, unless it changed within the month. */
+  const byAmount = (i: PayItem, list: PayDay[]) => [...Map.groupBy(list, (d) => Number(contractOn(d.day)?.contract.items[i.id] ?? 0))].filter(([amount]) => amount !== 0);
   const items = itemList.flatMap((i) => {
-    const amount = Number(c.items[i.id] ?? 0);
-    if (amount === 0 || i.kind === "cost") return [];
-    const sign = i.kind === "deduction" ? -1 : 1;
-    const [sum, total] = {
-      month: i.reduces && share < 1 ? [`${money(amount)} × ${num(share * 100)}% of the month`, amount * share] : [`${money(amount)} a month`, amount],
-      day: [`${worked.length} days × ${money(amount)}`, worked.length * amount],
-      hour: [`${num(hoursWorked)} h × ${money(amount)}`, hoursWorked * amount],
-      rate: [`${worked.length} days × ${num(amount)} h × ${money(hour)}`, worked.length * amount * hour],
-    }[i.unit] as [string, number];
-    return [{ name: i.name, sum, amount: sign * cents(total), deduction: i.kind === "deduction" }];
+    const parts = byAmount(i, i.unit === "month" ? carriers : worked).flatMap(([amount, list]): [string, number][] => {
+      if (i.unit === "month") {
+        const part = (i.kind === "cost" ? f.employed : f.soFar) * (i.reduces ? share : 1) * (list.length / carriers.length);
+        return [[Math.abs(part - 1) < 0.0005 ? `${money(amount)} a month` : `${money(amount)} × ${num(part * 100)}% of the month`, amount * part]];
+      }
+      const hours = list.reduce((sum, d) => sum + d.hours, 0);
+      if (i.unit === "day") return [[`${list.length} ${list.length === 1 ? "day" : "days"} × ${money(amount)}`, list.length * amount]];
+      if (i.unit === "hour") return [[`${num(hours)} h × ${money(amount)}`, hours * amount]];
+      return [...Map.groupBy(list, (d) => { const at = contractOn(d.day)!; return hourlyRate(at.rules.basis, at.contract.rate, at.rules.settings); })].map(([hour, some]): [string, number] => [`${some.length} days × ${num(amount)} h × ${money(hour)}`, some.length * amount * hour]);
+    });
+    return parts.length === 0 ? [] : [{ name: i.name, sum: parts.map(([words]) => words).join(" + "), amount: (i.kind === "deduction" ? -1 : 1) * cents(parts.reduce((sum, [, n]) => sum + n, 0)), kind: i.kind }];
   });
-  const additions = items.filter((i) => !i.deduction);
-  const deductions = items.filter((i) => i.deduction);
-  const total = (list: { amount: number }[]) => cents(list.reduce((sum, r) => sum + r.amount, 0));
-  const gross = cents(earned + total(additions));
-  const taken = -total(deductions);
-  return {
-    earnings: rows, additions, deductions, gross, net: cents(gross - taken), unpaid, hours: hoursWorked,
-    warnings: [
-      taken > gross / 2 && "The deductions are more than half of the pay. MOM allows at most 50%.",
-      ...deductions.filter((d) => -d.amount > gross / 4).map((d) => `${d.name} is more than a quarter of the pay. MOM allows at most 25% for most kinds of deduction.`),
-    ].filter((w): w is string => Boolean(w)),
-  };
+  const of = (kind: PayItem["kind"]): PayRow[] => items.filter((i) => i.kind === kind).map(({ name, sum, amount }) => ({ name, sum, amount }));
+  return { earnings: rows, additions: of("allowance"), deductions: of("deduction"), costs: of("cost"), unpaid, hours: worked.reduce((sum, d) => sum + d.hours, 0) };
 }
+export const sumOf = (rows: { amount: number }[]) => cents(rows.reduce((sum, r) => sum + r.amount, 0));
+
+/** The pay of a whole month on one contract. `days` holds every calendar day. */
+export function monthPay(rules: Rules, contract: Contract, days: PayDay[], itemList: PayItem[]) {
+  const pay = payOfMonth(() => ({ rules, contract }), days, itemList, "9999");
+  const gross = cents(sumOf(pay.earnings) + sumOf(pay.additions));
+  return { ...pay, gross, net: cents(gross + sumOf(pay.deductions)), warnings: deductionWarnings(pay.deductions, gross) };
+}
+/** What MOM's 50% does not count. */
+const UNCAPPED = ["Advance", "Loan", "CPF"];
+/** Where deductions look higher than the Ministry of Manpower allows. They are negative. */
+export const deductionWarnings = (deductions: PayRow[], gross: number): string[] => [
+  ...(-sumOf(deductions.filter((d) => !UNCAPPED.includes(d.name))) > gross / 2 + 0.005 ? ["The deductions are more than half of the pay. MOM allows at most 50%."] : []),
+  ...deductions.filter((d) => -d.amount > gross / 4 + 0.005).map((d) => `${d.name} is more than a quarter of the pay. MOM allows at most 25% for most kinds of deduction.`),
+  ...(deductions.some((d) => d.name === "Penalty") ? ["MOM does not list a penalty or fine among the deductions that it allows. Ask HR before you take it off."] : []),
+];
 
 // --------------------------------------------------------------- day by day
 
-export type CostDay = PayDay & {
-  /** Hours added or taken off by an admin, at the normal rate. */
-  other?: number;
-  /** At work, but the hours are not known yet. */
-  unsettled?: boolean;
-  /** Before the worker started, or after they left. */
-  outside?: boolean;
-};
 export type DayCost = { /** Before deductions. Null without pay. */ pay: number | null; /** What the company pays on top. */ cost: number };
 
 /**
- * What each day of a month costs the company. `days` holds the whole month; days after `until` have not happened yet.
- * The pay of a finished month adds up to the gross of monthPay. A salary goes over the working days, and what is paid
- * by the month otherwise goes over the days worked. Days without pay or cost are left out.
+ * What each day of a month costs the company: the gross and the costs of payOfMonth, over its days. A salary goes over the
+ * working days, and what is paid by the month otherwise goes over the days worked. `more` is for this month only, such as a
+ * bonus. Days without pay or cost are left out.
  */
-export function dailyPay(contractOn: (day: string) => { rules: Rules; contract: Contract } | undefined, days: CostDay[], itemList: PayItem[], until: string): Map<string, DayCost> {
-  const sorted = [...days].sort((a, b) => a.day.localeCompare(b.day));
-  const past = sorted.filter((d) => d.day <= until);
-  const ended = past.length === sorted.length;
-  const atWork = (d: CostDay) => d.hours > 0 || Boolean(d.unsettled) || Boolean(d.other);
-  const workingDays = sorted.filter((d) => d.kind !== "Rest day").length;
-  // A day off that is paid all the same. A day of work is not one.
-  const paidOff = (d: CostDay, s: PaySettings) => !atWork(d) && d.kind !== "Rest day" && (d.away === "paid leave" ? s.pay_leave : d.kind === "Public holiday" && !d.away && s.pay_holidays);
-  const unpaid = past.filter((d) => {
-    const at = contractOn(d.day);
-    return d.kind !== "Rest day" && !atWork(d) && !(at && paidOff(d, at.rules.settings));
-  }).length;
-  const share = workingDays === 0 ? 1 : (workingDays - unpaid) / workingDays;
-
-  const worked = past.filter(atWork);
-  const off = past.filter((d) => { const at = contractOn(d.day); return at && paidOff(d, at.rules.settings); });
-  // What is not for one day goes over the days worked. Someone who was away all month still costs something.
-  const carriers = worked.length > 0 ? worked : off.length > 0 ? off : past.slice(-1);
-  const carries = new Set(carriers.map((d) => d.day));
-  const soFar = ended ? 1 : past.length / sorted.length;
-  const employed = past.filter((d) => !d.outside).length / sorted.length;
-  const last = past.length > 0 ? contractOn(past[past.length - 1].day) : undefined;
-  let topUp = 0;
-  if (ended && last?.rules.basis === "hour") {
-    const s = last.rules.settings;
-    const least = (last.contract.min_hours ?? s.min_hours ?? 0) * share;
-    const counted = worked.reduce((sum, d) => sum + d.hours, 0) + s.day_hours * off.length;
-    topUp = Math.max(0, least - counted) * hourlyRate("hour", last.contract.rate, s);
-  }
-
+export function dailyPay(contractOn: ContractOn, days: PayDay[], itemList: PayItem[], until: string, more: { pay: number; cost: number } = { pay: 0, cost: 0 }): Map<string, DayCost> {
+  const f = monthFacts(contractOn, days, until);
+  const carries = new Set(f.carriers.map((d) => d.day));
   const weeks = new Map<string, number>();
   const result = new Map<string, DayCost>();
-  for (const d of past) {
+  for (const d of f.past) {
     const at = contractOn(d.day);
     if (!at) {
       if (atWork(d)) result.set(d.day, { pay: null, cost: 0 });
@@ -239,19 +279,19 @@ export function dailyPay(contractOn: (day: string) => { rules: Rules; contract: 
     const hour = hourlyRate(rules.basis, c.rate, s);
     const { found, short } = dayLines(rules, c, d);
     const extra = overWeek(rules, c, d, weeks);
-    let pay = found.reduce((sum, f) => sum + f.amount, short) + (d.other ?? 0) * hour + (extra ? extra.hours * extra.rate : 0);
-    if (rules.basis === "hour" && paidOff(d, s)) pay += dayRate("hour", c.rate, s);
-    if (rules.basis === "month" && d.kind !== "Rest day" && (atWork(d) || paidOff(d, s))) {
-      const per = s.unpaid === "26 days" ? 26 : sorted.length;
-      pay += s.unpaid === "working days" || !ended ? c.rate / workingDays : (c.rate - Math.min(c.rate, (c.rate / per) * unpaid)) / (workingDays - unpaid);
-    }
-    if (carries.has(d.day)) pay += topUp / carriers.length;
+    let pay = found.reduce((sum, l) => sum + l.amount, short) + (d.other ?? 0) * hour + (extra ? extra.hours * extra.rate : 0);
+    if (rules.basis === "hour" && paidOff(d, s)) pay += offHours(d, s) * hour;
+    if (rules.basis === "month" && ofSalary(d, s)) pay += f.salaryDay(at);
     let cost = 0;
+    if (carries.has(d.day)) {
+      pay += (f.topUp + more.pay) / f.carriers.length;
+      cost += more.cost / f.carriers.length;
+    }
     for (const i of itemList) {
       const amount = Number(c.items[i.id] ?? 0);
       if (amount === 0 || i.kind === "deduction") continue;
       const part =
-        i.unit === "month" ? (carries.has(d.day) ? (amount * (i.kind === "cost" ? employed : soFar) * (i.reduces ? share : 1)) / carriers.length : 0)
+        i.unit === "month" ? (carries.has(d.day) ? (amount * (i.kind === "cost" ? f.employed : f.soFar) * (i.reduces ? f.share : 1)) / f.carriers.length : 0)
         : d.hours <= 0 ? 0
         : i.unit === "day" ? amount : i.unit === "hour" ? amount * d.hours : amount * hour;
       if (i.kind === "cost") cost += part;
@@ -310,7 +350,7 @@ export function bandWords(l: Pick<PayLine, "from" | "to">): string {
 export const lineWords = (l: Pick<PayLine, "pays" | "value">) => (l.pays === "times" ? `${num(l.value)}x rate` : `${money(l.value)} ${l.pays === "hour" ? "an hour" : "a day"}`);
 
 export const NEW_SETTINGS: PaySettings = {
-  day_hours: 8, week_hours: 44, days_per_week: 6, rest_day: "Sunday" satisfies Weekday, min_hours: null, unpaid: "working days", over_week: false,
+  day_hours: 8, saturday_hours: 4, week_hours: 44, days_per_week: 6, rest_day: "Sunday" satisfies Weekday, min_hours: null, unpaid: "working days", over_week: false,
   pay_holidays: true, pay_leave: true, annual_first: 7, annual_step: 1, annual_max: 14, sick_days: 14, hospital_days: 60,
 };
 export const NEW_LINES: PayLine[] = [

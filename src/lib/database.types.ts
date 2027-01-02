@@ -34,6 +34,8 @@ export type Worker = {
   /** IDs of sub-packages inside those packages. */
   sub_packages: string[];
   is_active: boolean;
+  /** Their last day of work, set by payroll. */
+  last_day: string | null;
   face_descriptor: number[] | null;
   face_reference_url: string | null;
   enrolled_at: string | null;
@@ -786,6 +788,8 @@ export type PayLine = {
 };
 export type PaySettings = {
   day_hours: number;
+  /** Normal hours on a Saturday. Empty: as on other days. */
+  saturday_hours?: number | null;
   week_hours: number;
   days_per_week: number;
   rest_day: Weekday;
@@ -819,6 +823,8 @@ export type WorkerPay = {
   min_hours: number | null;
   rest_day: Weekday | null;
   cpf: boolean;
+  /** What the worker costs the company each month. Their own amounts of the same items come first. */
+  group_id: string | null;
   saved_by_name: string | null;
   saved_at: string;
 };
@@ -877,6 +883,14 @@ export type ClaimLine = {
 /** A price of a subcontractor, for a role, one worker, or a charge without a worker. The columns mean the same as on a claim sheet. */
 export type SubLine = Omit<ClaimLine, "sheet_id" | "code" | "ot_code" | "ordered" | "ot_ordered" | "used_before" | "ot_used_before"> & { company_id: string; worker_id: string | null };
 /** What a subcontractor asks for a month, before GST. */
+export type CostGroup = { id: string; name: string; created_at: string };
+/** Dollars a month by the ID of a pay item of the kind "cost". */
+export type CostGroupAmounts = { id: string; group_id: string; from_date: string; items: Record<string, number>; saved_by_name: string | null; saved_at: string };
+/** A day without work that is paid as a normal day. */
+export type DayMark = { worker_id: string; day: string; kind: "Course" | "Downtime"; note: string | null; saved_by_name: string | null; saved_at: string };
+/** For one month only. CPF is the worker's share; Company CPF is a cost of the company. */
+export type PayAdjustment = { id: string; worker_id: string; /** Its first day. */ month: string; kind: "Addition" | "Advance" | "Penalty" | "Deduction" | "CPF" | "Company CPF"; amount: number; reason: string | null; saved_by_name: string | null; saved_at: string };
+export type PayLoan = { id: string; worker_id: string; amount: number; /** Taken off each month. */ monthly: number; from_month: string; /** From this month on nothing more is taken off. */ ended_month: string | null; reason: string; saved_by_name: string | null; saved_at: string };
 export type SubBill = { company_id: string; /** Its first day. */ month: string; number: string | null; amount: number; note: string | null; saved_by_name: string | null; saved_at: string };
 /** One worker's month for the boss's report. See claim_month in the database. */
 export type ClaimMonth = {
@@ -967,6 +981,11 @@ export type Database = {
       pay_items: Table<PayItem, never>;
       worker_pay: Table<WorkerPay, never>;
       worker_leave: Table<WorkerLeave, never>;
+      cost_groups: Table<CostGroup, never>;
+      cost_group_amounts: Table<CostGroupAmounts, never>;
+      day_marks: Table<DayMark, never>;
+      pay_adjustments: Table<PayAdjustment, never>;
+      pay_loans: Table<PayLoan, never>;
       rest_day_swaps: Table<RestDaySwap, never>;
       clients: Table<Client, never>;
       claim_sheets: Table<ClaimSheet, never>;
@@ -1077,6 +1096,15 @@ export type Database = {
       delete_pay_rules: { Args: { p_set: string; p_from?: string }; Returns: undefined };
       delete_pay_item: { Args: { p_item: string }; Returns: undefined };
       save_worker_pay: { Args: { p_rows: unknown; p_reason?: string }; Returns: number };
+      save_cost_group: { Args: { p_id: string | null; p_name: string; p_from: string; p_items: unknown }; Returns: undefined };
+      delete_cost_group: { Args: { p_id: string }; Returns: undefined };
+      set_last_day: { Args: { p_worker: string; p_day: string | null }; Returns: undefined };
+      mark_days: { Args: { p_workers: string[]; p_from: string; p_to: string; p_kind: string | null; p_note: string | null }; Returns: number };
+      save_pay_adjustment: { Args: { p_id: string | null; p_worker: string; p_month: string; p_kind: string; p_amount: number; p_reason: string | null }; Returns: undefined };
+      delete_pay_adjustment: { Args: { p_id: string }; Returns: undefined };
+      save_pay_loan: { Args: { p_worker: string; p_amount: number; p_monthly: number; p_from: string; p_reason: string }; Returns: undefined };
+      end_pay_loan: { Args: { p_id: string; p_month: string | null }; Returns: undefined };
+      delete_pay_loan: { Args: { p_id: string }; Returns: undefined };
       save_claim_sheets: { Args: { p_clients: unknown; p_sheets: unknown; p_packages: unknown; p_lines: unknown }; Returns: number };
       delete_claim_line: { Args: { p_id: string }; Returns: undefined };
       delete_claim_sheet: { Args: { p_id: string }; Returns: undefined };

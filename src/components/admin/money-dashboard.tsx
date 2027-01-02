@@ -108,7 +108,7 @@ export function MoneyDashboard({ month, until, now, before, noSheet, noBill }: P
           {list.length === 0 && <p className="px-5 py-8 text-center text-muted-foreground">Nothing to show.</p>}
           {!all && list.length > SHOWN && <div className="border-t p-3 text-center"><Button variant="outline" onClick={() => setAll(true)}>Show all {num(list.length)}</Button></div>}
         </div>
-        <p className="text-sm text-muted-foreground">The lowest margin comes first. Levy, dormitory and insurance are the amounts entered for each worker under Workers&apos; pay. The employer&apos;s CPF is not included.</p>
+        <p className="text-sm text-muted-foreground">The lowest margin comes first. Levy, dormitory and insurance come from the cost groups, or from the worker&apos;s own amounts under Workers&apos; pay. The company&apos;s CPF counts once it is entered under Monthly pay.</p>
       </section>
     </>
   );

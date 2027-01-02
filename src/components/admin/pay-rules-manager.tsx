@@ -3,7 +3,7 @@
 import { Calculator, Copy, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { deletePayItem, deletePayRules, savePayRules, setPayRulesActive } from "@/app/admin/pay-actions";
+import { deleteCostGroup, deletePayItem, deletePayRules, saveCostGroup, savePayRules, setPayRulesActive } from "@/app/admin/pay-actions";
 import { SharedListNote, useAccess } from "@/components/admin/access";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { Choice, ExcelDownload, ExcelUpload, LowPay, nextMonth, Tick } from "@/components/admin/pay-parts";
@@ -11,22 +11,23 @@ import { useAction } from "@/components/admin/use-action";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import type { PayItem, PayLine, PaySettings, PayVersion, Weekday } from "@/lib/database.types";
+import type { CostGroup, CostGroupAmounts, PayItem, PayLine, PaySettings, PayVersion, Weekday } from "@/lib/database.types";
 import { formatDate } from "@/lib/dates";
-import { bandWords, currentOr, FIRST_PAY_DAY, lineWords, lowPay, NEW_LINES, NEW_SETTINGS, OWN_RATES, PAYS, UNITS, UNPAID, WEEKDAYS, WHENS } from "@/lib/pay";
+import { bandWords, currentOr, FIRST_PAY_DAY, lineWords, lowPay, money, NEW_LINES, NEW_SETTINGS, OWN_RATES, PAYS, UNITS, UNPAID, WEEKDAYS, WHENS } from "@/lib/pay";
 import { parseRules, type PaySet, rulesChanges, rulesSheets } from "@/lib/pay-excel";
-import { type PayItemInput, paySetSchema, type PaySetInput } from "@/lib/pay-schema";
+import { type CostGroupInput, type PayItemInput, paySetSchema, type PaySetInput } from "@/lib/pay-schema";
 
-type Props = { sets: PaySet[]; items: PayItem[]; today: string };
+type Props = { sets: PaySet[]; items: PayItem[]; groups?: CostGroup[]; amounts?: CostGroupAmounts[]; today: string };
 type Start = { set: PaySet | null; version: Pick<PayVersion, "settings" | "lines">; name: string; from: string };
 type DialogState =
   | { name: "set"; start: Start }
   | { name: "item"; item: PayItem | null }
+  | { name: "group"; group: CostGroup | null; now: CostGroupAmounts | undefined }
   | { name: "delete"; title: string; words: string; done: string; run: () => ReturnType<typeof deletePayItem> }
   | { name: "upload" }
   | null;
 
-export function PayRulesManager({ sets, items, today }: Props) {
+export function PayRulesManager({ sets, items, groups = [], amounts = [], today }: Props) {
   const { allCompanies: canEdit } = useAccess();
   const { pending, run } = useAction();
   const [open, setOpen] = useState<DialogState>(null);
@@ -102,7 +103,7 @@ export function PayRulesManager({ sets, items, today }: Props) {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold">Pay items</h2>
-            <p className="max-w-2xl text-muted-foreground">Your own columns, such as Transport, Food or Dormitory. A company cost, such as the levy, only counts under Money. Each one gets a column in the workers&apos; Excel file, where you enter the amount for each worker.</p>
+            <p className="max-w-2xl text-muted-foreground">Your own columns, such as Transport, Food or Dormitory. A company cost, such as the levy, is what the company pays on top. Each one gets a column in the workers&apos; Excel file, where you enter the amount for each worker.</p>
           </div>
           {canEdit && <Button variant="outline" onClick={() => setOpen({ name: "item", item: null })}><Plus aria-hidden /> Add a pay item</Button>}
         </div>
@@ -136,6 +137,52 @@ export function PayRulesManager({ sets, items, today }: Props) {
         )}
       </section>
 
+      <section aria-label="Cost groups" className="space-y-4 rounded-xl border bg-card p-5 text-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">Cost groups</h2>
+            <p className="max-w-2xl text-muted-foreground">What workers of one kind cost the company each month, such as the levy and the dormitory of an R1 worker. Put each worker in a group under Workers&apos; pay or in its Excel file. Someone who starts or leaves within a month costs a part of it.</p>
+          </div>
+          {canEdit && <Button variant="outline" onClick={() => setOpen({ name: "group", group: null, now: undefined })}><Plus aria-hidden /> Add a cost group</Button>}
+        </div>
+        {groups.length === 0 ? <p className="text-muted-foreground">No cost groups yet. Workers without one cost only their pay.</p> : (
+          <Table>
+            <TableHeader><TableRow><TableHead>Cost group</TableHead><TableHead>Each month</TableHead><TableHead className="text-right">Together</TableHead><TableHead /></TableRow></TableHeader>
+            <TableBody>
+              {groups.map((g) => {
+                const of = amounts.filter((a) => a.group_id === g.id);
+                const now = currentOr(of, today);
+                const later = of.filter((a) => a.from_date > today && a.id !== now?.id);
+                return (
+                  <TableRow key={g.id}>
+                    <TableCell className="font-medium">{g.name}</TableCell>
+                    <TableCell className="min-w-56 whitespace-normal">
+                      {items.filter((i) => now?.items[i.id]).map((i) => `${i.name} ${money(Number(now!.items[i.id]))}`).join(", ") || "Nothing"}
+                      <p className="text-muted-foreground">{now && `From ${formatDate(now.from_date)}`}{later.map((a) => `, other amounts from ${formatDate(a.from_date)}`)}</p>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{money(Object.values(now?.items ?? {}).reduce((sum, n) => sum + Number(n), 0))}</TableCell>
+                    <TableCell className="text-right">
+                      {canEdit && (
+                        <>
+                          <Button variant="ghost" size="sm" aria-label={`Edit ${g.name}`} onClick={() => setOpen({ name: "group", group: g, now: later[0] ?? now })}><Pencil aria-hidden /></Button>
+                          <Button
+                            variant="ghost" size="sm" aria-label={`Delete ${g.name}`}
+                            onClick={() => setOpen({ name: "delete", title: `Delete ${g.name}?`, words: "A group that workers are or were in cannot be deleted.", done: "Cost group deleted", run: () => deleteCostGroup(g.id) })}
+                          >
+                            <Trash2 aria-hidden />
+                          </Button>
+                        </>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+      </section>
+
+      {open?.name === "group" && <GroupDialog group={open.group} now={open.now} items={items} today={today} pending={pending} onClose={close} onSave={(input) => run(() => saveCostGroup(input), "Cost group saved", close)} />}
       {open?.name === "set" && (
         <SetDialog start={open.start} today={today} pending={pending} onClose={close} onSave={(set, day, reason) => run(() => savePayRules({ items: [], sets: [set], from: day, reason }), `Saved. The rules count from ${formatDate(day)}`, close)} />
       )}
@@ -176,7 +223,7 @@ const Rules = ({ lines }: { lines: PayLine[] }) => (
 
 function Settings({ s, basis }: { s: PaySettings; basis: "hour" | "month" }) {
   const rows: [string, string][] = [
-    ["Normal hours", `${s.day_hours} a day, ${s.week_hours} a week, ${s.days_per_week} days a week`],
+    ["Normal hours", `${s.day_hours} a day${s.saturday_hours ? `, ${s.saturday_hours} on Saturday` : ""}, ${s.week_hours} a week, ${s.days_per_week} days a week`],
     ["Rest day", `${s.rest_day}, unless the worker has another one`],
     ...(basis === "hour" ? [["Minimum hours", s.min_hours ? `${s.min_hours} a month` : "None"] as [string, string]] : [["Unpaid days", UNPAID[s.unpaid]] as [string, string]]),
     ["Over the hours of the week", s.over_week ? "Paid as overtime" : "No extra"],
@@ -196,7 +243,7 @@ const draftOf = (l: PayLine, key: number): LineDraft => ({ key, name: l.name, wh
 const same = (list: readonly string[]) => Object.fromEntries(list.map((x) => [x, x]));
 const upper = (words: Record<string, string>) => Object.fromEntries(Object.entries(words).map(([k, v]) => [k, v[0].toUpperCase() + v.slice(1)]));
 /** Numbers are kept as they are typed until saving. */
-type SettingsDraft = { [K in keyof PaySettings]: PaySettings[K] extends boolean ? boolean : string };
+type SettingsDraft = { [K in keyof Required<PaySettings>]: PaySettings[K] extends boolean ? boolean : string };
 
 function SetDialog({ start, today, pending, onSave, onClose }: { start: Start; today: string; pending: boolean; onSave: (set: PaySetInput, from: string, reason: string) => void; onClose: () => void }) {
   const [name, setName] = useState(start.name);
@@ -205,12 +252,12 @@ function SetDialog({ start, today, pending, onSave, onClose }: { start: Start; t
   const [from, setFrom] = useState(start.from);
   const [reason, setReason] = useState("");
   const [lines, setLines] = useState(start.version.lines.map(draftOf));
-  const [s, setS] = useState(() => Object.fromEntries(Object.entries(start.version.settings).map(([k, v]) => [k, typeof v === "boolean" ? v : shown(v as number | null)])) as SettingsDraft);
+  const [s, setS] = useState(() => Object.fromEntries(Object.entries({ saturday_hours: null, ...start.version.settings }).map(([k, v]) => [k, typeof v === "boolean" ? v : shown(v as number | null)])) as SettingsDraft);
   const [tried, setTried] = useState(false);
 
   const parsed = paySetSchema.safeParse({
     ...(start.set && { id: start.set.id }), name, note, basis,
-    settings: { ...s, ...Object.fromEntries((["day_hours", "week_hours", "days_per_week", "min_hours", "annual_first", "annual_step", "annual_max", "sick_days", "hospital_days"] as const).map((k) => [k, number(s[k])])) },
+    settings: { ...s, ...Object.fromEntries((["day_hours", "saturday_hours", "week_hours", "days_per_week", "min_hours", "annual_first", "annual_step", "annual_max", "sick_days", "hospital_days"] as const).map((k) => [k, number(s[k])])) },
     lines: lines.map((l) => ({ name: l.name, when: l.when, pays: l.pays, from: number(l.from) ?? 0, to: number(l.to), value: number(l.value), floor: number(l.floor), own: l.own || null })),
   });
   const problem = parsed.success ? null : parsed.error.issues[0];
@@ -259,6 +306,7 @@ function SetDialog({ start, today, pending, onSave, onClose }: { start: Start; t
         <legend className="mb-1 font-semibold">Hours and days</legend>
         <div className="grid gap-3 sm:grid-cols-4">
           {setting("day_hours", "Hours a day")}
+          {setting("saturday_hours", "Normal hours on Saturday", { hint: "Overtime after them. Empty: as on other days." })}
           {setting("week_hours", "Hours a week")}
           {setting("days_per_week", "Days a week")}
           <Choice label="Rest day" options={same(WEEKDAYS)} value={s.rest_day} onChange={(e) => setS({ ...s, rest_day: e.target.value as Weekday })} />
@@ -288,6 +336,22 @@ function SetDialog({ start, today, pending, onSave, onClose }: { start: Start; t
           {problem.path[0] === "lines" && typeof problem.path[1] === "number" && `${lines[problem.path[1]]?.name || `Rule ${problem.path[1] + 1}`}: `}{problem.message}
         </p>
       )}
+    </FormDialog>
+  );
+}
+
+function GroupDialog({ group, now, items, today, pending, onSave, onClose }: { group: CostGroup | null; now: CostGroupAmounts | undefined; items: PayItem[]; today: string; pending: boolean; onSave: (input: CostGroupInput) => void; onClose: () => void }) {
+  const costs = items.filter((i) => i.kind === "cost" && (i.is_active || now?.items[i.id]));
+  return (
+    <FormDialog
+      title={group ? `Edit ${group.name}` : "Add a cost group"} submitLabel="Save" pending={pending} onClose={onClose} description="Dollars for one worker. To add another kind of cost, add a pay item of the type Company cost first."
+      onSubmit={(v) => onSave({ id: group?.id ?? null, name: v.name, from: v.from, items: Object.fromEntries(costs.flatMap((i) => { const n = number(v[i.id].replaceAll(",", "")); return n === null ? [] : [[i.id, n]]; })) })}
+    >
+      <Field label="Name" name="name" required maxLength={80} defaultValue={group?.name} hint={group ? undefined : "Such as R1, dormitory"} />
+      <Field label="These amounts start on" name="from" type="date" required min={FIRST_PAY_DAY} defaultValue={!group ? FIRST_PAY_DAY : now && now.from_date > today ? now.from_date : nextMonth(today)} hint={group ? "Days before it keep the old amounts." : undefined} />
+      <div className="grid grid-cols-2 gap-3">
+        {costs.map((i) => <Field key={i.id} label={`${i.name} ($)`} name={i.id} inputMode="decimal" defaultValue={now?.items[i.id] ? String(Number(now.items[i.id])) : ""} hint={UNITS[i.unit]} />)}
+      </div>
     </FormDialog>
   );
 }

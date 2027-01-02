@@ -185,7 +185,7 @@ it("says why nothing can be closed or approved before the first month", () => {
   expect(screen.queryByRole("button", { name: /Close early/ })).toBeNull();
   unmount();
   render(<TimecardsManager month="2026-12" today="2026-12-27" cards={[{ ...card({ state: "running" }), to_review: 0 }]} />);
-  expect(screen.getByText(/To mark days as reviewed or close early, tick workers first/)).toBeTruthy();
+  expect(screen.getByText(/To mark days as reviewed, close early or enter a course or downtime, tick workers first/)).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox", { name: "Tick Ali Test" }));
   expect((button("Close early 1") as HTMLButtonElement).disabled).toBe(false);
 });

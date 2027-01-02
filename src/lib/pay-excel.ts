@@ -1,4 +1,4 @@
-import type { PayItem, PayLine, PayRuleSet, PaySettings, PayVersion, WorkerLeave, WorkerPay } from "@/lib/database.types";
+import type { CostGroup, PayItem, PayLine, PayRuleSet, PaySettings, PayVersion, WorkerLeave, WorkerPay } from "@/lib/database.types";
 import { formatDate } from "@/lib/dates";
 import { bandWords, currentOr, lineWords, lowPay, money, OWN_RATES, UNPAID, WEEKDAYS, WHENS } from "@/lib/pay";
 import { type PayItemInput, payItemSchema, paySetSchema, type PaySetInput, plain, WORKER_COLUMNS, workerLeaveSchema, type WorkerPayRow, workerPaySchema } from "@/lib/pay-schema";
@@ -42,7 +42,7 @@ const UNIT = { month: "Month", day: "Day worked", hour: "Hour worked", rate: "Ho
 const UNPAID_WORDS = { "working days": "Working days", "26 days": "26 days", "calendar days": "Calendar days" } satisfies Record<keyof typeof UNPAID, string>;
 const RULE_COLUMNS = ["Rule set", "Rule", "When", "After hours", "Up to hours", "Pays", "Amount", "Never less than (days of pay)", "Worker's own rate"];
 const SETTING_COLUMNS: [string, keyof PaySettings][] = [
-  ["Hours a day", "day_hours"], ["Hours a week", "week_hours"], ["Days a week", "days_per_week"], ["Weekly rest day", "rest_day"], ["Minimum hours a month", "min_hours"],
+  ["Hours a day", "day_hours"], ["Normal hours on Saturday", "saturday_hours"], ["Hours a week", "week_hours"], ["Days a week", "days_per_week"], ["Weekly rest day", "rest_day"], ["Minimum hours a month", "min_hours"],
   ["Unpaid days by", "unpaid"], ["Overtime over the hours of the week", "over_week"], ["Public holidays paid", "pay_holidays"], ["Leave paid", "pay_leave"],
   ["Annual leave, first year", "annual_first"], ["More each year", "annual_step"], ["Annual leave, most", "annual_max"], ["MC days", "sick_days"], ["Hospital leave days", "hospital_days"],
 ];
@@ -53,7 +53,7 @@ export function rulesSheets(sets: PaySet[], items: PayItem[], day: string): Shee
     const v = currentOr(s.versions, day);
     return v ? [{ ...s, ...v, name: s.name, note: s.note }] : [];
   });
-  const setting = (v: PaySettings[keyof PaySettings]): Cell => (typeof v === "boolean" ? yes(v) : v);
+  const setting = (v: PaySettings[keyof PaySettings]): Cell => (typeof v === "boolean" ? yes(v) : (v ?? null));
   return [
     { sheet: "Rules", data: [RULE_COLUMNS, ...now.flatMap((s) => s.lines.map((l): Cell[] => [s.name, l.name, l.when, l.from, l.to, PAYS[l.pays], l.value, l.floor, l.own]))] },
     { sheet: "Settings", data: [["Rule set", "Paid by the", "Note", ...SETTING_COLUMNS.map(([name]) => name)], ...now.map((s): Cell[] => [s.name, BASIS[s.basis], s.note, ...SETTING_COLUMNS.map(([, key]) => (key === "unpaid" ? UNPAID_WORDS[s.settings.unpaid] : setting(s.settings[key])))])] },
@@ -67,6 +67,7 @@ export function rulesSheets(sets: PaySet[], items: PayItem[], day: string): Shee
         ["Rules: Pays", Object.values(PAYS).join(", ")],
         ["Rules: Never less than", "The least pay for the work of the whole day, in days of pay, once the rule is reached. Leave empty for none."],
         ["Rules: Worker's own rate", `The worker's own rate that replaces this one: ${OWN_RATES.join(", ")}. Leave empty for none.`],
+        ["Settings: Normal hours on Saturday", "After these hours a Saturday pays overtime. Leave empty when a Saturday is like other days."],
         ["Settings: Unpaid days by", Object.values(UNPAID_WORDS).join(", ")],
         ["Pay items: Type", `${Object.values(KIND).join(", ")}. A company cost, such as the levy, is never on the payslip.`],
         ["Pay items: Amount is for a", Object.values(UNIT).join(", ")],
@@ -162,7 +163,7 @@ export function rulesChanges(parsed: Pick<ParsedRules, "sets" | "items">, curren
       before.name !== s.name && `Name: ${before.name} → ${s.name}`,
       before.basis !== s.basis && `Paid by the: ${BASIS[before.basis]} → ${BASIS[s.basis]}`,
       (before.note ?? "") !== (s.note ?? "") && "Note changed",
-      ...SETTING_COLUMNS.map(([name, key]) => v.settings[key] !== s.settings[key] && `${name}: ${shown(v.settings[key])} → ${shown(s.settings[key])}`),
+      ...SETTING_COLUMNS.map(([name, key]) => (v.settings[key] ?? null) !== (s.settings[key] ?? null) && `${name}: ${shown(v.settings[key])} → ${shown(s.settings[key])}`),
       ...s.lines.map((l) => {
         const old = v.lines.find((o) => o.name === l.name);
         if (!old) return `Add rule ${l.name}: ${wordsOf(l)}`;
@@ -184,7 +185,7 @@ export const excelDate = (d: string) => new Date(`${d}T00:00:00Z`);
 /** Switched-off items stay as a column while a worker still has them. */
 const itemColumns = (items: PayItem[], workers: PayWorker[]) => items.filter((i) => i.is_active || workers.some((w) => w.pays.some((p) => p.items[i.id])));
 
-export function workersSheets(workers: PayWorker[], sets: PaySet[], items: PayItem[], day: string): Sheets {
+export function workersSheets(workers: PayWorker[], sets: PaySet[], items: PayItem[], day: string, groups: CostGroup[] = []): Sheets {
   const columns = itemColumns(items, workers);
   const at = WORKER_COLUMNS.indexOf("Started work on");
   const own = Object.keys(OWN_COLUMNS) as (keyof typeof OWN_COLUMNS)[];
@@ -198,7 +199,7 @@ export function workersSheets(workers: PayWorker[], sets: PaySet[], items: PayIt
           const l = w.leave;
           return [
             w.worker_code, w.full_name, sets.find((s) => s.id === p?.set_id)?.name ?? null, p ? excelDate(p.from_date) : null, p ? Number(p.rate) : null,
-            ...own.map((o) => p?.own[o] ?? null), p?.min_hours ?? null, p?.rest_day ?? null, p ? yes(p.cpf) : null, ...columns.map((i) => p?.items[i.id] ?? null),
+            ...own.map((o) => p?.own[o] ?? null), p?.min_hours ?? null, p?.rest_day ?? null, p ? yes(p.cpf) : null, groups.find((g) => g.id === p?.group_id)?.name ?? null, ...columns.map((i) => p?.items[i.id] ?? null),
             l ? excelDate(l.joined_on) : null, l?.annual_days ?? null, l?.opening_year ?? null, l ? Number(l.carried) : null, l ? Number(l.annual_used) : null, l ? Number(l.sick_used) : null, l ? Number(l.hospital_used) : null,
           ];
         }),
@@ -214,6 +215,7 @@ export function workersSheets(workers: PayWorker[], sets: PaySet[], items: PayIt
         ["OT, Bonus, Rest day, Public holiday", "Only if the worker has a rate of their own: 1.5x, or dollars an hour such as 24.50. Empty: as in the rules."],
         ["Minimum hours, Weekly rest day", "Only if they differ from the rules"],
         ["CPF applies", "Yes for Singaporeans and permanent residents"],
+        ["Cost group", groups.length > 0 ? `What the worker costs the company each month: ${groups.map((g) => g.name).join(", ")}. An amount of their own in a column of a company cost comes first.` : "Add cost groups under Pay rules first"],
         ...columns.map((i) => [i.name, `${KIND[i.kind]}. Dollars, for a: ${UNIT[i.unit]}`.replace("Dollars, for a: Hours", "Hours").replace(" of the rate", " of the worker's rate")]),
         ["Started work on", "The worker's first day, which leave is worked out from"],
         ["Annual leave days", "Only if the contract gives another number of days a year than the rules"],
@@ -227,7 +229,7 @@ export function workersSheets(workers: PayWorker[], sets: PaySet[], items: PayIt
 }
 
 export type ParsedPay = { rows: WorkerPayRow[]; errors: string[]; /** Workers left alone because their row is empty. */ skipped: number };
-export function parseWorkersPay(sheets: Sheets, workers: PayWorker[], sets: PaySet[], items: PayItem[], thisYear: number): ParsedPay {
+export function parseWorkersPay(sheets: Sheets, workers: PayWorker[], sets: PaySet[], items: PayItem[], thisYear: number, groups: CostGroup[] = []): ParsedPay {
   const errors: string[] = [];
   const data = table(sheets, "Workers' pay").length > 0 ? table(sheets, "Workers' pay") : (sheets[0]?.data ?? []);
   const rows = reader(data, ["Worker ID", "Rule set", "Pay from", "Rate"], "Workers' pay", errors);
@@ -265,10 +267,13 @@ export function parseWorkersPay(sheets: Sheets, workers: PayWorker[], sets: PayS
       return v ? [[i.id, v]] : v !== null && Number.isNaN(v) ? [[i.id, v]] : [];
     }));
     const cpf = has("CPF applies") ? (words(get("CPF applies")) === "" ? false : yesNo(get("CPF applies"))) : (old?.cpf ?? false);
+    const groupName = words(get("Cost group"));
+    const group = has("Cost group") ? (groupName ? groups.find((g) => plain(g.name) === plain(groupName))?.id : null) : (old?.group_id ?? null);
+    if (group === undefined) { problem(`there is no cost group ${groupName}. Add it under Pay rules first.`); continue; }
     const pay = withPay
       ? workerPaySchema.safeParse({
           from_date: dateOf(get("Pay from")), set_id: sets.find((s) => plain(s.name) === plain(words(get("Rule set"))))?.id ?? "", rate: numberOf(get("Rate")), own: ownRates, items: amounts,
-          min_hours: has("Minimum hours") ? numberOf(get("Minimum hours")) : (old?.min_hours ?? null), rest_day: has("Weekly rest day") ? choice(get("Weekly rest day"), same(WEEKDAYS)) || null : (old?.rest_day ?? null), cpf,
+          min_hours: has("Minimum hours") ? numberOf(get("Minimum hours")) : (old?.min_hours ?? null), rest_day: has("Weekly rest day") ? choice(get("Weekly rest day"), same(WEEKDAYS)) || null : (old?.rest_day ?? null), cpf, group_id: group,
         })
       : null;
     const was = worker.leave;
@@ -291,7 +296,7 @@ export function parseWorkersPay(sheets: Sheets, workers: PayWorker[], sets: PayS
 }
 
 /** What saving one worker's row would change, in words. Empty: nothing. */
-export function payChanges(row: WorkerPayRow, worker: PayWorker, sets: PaySet[], items: PayItem[]): string[] {
+export function payChanges(row: WorkerPayRow, worker: PayWorker, sets: PaySet[], items: PayItem[], groups: CostGroup[] = []): string[] {
   const changes: (string | false)[] = [];
   const name = (id: string | undefined) => sets.find((s) => s.id === id)?.name ?? "none";
   if (row.pay) {
@@ -303,6 +308,7 @@ export function payChanges(row: WorkerPayRow, worker: PayWorker, sets: PaySet[],
       differs("Rule set", old && name(old.set_id), name(p.set_id)), differs("Rate", old && Number(old.rate), p.rate, dollars),
       ...OWN_RATES.map((o) => differs(`Own ${o}`, old?.own[o], p.own[o])), ...items.map((i) => differs(i.name, old?.items[i.id] ? Number(old.items[i.id]) : null, p.items[i.id])),
       differs("Minimum hours", old?.min_hours == null ? null : Number(old.min_hours), p.min_hours), differs("Weekly rest day", old?.rest_day, p.rest_day), differs("CPF applies", old?.cpf ?? false, p.cpf),
+      differs("Cost group", groups.find((g) => g.id === old?.group_id)?.name, groups.find((g) => g.id === p.group_id)?.name),
     ].filter((x): x is string => Boolean(x));
     if (pay.length > 0) changes.push(`From ${formatDate(p.from_date)}`, ...pay);
   }

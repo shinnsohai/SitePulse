@@ -52,6 +52,8 @@ const ACTIONS: Record<string, [LogType, string]> = {
   "timecard.closed_early": ["timecard", "Closed a month early"],
   "timecard.early_cancelled": ["timecard", "Ended an early closing"],
   "timecard.adjusted": ["timecard", "Changed the Other hours"],
+  "timecard.marked": ["timecard", "Marked course or downtime days"],
+  "timecard.unmarked": ["timecard", "Took away course or downtime days"],
   "timecard.signed_for": ["timecard", "Signed for a worker"],
   "meal_break.changed": ["timecard", "Changed the meal break"],
   "clock_out_rule.changed": ["timecard", "Changed the clock-out rule"],
@@ -71,6 +73,11 @@ const ACTIONS: Record<string, [LogType, string]> = {
   "pay.saved": ["pay", "Changed the pay of a worker"],
   "pay.deleted": ["pay", "Deleted pay that had not started"],
   "pay.rest_day": ["pay", "Moved a rest day"],
+  "pay.month": ["pay", "Changed what is added or taken off in a month"],
+  "pay.last_day": ["pay", "Changed the last day of work"],
+  "pay.loan_added": ["pay", "Entered a loan"],
+  "pay.loan_ended": ["pay", "Changed the end of a loan"],
+  "pay.loan_deleted": ["pay", "Deleted a loan"],
   "claims.saved": ["pay", "Changed the claim sheets"],
   "claims.deleted": ["pay", "Deleted from the claim sheets"],
   "subs.saved": ["pay", "Changed a subcontractor or its prices"],
@@ -134,7 +141,8 @@ const FIELDS: Record<string, string> = {
   precautions_zh: "Chinese precautions", note: "Note", note_bn: "Bengali note", note_ta: "Tamil note", note_zh: "Chinese note",
   pay_rules: "Rule set", rate: "Rate", "OT rate": "Own OT rate", "Bonus rate": "Own bonus rate", "Rest day rate": "Own rest day rate", "Public holiday rate": "Own public holiday rate",
   min_hours: "Minimum hours", rest_day: "Rest day", cpf: "CPF applies", pay_from: "Pay from", basis: "Paid by the", kind: "Type", unit: "Amount is for a", reduces: "Less for unpaid days",
-  day_hours: "Hours a day", week_hours: "Hours a week", days_per_week: "Days a week", unpaid: "Unpaid days by", over_week: "Overtime over the hours of the week", pay_holidays: "Public holidays paid",
+  cost_group: "Cost group", last_day: "Last day of work", monthly: "Each month", loan_ended: "Nothing taken off from", reason: "Reason",
+  day_hours: "Hours a day", saturday_hours: "Normal hours on Saturday", week_hours: "Hours a week", days_per_week: "Days a week", unpaid: "Unpaid days by", over_week: "Overtime over the hours of the week", pay_holidays: "Public holidays paid",
   pay_leave: "Leave paid", annual_first: "Annual leave in the first year", annual_step: "More annual leave each year", annual_max: "Most annual leave", sick_days: "MC days", hospital_days: "Hospital leave days",
   joined_on: "Started work on", annual_days: "Annual leave days", opening_year: "Leave year", carried: "Days carried over", annual_used: "Annual leave used", sick_used: "MC used", hospital_used: "Hospital leave used",
   nt: "NT", ot: "OT", bonus: "Bonus", sunday: "Sunday", holiday: "Public holiday", client: "Client", claim_sheet: "Claim sheet", price: "Price", month_days: "Days a month", ot_price: "Overtime an hour", sunday_times: "Sunday times", holiday_times: "Public holiday times", night_times: "Night times", night_from: "Night from", night_to: "Night to",
@@ -191,6 +199,7 @@ function linkOf(action: string, item: AdminLogItem): string | null {
   if (kind === "roster") return `/admin/roster?day=${item.days?.[0] ?? ""}`;
   if (!item.worker_id || kind === "clock_out_rule") return LIST_PAGES[kind] ?? null;
   const q = encodeURIComponent(item.code ?? "");
+  if (kind === "pay" && item.month) return `/admin/pay/month?month=${item.month.slice(0, 7)}&q=${q}`;
   if (kind === "pay") return `/admin/pay/workers?q=${q}`;
   if (kind === "claims") return `/admin/money/days?month=${item.days?.[0]?.slice(0, 7) ?? ""}&q=${q}`;
   if (kind === "leave" || kind === "certificate" || kind === "ppe") return `/admin/${kind === "certificate" ? "certificates" : kind}?q=${q}`;

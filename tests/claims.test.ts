@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type ReportInput, reportRows, splitHours, totalOf, totalsBy } from "@/lib/claims";
 import { marginShare, moneyMonth, sameDaysBefore } from "@/lib/money";
 import type { ClaimLine, ClaimMonth, PayItem, PayLine, PaySettings, WorkerPay } from "@/lib/database.types";
-import { type CostDay, dailyPay, monthPay, NEW_LINES, NEW_SETTINGS } from "@/lib/pay";
+import { dailyPay, monthPay, NEW_LINES, NEW_SETTINGS, type PayDay as CostDay } from "@/lib/pay";
 
 const line = (more: Partial<ClaimLine>): ClaimLine => ({
   id: "l", place: 1, sheet_id: "s1", role_id: null, name: null, basis: "hour", price: 20, day_hours: 8, month_days: null, ot_price: 30, sunday_times: null, holiday_times: null, night_times: null, night_from: null, night_to: null,
@@ -57,7 +57,7 @@ describe("the pay of each day", () => {
 
 // -------------------------------------------------------------------- the report
 
-const pay = (worker: string, more: Partial<WorkerPay> = {}): WorkerPay => ({ id: worker, worker_id: worker, from_date: "2026-12-01", set_id: "hourly", rate: 10, own: {}, items: {}, min_hours: null, rest_day: null, cpf: false, saved_by_name: null, saved_at: "", ...more });
+const pay = (worker: string, more: Partial<WorkerPay> = {}): WorkerPay => ({ id: worker, worker_id: worker, from_date: "2026-12-01", set_id: "hourly", rate: 10, own: {}, items: {}, min_hours: null, rest_day: null, cpf: false, group_id: null, saved_by_name: null, saved_at: "", ...more });
 const record = (id: string, package_id: string, role: string, hours: number | null) => ({ id, package_id, role, night: false, hours });
 const day = (d: string, records: ClaimMonth["days"][number]["records"], nt: number | null, ot = 0): ClaimMonth["days"][number] => ({ day: d, state: nt === null ? "missed" : "unsigned", nt, ot: nt === null ? null : ot, bonus: nt === null ? null : 0, other: null, records });
 const worker = (id: string, days: ClaimMonth["days"]): ClaimMonth => ({ id, worker_code: id.toUpperCase(), worker_name: `Worker ${id}`, company: "Alpha", is_active: true, days });
@@ -66,7 +66,7 @@ const input = (more: Partial<ReportInput>): ReportInput => ({
   roles: [{ id: "welder", name: "Welder" }, { id: "rigger", name: "Rigger" }], clients: [{ id: "c1", name: "Big Build", created_at: "" }], sheets: [{ id: "s1", client_id: "c1", name: "BB-01", created_at: "" }], sheetPackages: [{ package_id: "p1", sheet_id: "s1" }],
   lines: [line({ role_id: "welder" }), line({ id: "l2", role_id: "rigger", price: 15, ot_price: null })], subs: [], subLines: [],
   sets: [{ id: "hourly", name: "Hourly", note: null, basis: "hour", is_active: true, created_at: "", versions: [{ id: "v", set_id: "hourly", from_date: "2026-12-01", settings: { ...NEW_SETTINGS, pay_holidays: false }, lines: LINES, saved_by_name: null, saved_at: "" }] }],
-  items: ITEMS, pays: [], joined: new Map(), swaps: [], leave: [], ...more,
+  items: ITEMS, pays: [], joined: new Map(), lastDays: new Map(), groups: [], marks: [], adjustments: [], swaps: [], leave: [], ...more,
 });
 
 describe("the report", () => {

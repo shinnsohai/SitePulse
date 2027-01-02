@@ -8,8 +8,8 @@ const REST = [line("Rest day, up to half a day", "Rest day", 0, 4, 2, { floor: 1
 const OT = [line("Overtime", "Normal day", 8, 10, 1.5, { own: "OT" }), line("Bonus", "Normal day", 10, null, 1.5, { own: "Bonus" })];
 const HOURLY = [line("Normal time", "Normal day", 0, 8, 1), ...OT, ...REST, line("Public holiday worked", "Public holiday", 0, null, 2, { floor: 2, own: "Public holiday" })];
 const MONTHLY = [...OT, ...REST, line("Public holiday worked", "Public holiday", 0, 8, 1, { floor: 1, own: "Public holiday" }), line("Public holiday overtime", "Public holiday", 8, null, 1.5, { own: "OT" })];
-const hourly = (settings: Partial<PaySettings> = {}, lines = HOURLY) => ({ basis: "hour" as const, settings: { ...NEW_SETTINGS, ...settings }, lines });
-const monthly = (settings: Partial<PaySettings> = {}) => ({ basis: "month" as const, settings: { ...NEW_SETTINGS, ...settings }, lines: MONTHLY });
+const hourly = (settings: Partial<PaySettings> = {}, lines = HOURLY) => ({ basis: "hour" as const, settings: { ...NEW_SETTINGS, saturday_hours: null, ...settings }, lines });
+const monthly = (settings: Partial<PaySettings> = {}) => ({ basis: "month" as const, settings: { ...NEW_SETTINGS, saturday_hours: null, ...settings }, lines: MONTHLY });
 const worker = (rate: number, more = {}) => ({ rate, own: {}, items: {}, ...more });
 const day = (n: number, kind: PayDay["kind"], hours: number, more: Partial<PayDay> = {}): PayDay => ({ day: `2027-02-${String(n).padStart(2, "0")}`, kind, hours, ...more });
 const amounts = (p: ReturnType<typeof monthPay>) => Object.fromEntries(p.earnings.map((r) => [r.name, r.amount]));

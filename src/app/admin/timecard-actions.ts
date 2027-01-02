@@ -52,6 +52,21 @@ export async function adjustTimecard(workerId: string, day: string, hours: strin
   return done(error);
 }
 
+/** Marks days without work as a course or downtime, or takes the marks away. */
+export async function markDays(workerIds: string[], from: string, to: string, kind: "Course" | "Downtime" | null, note: string): Promise<ActionResult<string>> {
+  const { supabase } = await requireAdmin();
+  const parsed = z
+    .object({ workers: z.array(id).min(1).max(2000), from: z.iso.date("Choose the first day."), to: z.iso.date("Choose the last day."), kind: z.enum(["Course", "Downtime"]).nullable(), note: z.string().trim().max(300, "The note is too long.") })
+    .refine((v) => v.to >= v.from, "The last day cannot be before the first.")
+    .safeParse({ workers: workerIds, from, to: to || from, kind, note });
+  if (!parsed.success) return invalid(parsed.error);
+  const v = parsed.data;
+  const { data, error } = await supabase.rpc("mark_days", { p_workers: v.workers, p_from: v.from, p_to: v.to, p_kind: v.kind, p_note: v.note || null });
+  if (error) return done(error) as { ok: false; error: string };
+  done(null);
+  return { ok: true, data: data === 0 ? (v.kind ? "Nothing to mark: they worked on these days, or the days are marked already" : "There was no mark on these days") : `${data} ${data === 1 ? "day" : "days"} ${v.kind ? "marked" : "no longer marked"}` };
+}
+
 /** Puts the times of a record right without waiting for the worker to ask. */
 export async function correctTimes(logId: string, from: string, to: string, reason: string): Promise<ActionResult> {
   const { supabase } = await requireAdmin();
