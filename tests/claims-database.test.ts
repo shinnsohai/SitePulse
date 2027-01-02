@@ -70,14 +70,14 @@ it("turns the hourly rates from before into claim sheets", () => {
 });
 
 describe("claim sheets", () => {
-  it("are changed by Super Admins and Payroll admins of all companies, and read by Payroll admins only", async () => {
+  it("are changed and read by Super Admins and Payroll admins of all companies only", async () => {
     const pkg = (await rows<{ id: string }>("select id from packages order by code limit 1"))[0].id;
     expect(await save(SUPER, { clients: [{ name: "Big Build" }], sheets: [{ name: "BB-01", client: "big build" }], packages: [{ package_id: pkg, sheet: "bb-01" }], lines: [line(), line({ role_id: ids.Hoister, price: 144 })] })).toBe(4);
     const log = await lastLog();
     expect(log.action).toBe("claims.saved");
     expect(log.items[3]).toMatchObject({ about: "BB-01, Hoister", days: ["2026-12-01"], changes: expect.arrayContaining([{ field: "basis", from: null, to: "day" }, { field: "price", from: null, to: 144 }, { field: "ordered", from: null, to: 300 }]) });
     const seen = (uid: string) => as<{ n: number }>(uid, "select (select count(*) from claim_sheets)::int + 10 * (select count(*) from claim_lines)::int + 100 * (select count(*) from claim_sheet_packages)::int n").then((r) => r[0].n);
-    expect([await seen(SUPER), await seen(PAT), await seen(ANA)]).toEqual([121, 121, 0]);
+    expect([await seen(SUPER), await seen(PAT), await seen(ANA)]).toEqual([121, 0, 0]);
     await expect(save(PAT, { clients: [{ name: "Other" }] })).rejects.toThrow(/Only a Super Admin/);
     await expect(as(SUPER, "delete from claim_lines")).rejects.toThrow(/permission denied/);
   });

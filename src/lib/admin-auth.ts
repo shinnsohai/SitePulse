@@ -47,6 +47,13 @@ export async function requirePayroll() {
   return admin;
 }
 
+/** Starts what clients and subcontractors pay and get. That takes an admin who sees every worker. */
+export async function requireMoney() {
+  const admin = await requirePayroll();
+  if (!admin.allCompanies) redirect("/admin/pay/workers");
+  return admin;
+}
+
 /** Starts everything about companies and other admins' accounts. */
 export async function requireSuperAdmin() {
   const admin = await requireAdmin();

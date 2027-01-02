@@ -20,13 +20,13 @@ import type { PayListWorker } from "@/lib/pay-data";
 import { parseWorkersPay, payChanges, type PaySet, workerLowPay, workersSheets } from "@/lib/pay-excel";
 import { type WorkerPayRow, workerPayRowSchema } from "@/lib/pay-schema";
 
-type Props = { workers: PayListWorker[]; sets: PaySet[]; items: PayItem[]; today: string; search: string };
+type Props = { workers: PayListWorker[]; /** How many are not here, because a subcontractor pays them. */ ofSubs?: number; sets: PaySet[]; items: PayItem[]; today: string; search: string };
 type DialogState = { name: "edit"; worker: PayListWorker } | { name: "swap" | "upload" } | null;
 const NONE = "none";
 const BOX = "size-4 shrink-0 accent-primary";
 const people = (n: number) => `${n} ${n === 1 ? "worker" : "workers"}`;
 
-export function WorkerPayManager({ workers, sets, items, today, search: first }: Props) {
+export function WorkerPayManager({ workers, ofSubs = 0, sets, items, today, search: first }: Props) {
   const { pending, run } = useAction();
   const [open, setOpen] = useState<DialogState>(null);
   const [search, setSearch] = useState(first);
@@ -52,7 +52,7 @@ export function WorkerPayManager({ workers, sets, items, today, search: first }:
     <>
       <p className="max-w-3xl text-muted-foreground">
         The rule set, the rate and the pay items of each worker, and what their leave starts from.{" "}
-        {missing > 0 && `${people(missing)} ${missing === 1 ? "has" : "have"} no pay yet. `}{undated > 0 && `The start date of ${people(undated)} is not entered yet, so they have no leave balance.`}
+        {missing > 0 && `${people(missing)} ${missing === 1 ? "has" : "have"} no pay yet. `}{undated > 0 && `The start date of ${people(undated)} is not entered yet, so they have no leave balance. `}{ofSubs > 0 && `${people(ofSubs)} of subcontractors ${ofSubs === 1 ? "is" : "are"} not listed: a subcontractor pays its workers itself.`}
       </p>
       <div className="flex flex-wrap items-end gap-3">
         <Input type="search" aria-label="Find a worker" placeholder="Find name or ID" className="w-56" value={search} onChange={(e) => setSearch(e.target.value)} />

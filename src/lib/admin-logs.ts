@@ -73,6 +73,9 @@ const ACTIONS: Record<string, [LogType, string]> = {
   "pay.rest_day": ["pay", "Moved a rest day"],
   "claims.saved": ["pay", "Changed the claim sheets"],
   "claims.deleted": ["pay", "Deleted from the claim sheets"],
+  "subs.saved": ["pay", "Changed a subcontractor or its prices"],
+  "subs.deleted": ["pay", "Deleted a price of a subcontractor"],
+  "subs.bill": ["pay", "Changed the bill of a subcontractor"],
   "claims.role": ["pay", "Changed the role claimed"],
   ...list("worker", "a worker", "worker"),
   "worker.imported": ["worker", "Imported workers from a file"],
@@ -135,6 +138,7 @@ const FIELDS: Record<string, string> = {
   pay_leave: "Leave paid", annual_first: "Annual leave in the first year", annual_step: "More annual leave each year", annual_max: "Most annual leave", sick_days: "MC days", hospital_days: "Hospital leave days",
   joined_on: "Started work on", annual_days: "Annual leave days", opening_year: "Leave year", carried: "Days carried over", annual_used: "Annual leave used", sick_used: "MC used", hospital_used: "Hospital leave used",
   nt: "NT", ot: "OT", bonus: "Bonus", sunday: "Sunday", holiday: "Public holiday", client: "Client", claim_sheet: "Claim sheet", price: "Price", month_days: "Days a month", ot_price: "Overtime an hour", sunday_times: "Sunday times", holiday_times: "Public holiday times", night_times: "Night times", night_from: "Night from", night_to: "Night to",
+  is_subcontractor: "Subcontractor", worker: "Worker with their own price", number: "Bill number", amount: "Amount",
   ot_code: "Overtime item code", ordered: "Ordered", ot_ordered: "Overtime ordered", used_before: "Used before", ot_used_before: "Overtime used before", from_date: "From", to_date: "To", payroll: "Payroll", unpaid_days: "Unpaid days", merged_into: "Merged into", records_changed: "Attendance records changed",
   records_deleted: "Attendance records deleted",
 };
@@ -178,7 +182,7 @@ export function daysWords(days: string[]): string {
 const LIST_PAGES: Record<string, string> = {
   notice: "/admin/notices", package: "/admin/packages", sub_package: "/admin/packages", trade: "/admin/trades", site: "/admin/workers",
   permit: "/admin/workers", ppe_type: "/admin/ppe/types", ppe_sub_type: "/admin/ppe/types", company: "/admin/companies", admin: "/admin/admins", kiosk: "/admin/kiosks",
-  pay_rules: "/admin/pay", claims: "/admin/claims/rates", holiday: "/admin/rules", meal_break: "/admin/rules", clock_out_rule: "/admin/rules",
+  pay_rules: "/admin/pay/rules", claims: "/admin/claims/rates", subs: "/admin/pay/subcontractors/prices", holiday: "/admin/rules", meal_break: "/admin/rules", clock_out_rule: "/admin/rules",
 };
 
 /** Where to look at what an entry is about. */
@@ -188,7 +192,7 @@ function linkOf(action: string, item: AdminLogItem): string | null {
   if (!item.worker_id || kind === "clock_out_rule") return LIST_PAGES[kind] ?? null;
   const q = encodeURIComponent(item.code ?? "");
   if (kind === "pay") return `/admin/pay/workers?q=${q}`;
-  if (kind === "claims") return `/admin/claims?month=${item.days?.[0]?.slice(0, 7) ?? ""}&q=${q}`;
+  if (kind === "claims") return `/admin/money/days?month=${item.days?.[0]?.slice(0, 7) ?? ""}&q=${q}`;
   if (kind === "leave" || kind === "certificate" || kind === "ppe") return `/admin/${kind === "certificate" ? "certificates" : kind}?q=${q}`;
   const day = item.days?.[0];
   const month = item.month?.slice(0, 7) ?? day?.slice(0, 7);

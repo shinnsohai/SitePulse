@@ -58,6 +58,8 @@ export type ListItem = {
 export type Company = ListItem & {
   /** Path in the company-logos bucket. */
   logo: string | null;
+  /** Its workers are paid by the company itself, for a price in sub_lines. */
+  is_subcontractor: boolean;
 };
 
 /** One drawing of an e-sign. The newest is the one in use. */
@@ -872,6 +874,10 @@ export type ClaimLine = {
   saved_by_name: string | null;
   saved_at: string;
 };
+/** A price of a subcontractor, for a role, one worker, or a charge without a worker. The columns mean the same as on a claim sheet. */
+export type SubLine = Omit<ClaimLine, "sheet_id" | "code" | "ot_code" | "ordered" | "ot_ordered" | "used_before" | "ot_used_before"> & { company_id: string; worker_id: string | null };
+/** What a subcontractor asks for a month, before GST. */
+export type SubBill = { company_id: string; /** Its first day. */ month: string; number: string | null; amount: number; note: string | null; saved_by_name: string | null; saved_at: string };
 /** One worker's month for the boss's report. See claim_month in the database. */
 export type ClaimMonth = {
   /** The worker's. */
@@ -966,6 +972,8 @@ export type Database = {
       claim_sheets: Table<ClaimSheet, never>;
       claim_sheet_packages: Table<{ package_id: string; sheet_id: string }, never>;
       claim_lines: Table<ClaimLine, never>;
+      sub_lines: Table<SubLine, never>;
+      sub_bills: Table<SubBill, never>;
       held_clockings: Table<HeldClocking, "key" | "worker_id" | "side" | "at" | "reason">;
       kiosks: Table<Kiosk, "code" | "name" | "pass_hash">;
       kiosk_packages: Table<{ kiosk_id: string; package_id: string }, "kiosk_id" | "package_id">;
@@ -1074,6 +1082,10 @@ export type Database = {
       delete_claim_sheet: { Args: { p_id: string }; Returns: undefined };
       claim_use: { Args: { p_month: string }; Returns: ClaimUse[] };
       delete_client: { Args: { p_id: string }; Returns: undefined };
+      set_subcontractor: { Args: { p_company: string; p_on: boolean }; Returns: undefined };
+      save_sub_lines: { Args: { p_lines: unknown }; Returns: number };
+      delete_sub_line: { Args: { p_id: string }; Returns: undefined };
+      save_sub_bill: { Args: { p_company: string; p_month: string; p_number: string | null; p_amount: number | null; p_note: string | null }; Returns: undefined };
       set_claim_role: { Args: { p_logs: string[]; p_role: string }; Returns: undefined };
       claim_month: { Args: { p_month: string }; Returns: ClaimMonth[] };
       delete_worker_pay: { Args: { p_id: string }; Returns: undefined };

@@ -17,7 +17,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const [A, B] = ["Alpha", "Beta"].map((name) => ({ id: name.toLowerCase(), name, logo: null, is_active: true, created_at: "2026-01-01T00:00:00Z" }));
+const [A, B] = ["Alpha", "Beta"].map((name) => ({ id: name.toLowerCase(), name, logo: null, is_subcontractor: false, is_active: true, created_at: "2026-01-01T00:00:00Z" }));
 const ana: AdminAccount = { id: "ana", name: "Ana", email: "ana@example.test", isSuper: false, companies: ["alpha"], payroll: false, mustChangePassword: false, hasSignature: true, lastSignIn: null };
 const as = (companies: string[], ui: React.ReactNode, allCompanies = false) => render(<AccessProvider value={{ allCompanies, companies }}>{ui}</AccessProvider>);
 const openCompanies = () => fireEvent.click(screen.getByRole("button", { name: /^Companies/ }));

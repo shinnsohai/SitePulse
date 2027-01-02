@@ -42,6 +42,7 @@ export function CompaniesManager({ companies }: { companies: CompanyRow[] }) {
             <Logo src={c.logoLink} name={c.name} />
             <div className={c.is_active ? "flex-1" : "flex-1 text-muted-foreground"}>
               <h2 className="text-lg font-semibold break-words">{c.name}</h2>
+              {c.is_subcontractor && <p className="text-sm font-medium">Subcontractor</p>}
               <p className="text-sm">Work Permit company of {people(c.employs)}</p>
               <p className="text-sm">Payout company of {people(c.pays)}</p>
               <p className="mt-2 text-sm text-muted-foreground">

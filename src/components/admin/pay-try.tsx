@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { Field } from "@/components/admin/form-dialog";
 import { Choice } from "@/components/admin/pay-parts";
@@ -45,7 +46,7 @@ export function PayTry({ sets, items, workers, holidays, swaps, month: first }: 
 
   return (
     <>
-      <p className="max-w-3xl text-muted-foreground">See what a month pays, line by line, before you use a rule. Type hours after the meal break. Nothing here is saved, and no worker sees it.</p>
+      <p className="max-w-3xl text-muted-foreground">See what a month pays, line by line, before you use a rule. Type hours after the meal break. Nothing here is saved, and no worker sees it. <Link href="/admin/pay/rules" className="underline underline-offset-4">Back to the pay rules</Link></p>
       <div className="grid max-w-4xl gap-3 sm:grid-cols-4">
         <Choice label="Worker" value={workerId} onChange={(e) => setWorkerId(e.target.value)} options={{ "": "Nobody, only the rules", ...Object.fromEntries(workers.map((w) => [w.id, `${w.full_name} (${w.worker_code})`])) }} />
         {!worker && <Choice label="Rule set" value={setId} onChange={(e) => setSetId(e.target.value)} options={Object.fromEntries(sets.map((s) => [s.id, s.name]))} />}

@@ -236,7 +236,7 @@ export async function deleteCompany(companyId: string): Promise<ActionResult> {
   const { supabase } = await requireSuperAdmin();
   if (!id.safeParse(companyId).success) return UNKNOWN;
   const { data, error } = await supabase.from("companies").delete().eq("id", companyId).select("logo");
-  const inUse = "Workers still have this company, so it cannot be deleted. Switch it off instead.";
+  const inUse = "Workers still have this company, or it has prices as a subcontractor, so it cannot be deleted. Switch it off instead.";
   if (error) return fail(error, { "23503": inUse, "23001": inUse });
   if (data[0]?.logo) await removePhotos([data[0].logo], LOGO_BUCKET);
   return companiesChanged();

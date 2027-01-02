@@ -1,24 +1,16 @@
 "use client";
 
 import { Download } from "lucide-react";
-import { usePathname } from "next/navigation";
 import { type ReactNode, useId, useState } from "react";
 import { toast } from "sonner";
 import { recordExport } from "@/app/admin/log-actions";
 import { Field, FormDialog, TextArea } from "@/components/admin/form-dialog";
 import { NativeSelect } from "@/components/admin/native-select";
-import { ViewLinks } from "@/components/admin/view-switch";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { sgDate } from "@/lib/dates";
 import type { Sheets } from "@/lib/pay-excel";
 import { excelSheets, readSheets, saveFile } from "@/lib/table-file";
-
-export function PayViews() {
-  const path = usePathname();
-  const views = [{ label: "Pay rules", href: "/admin/pay" }, { label: "Workers' pay", href: "/admin/pay/workers" }, { label: "Try it", href: "/admin/pay/try" }];
-  return <ViewLinks views={views.map((v) => ({ ...v, current: path === v.href }))} />;
-}
 
 /** The 1st of the month after this day. */
 export function nextMonth(day: string): string {

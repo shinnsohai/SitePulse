@@ -1,8 +1,9 @@
-import type { ClaimLine, ClaimMonth, ClaimSheet } from "@/lib/database.types";
+import type { ClaimLine, ClaimMonth, ClaimSheet, SubLine } from "@/lib/database.types";
 import { addDays } from "@/lib/dates";
 import { inForce } from "@/lib/pay";
 
-// What a client is charged for a day's work, by the lines of a claim sheet. The cost report and the monthly claim both use this.
+// What a client is charged for a day's work, by the lines of a claim sheet. The reports and the monthly claim both use this.
+// The prices of a subcontractor work the same way, so they are read as the lines of a sheet too: see subLines.
 
 export type LineValues = Pick<ClaimLine, "basis" | "price" | "day_hours" | "month_days" | "ot_price" | "sunday_times" | "holiday_times" | "night_times" | "night_from" | "night_to">;
 
@@ -15,10 +16,14 @@ export type Part = { kind: "normal" | "ot"; why: Why; times: number; /** In the 
 const isSunday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay() === 0;
 const covers = (l: Pick<ClaimLine, "from_date" | "to_date">, day: string) => l.from_date <= day && (l.to_date === null || l.to_date >= day);
 
-/** The line for a role on a day: its own, or else the one for other roles. The latest that has started counts. */
-export function lineFor<T extends Pick<ClaimLine, "basis" | "role_id" | "from_date" | "to_date">>(lines: T[], roleId: string | null, day: string): T | undefined {
+/** The line for a role on a day: the worker's own, the role's, or else the one for other roles. The latest that has started counts. */
+export function lineFor<T extends Pick<ClaimLine, "basis" | "role_id" | "from_date" | "to_date">>(lines: T[], roleId: string | null, day: string, workerId: string | null = null): T | undefined {
   const now = lines.filter((l) => l.basis !== "fixed" && covers(l, day));
-  return (roleId ? inForce(now.filter((l) => l.role_id === roleId), day) : undefined) ?? inForce(now.filter((l) => l.role_id === null), day);
+  for (const id of [workerId, roleId]) {
+    const own = id && inForce(now.filter((l) => l.role_id === id), day);
+    if (own) return own;
+  }
+  return inForce(now.filter((l) => l.role_id === null), day);
 }
 
 /** Mondays to Saturdays that are no public holiday. */
@@ -77,8 +82,27 @@ type Day = Pick<ClaimMonth["days"][number], "day" | "nt" | "ot" | "bonus" | "oth
 /** One place and role on a worker's day. `records` are their places in the day. */
 export type Place = { packageId: string | null; role: string | null; records: number[]; share: number; sheetId: string | undefined; line: ClaimLine | undefined; parts: Part[]; unsettled: boolean };
 
-/** What to claim for a worker's day. The first hours of the day are the normal ones, wherever they were worked. */
-export function claimOfDay(d: Day, facts: ClaimFacts): Place[] {
+/** What to claim for a worker's day. */
+export const claimOfDay = (d: Day, facts: ClaimFacts): Place[] =>
+  priceDay(d, facts, (r) => {
+    const sheetId = r.package_id ? facts.sheetOf.get(r.package_id) : undefined;
+    return { sheetId, line: sheetId ? lineFor(facts.lines.filter((l) => l.sheet_id === sheetId), (r.role && facts.roles.get(r.role)) || null, d.day) : undefined };
+  });
+
+export type SubFacts = Pick<ClaimFacts, "roles" | "holidays" | "workingDays"> & { /** From subLines. */ lines: ClaimLine[] };
+/** What a subcontractor gets for a day of one of its workers. The places are those of claimOfDay, in the same order. */
+export function subOfDay(d: Day, companyId: string, workerId: string, facts: SubFacts): Place[] {
+  // Hours that an admin added on a day without work have no place.
+  const day = d.records.length > 0 ? d : Number(d.other ?? 0) !== 0 ? { ...d, nt: 0, ot: 0, bonus: 0, records: [{ package_id: null, role: null, night: false, hours: 0 }] } : null;
+  const mine = facts.lines.filter((l) => l.sheet_id === companyId);
+  return day ? priceDay(day, facts, (r) => ({ sheetId: companyId, line: lineFor(mine, (r.role && facts.roles.get(r.role)) || null, d.day, workerId) })) : [];
+}
+/** A subcontractor's prices as the lines of a sheet of its own. A worker with their own price stands in the place of a role. */
+export const subLines = (lines: SubLine[]): ClaimLine[] =>
+  lines.map(({ company_id, worker_id, ...l }) => ({ ...l, sheet_id: company_id, role_id: worker_id ?? l.role_id, code: null, ot_code: null, ordered: null, ot_ordered: null, used_before: 0, ot_used_before: 0 }));
+
+/** The first hours of the day are the normal ones, wherever they were worked. */
+function priceDay(d: Day, facts: Pick<ClaimFacts, "holidays" | "workingDays">, find: (record: Day["records"][number]) => Pick<Place, "sheetId" | "line">): Place[] {
   const unsettled = d.nt === null;
   const paid = Number(d.nt ?? 0) + Number(d.ot ?? 0) + Number(d.bonus ?? 0);
   const other = Number(d.other ?? 0);
@@ -87,8 +111,7 @@ export function claimOfDay(d: Day, facts: ClaimFacts): Place[] {
   let done = 0;
   d.records.forEach((r, i) => {
     const key = `${r.package_id} ${r.role}`;
-    const sheetId = r.package_id ? facts.sheetOf.get(r.package_id) : undefined;
-    const line = sheetId ? lineFor(facts.lines.filter((l) => l.sheet_id === sheetId), (r.role && facts.roles.get(r.role)) || null, d.day) : undefined;
+    const { sheetId, line } = find(r);
     const place = places.get(key) ?? { packageId: r.package_id, role: r.role, records: [], share: 0, sheetId, line, parts: [], unsettled, spells: [] };
     places.set(key, place);
     const share = raw > 0 ? Number(r.hours ?? 0) / raw : 1 / d.records.length;
@@ -191,6 +214,61 @@ export function claimItems(sheetId: string, lines: ClaimLine[], roles: { id: str
     });
   });
 }
+
+/** One worker's day on a claim. Without pay or cost, since this goes to the client. */
+export type ClaimDay = { day: string; code: string; worker: string; role: string; package: string; qty: number; unit: string; ot: number; amount: number };
+/** A sheet's month: what goes on the claim, and what keeps days off it. */
+export type SheetClaim = { id: string; items: ClaimItem[]; days: ClaimDay[]; /** Days that are not settled in the timecards. */ unsettled: number; /** Roles at work without a price, with their days. */ unpriced: { role: string; days: number }[] };
+type MonthInput = {
+  /** The sheets, or the subcontractors. */
+  ids: string[];
+  lines: ClaimLine[];
+  roles: { id: string; name: string }[];
+  /** Codes by ID. */
+  packages: ReadonlyMap<string, string>;
+  workers: ClaimMonth[];
+  month: string[];
+  until: string;
+  workingDays: number;
+  placesOf: (worker: ClaimMonth, day: ClaimMonth["days"][number]) => Place[];
+  /** The months before, for what is used of an order. */
+  before: Tally[];
+};
+/** The month of every sheet, item by item and day by day. */
+export function sheetClaims({ ids, lines, roles, packages, workers, month, until, workingDays: work, placesOf, before }: MonthInput): SheetClaim[] {
+  const now = new Tally();
+  now.addFixed(fixedCharges(lines, month, until));
+  const claims = new Map(ids.map((id) => [id, { days: [] as ClaimDay[], unsettled: 0, unpriced: new Map<string, number>() }]));
+  for (const w of workers) {
+    for (const d of w.days) {
+      if (d.day > until) continue;
+      for (const p of placesOf(w, d)) {
+        const claim = p.sheetId && claims.get(p.sheetId);
+        const role = p.role ?? "No role";
+        if (!claim) continue;
+        if (p.unsettled) claim.unsettled += 1;
+        else if (!p.line) claim.unpriced.set(role, (claim.unpriced.get(role) ?? 0) + 1);
+        else {
+          for (const part of p.parts) now.add(p.line, part);
+          const sum = (kind: Part["kind"]) => p.parts.filter((x) => x.kind === kind).reduce((n, x) => n + x.qty, 0);
+          claim.days.push({
+            day: d.day, code: w.worker_code, worker: w.worker_name, role, package: p.packageId ? (packages.get(p.packageId) ?? "Unknown") : "", unit: UNITS[p.line.basis],
+            qty: round(sum("normal"), 4), ot: round(sum("ot"), 2), amount: round(p.parts.reduce((n, x) => n + x.amount, 0), 2),
+          });
+        }
+      }
+    }
+  }
+  return ids.map((id) => {
+    const c = claims.get(id)!;
+    return {
+      id, items: claimItems(id, lines, roles, now, before, month, work), unsettled: c.unsettled, unpriced: [...c.unpriced].map(([role, days]) => ({ role, days })),
+      days: c.days.sort((a, b) => a.day.localeCompare(b.day) || a.worker.localeCompare(b.worker, "en", { numeric: true })),
+    };
+  });
+}
+/** The money of a claim, before GST. */
+export const claimTotal = (items: ClaimItem[]) => round(items.reduce((sum, i) => sum + i.amount, 0), 2);
 
 export const OTHER_ROLES = "Other roles";
 export const lineName = (l: Pick<ClaimLine, "name" | "role_id">, roles: { id: string; name: string }[]) => l.name ?? roles.find((r) => r.id === l.role_id)?.name ?? OTHER_ROLES;

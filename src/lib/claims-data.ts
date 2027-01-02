@@ -1,18 +1,19 @@
 import "server-only";
 import type { requirePayroll } from "@/lib/admin-auth";
 import { type ReportRow, reportRows } from "@/lib/claims";
-import { type ClaimFacts, type ClaimItem, claimItems, claimOfDay, Tally, fixedCharges, tallyOf, UNITS, workingDays } from "@/lib/claim-sheets";
-import type { ClaimDay, ClaimSetup } from "@/lib/claims-excel";
-import type { ClaimLine, ClaimMonth, ClaimUse, LeaveRequest, RestDaySwap, WorkerLeave, WorkerPay } from "@/lib/database.types";
+import { type ClaimFacts, claimOfDay, type SheetClaim, sheetClaims, subLines, subOfDay, tallyOf, workingDays } from "@/lib/claim-sheets";
+import type { ClaimSetup } from "@/lib/claims-excel";
+import type { ClaimLine, ClaimMonth, ClaimUse, LeaveRequest, RestDaySwap, SubBill, SubLine, WorkerLeave, WorkerPay } from "@/lib/database.types";
 import { addDays } from "@/lib/dates";
 import { fetchAll } from "@/lib/fetch-all";
 import { monthDays } from "@/lib/month-grid";
 import { loadPayRules } from "@/lib/pay-data";
+import { type SubSetup, withWorkers } from "@/lib/subs-excel";
 import { loadList, loadPackages } from "@/lib/reference-data";
 import { FIRST_MONTH } from "@/lib/timecard";
 import { loadHolidays } from "@/lib/timecards";
 
-// Row level security applies: everyone but Super Admins and Payroll admins gets nothing here, and the latter their own workers.
+// Row level security applies: everyone but Super Admins and Payroll admins of all companies gets nothing here.
 type Db = Awaited<ReturnType<typeof requirePayroll>>["supabase"];
 
 export async function loadClaimSetup(db: Db): Promise<ClaimSetup> {
@@ -36,6 +37,31 @@ export async function loadClaimSetup(db: Db): Promise<ClaimSetup> {
   };
 }
 
+/** The subcontractors with their prices, and who works for them. */
+export async function loadSubSetup(db: Db): Promise<SubSetup> {
+  const [companies, lines, roles, workers] = await Promise.all([
+    db.from("companies").select("id, name, is_active, is_subcontractor").order("name"),
+    fetchAll<SubLine>((afterId, limit) => {
+      const query = db.from("sub_lines").select("*");
+      return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
+    }),
+    loadList("trades"),
+    fetchAll<{ id: string; worker_code: string; full_name: string; named_employer: string | null; payout_company: string | null; is_active: boolean }>((afterId, limit) => {
+      const query = db.from("workers").select("id, worker_code, full_name, named_employer, payout_company, is_active");
+      return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
+    }),
+  ]);
+  if (companies.error) throw new Error(`Could not load the subcontractors: ${companies.error.message}`);
+  const subs = companies.data.filter((c) => c.is_subcontractor).map(({ id, name }) => ({ id, name }));
+  return {
+    subs, others: companies.data.filter((c) => !c.is_subcontractor && c.is_active).map(({ id, name }) => ({ id, name })),
+    lines: subLines(lines.sort((a, b) => a.place - b.place)), roles: roles.map(({ id, name, is_active }) => ({ id, name, is_active })),
+    // The company that pays a worker is the one that counts, as in claim_month.
+    workers: workers.flatMap((w) => { const sub = subs.find((c) => c.name === (w.payout_company ?? w.named_employer)); return sub ? [{ id: w.id, code: w.worker_code, name: w.full_name, is_active: w.is_active, sub_id: sub.id }] : []; })
+      .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })),
+  };
+}
+
 /** The last day of the month that is over, or null when there is none yet. Today still changes, so it comes tomorrow. */
 export function lastDayOf(month: string, today: string): string | null {
   const days = monthDays(month);
@@ -49,7 +75,7 @@ const loadMonth = (db: Db, first: string) =>
     return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
   });
 
-export async function loadReport(db: Db, month: string, until: string, setup: ClaimSetup, withFixed: boolean): Promise<ReportRow[]> {
+export async function loadReport(db: Db, month: string, until: string, setup: ClaimSetup, subs: SubSetup): Promise<ReportRow[]> {
   const days = monthDays(month);
   const [workers, { sets, items }, holidays, pays, joined, swaps, leave] = await Promise.all([
     loadMonth(db, days[0]),
@@ -76,13 +102,10 @@ export async function loadReport(db: Db, month: string, until: string, setup: Cl
   ]);
   return reportRows({
     workers, month: days, until, sets, items, pays, swaps, leave, holidays: new Set(holidays.map((h) => h.day)), joined: new Map(joined.map((l) => [l.worker_id, l.joined_on])),
-    packages: setup.packages, roles: setup.roles, clients: setup.clients, sheets: setup.sheets, lines: setup.lines, withFixed,
+    packages: setup.packages, roles: setup.roles, clients: setup.clients, sheets: setup.sheets, lines: setup.lines, subs: subs.subs, subLines: subs.lines,
     sheetPackages: setup.packages.flatMap((p) => (p.sheet_id ? [{ package_id: p.id, sheet_id: p.sheet_id }] : [])),
   });
 }
-
-/** A claim sheet's month: what goes on the claim, and what keeps days off it. */
-export type SheetClaim = { id: string; items: ClaimItem[]; days: ClaimDay[]; /** Days that are not settled in the timecards. */ unsettled: number; /** Roles at work without a price, with their days. */ unpriced: { role: string; days: number }[] };
 
 /** Only for admins who see every worker: for the others, the quantities would be too low. */
 export async function loadClaims(db: Db, month: string, until: string, setup: ClaimSetup): Promise<SheetClaim[]> {
@@ -103,35 +126,27 @@ export async function loadClaims(db: Db, month: string, until: string, setup: Cl
     sheets: setup.sheets, lines: setup.lines, sheetOf: new Map(setup.packages.flatMap((p) => (p.sheet_id ? [[p.id, p.sheet_id] as const] : []))), roles: new Map(setup.roles.map((r) => [r.name, r.id])), holidays: free, workingDays: workingDays(list, free),
   });
   const facts = factsOf(days);
-  const codes = new Map(setup.packages.map((p) => [p.id, p.code]));
-  const now = new Tally();
-  now.addFixed(fixedCharges(setup.lines, days, until));
-  const claims = new Map(setup.sheets.map((s) => [s.id, { days: [] as ClaimDay[], unsettled: 0, unpriced: new Map<string, number>() }]));
-  for (const w of workers) {
-    for (const d of w.days) {
-      if (d.day > until) continue;
-      for (const p of claimOfDay(d, facts)) {
-        const claim = p.sheetId && claims.get(p.sheetId);
-        if (!claim) continue;
-        if (p.unsettled) claim.unsettled += 1;
-        else if (!p.line) claim.unpriced.set(p.role ?? "No role", (claim.unpriced.get(p.role ?? "No role") ?? 0) + 1);
-        else {
-          for (const part of p.parts) now.add(p.line, part);
-          const sum = (kind: "normal" | "ot") => p.parts.filter((x) => x.kind === kind).reduce((n, x) => n + x.qty, 0);
-          claim.days.push({
-            day: d.day, code: w.worker_code, worker: w.worker_name, role: p.role ?? "No role", package: codes.get(p.packageId!) ?? "Unknown", unit: UNITS[p.line.basis],
-            qty: Math.round(sum("normal") * 10_000) / 10_000, ot: Math.round(sum("ot") * 100) / 100, amount: Math.round(p.parts.reduce((n, x) => n + x.amount, 0) * 100) / 100,
-          });
-        }
-      }
-    }
-  }
-  const past = before.map((m) => tallyOf(earlier.get(m)!, factsOf(monthDays(m)), monthDays(m), monthDays(m).at(-1)!));
-  return setup.sheets.map((s) => {
-    const c = claims.get(s.id)!;
-    return {
-      id: s.id, items: claimItems(s.id, setup.lines, setup.roles, now, past, days, facts.workingDays), unsettled: c.unsettled, unpriced: [...c.unpriced].map(([role, n]) => ({ role, days: n })),
-      days: c.days.sort((a, b) => a.day.localeCompare(b.day) || a.worker.localeCompare(b.worker, "en", { numeric: true })),
-    };
+  return sheetClaims({
+    ids: setup.sheets.map((s) => s.id), lines: setup.lines, roles: setup.roles, packages: new Map(setup.packages.map((p) => [p.id, p.code])), workers, month: days, until, workingDays: facts.workingDays,
+    placesOf: (_, d) => claimOfDay(d, facts), before: before.map((m) => tallyOf(earlier.get(m)!, factsOf(monthDays(m)), monthDays(m), monthDays(m).at(-1)!)),
   });
+}
+
+/** What each subcontractor gets for a month, made like a claim. */
+export async function loadSubMonth(db: Db, month: string, until: string, setup: SubSetup): Promise<SheetClaim[]> {
+  const days = monthDays(month);
+  const [workers, holidays, { packages }] = await Promise.all([loadMonth(db, days[0]), loadHolidays(db, days[0], days[days.length - 1]), loadPackages()]);
+  const free = new Set(holidays.map((h) => h.day));
+  const facts = { lines: setup.lines, roles: new Map(setup.roles.map((r) => [r.name, r.id])), holidays: free, workingDays: workingDays(days, free) };
+  const idOf = new Map(setup.subs.map((s) => [s.name, s.id]));
+  return sheetClaims({
+    ids: setup.subs.map((s) => s.id), lines: setup.lines, roles: withWorkers(setup), packages: new Map(packages.map((p) => [p.id, p.code])), workers, month: days, until, workingDays: facts.workingDays, before: [],
+    placesOf: (w, d) => { const id = w.company ? idOf.get(w.company) : undefined; return id ? subOfDay(d, id, w.id, facts) : []; },
+  });
+}
+
+export async function loadSubBills(db: Db, month: string): Promise<SubBill[]> {
+  const { data, error } = await db.from("sub_bills").select("*").eq("month", `${month}-01`);
+  if (error) throw new Error(`Could not load the bills: ${error.message}`);
+  return data;
 }

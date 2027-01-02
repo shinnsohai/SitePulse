@@ -1,6 +1,6 @@
 "use client";
 
-import { BadgeCheck, Banknote, Building2, CalendarOff, CalendarRange, ChartNoAxesCombined, ClipboardList, FileClock, HardHat, LayoutDashboard, LogOut, Megaphone, Menu, MonitorSmartphone, Package, PanelLeftClose, PanelLeftOpen, ScrollText, SlidersHorizontal, UserCog, UserRound, Users, Wrench } from "lucide-react";
+import { BadgeCheck, Banknote, Building2, CalendarOff, CalendarRange, ChartNoAxesCombined, ClipboardList, FileClock, HardHat, LayoutDashboard, LogOut, Megaphone, Menu, MonitorSmartphone, Package, PanelLeftClose, PanelLeftOpen, ReceiptText, ScrollText, SlidersHorizontal, UserCog, UserRound, Users, Wrench } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -17,8 +17,9 @@ const LINKS = [
   { href: "/admin/roster", label: "Roster", icon: CalendarRange },
   { href: "/admin/timecards", label: "Timecards", icon: FileClock },
   { href: "/admin/rules", label: "Rules", icon: SlidersHorizontal },
+  { href: "/admin/money", label: "Money", icon: ChartNoAxesCombined, onlyPayroll: true, allCompanies: true },
+  { href: "/admin/claims", label: "Claims", icon: ReceiptText, onlyPayroll: true, allCompanies: true },
   { href: "/admin/pay", label: "Pay", icon: Banknote, onlyPayroll: true },
-  { href: "/admin/claims", label: "Claims", icon: ChartNoAxesCombined, onlyPayroll: true },
   { href: "/admin/leave", label: "Leave", icon: CalendarOff },
   { href: "/admin/workers", label: "Workers", icon: Users },
   { href: "/admin/certificates", label: "Certificates", icon: BadgeCheck },

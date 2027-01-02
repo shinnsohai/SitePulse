@@ -1,6 +1,7 @@
 "use client";
 
-import { Copy, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { Calculator, Copy, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { deletePayItem, deletePayRules, savePayRules, setPayRulesActive } from "@/app/admin/pay-actions";
 import { SharedListNote, useAccess } from "@/components/admin/access";
@@ -8,7 +9,7 @@ import { Field, FormDialog } from "@/components/admin/form-dialog";
 import { Choice, ExcelDownload, ExcelUpload, LowPay, nextMonth, Tick } from "@/components/admin/pay-parts";
 import { useAction } from "@/components/admin/use-action";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { PayItem, PayLine, PaySettings, PayVersion, Weekday } from "@/lib/database.types";
 import { formatDate } from "@/lib/dates";
@@ -41,6 +42,7 @@ export function PayRulesManager({ sets, items, today }: Props) {
         {canEdit && <Button onClick={() => setOpen({ name: "set", start: { set: null, version: { settings: NEW_SETTINGS, lines: NEW_LINES }, name: "", from: `${today.slice(0, 7)}-01` } })}><Plus aria-hidden /> Add a rule set</Button>}
         <ExcelDownload name="pay-rules" count={sets.length} of="rule set" sheets={() => rulesSheets(sets, items, today)} />
         {canEdit && <Button variant="outline" onClick={() => setOpen({ name: "upload" })}><Upload aria-hidden /> Upload Excel</Button>}
+        <Link href="/admin/pay/try" className={buttonVariants({ variant: "outline" })}><Calculator aria-hidden /> Try it</Link>
       </div>
 
       {sets.map((set) => {
@@ -100,7 +102,7 @@ export function PayRulesManager({ sets, items, today }: Props) {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold">Pay items</h2>
-            <p className="max-w-2xl text-muted-foreground">Your own columns, such as Transport, Food or Dormitory. A company cost, such as the levy, only counts in the cost report. Each one gets a column in the workers&apos; Excel file, where you enter the amount for each worker.</p>
+            <p className="max-w-2xl text-muted-foreground">Your own columns, such as Transport, Food or Dormitory. A company cost, such as the levy, only counts under Money. Each one gets a column in the workers&apos; Excel file, where you enter the amount for each worker.</p>
           </div>
           {canEdit && <Button variant="outline" onClick={() => setOpen({ name: "item", item: null })}><Plus aria-hidden /> Add a pay item</Button>}
         </div>

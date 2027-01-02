@@ -2,10 +2,10 @@
 
 import { Pencil, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { type ReactNode, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { setClaimRole } from "@/app/admin/claim-actions";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
-import { MonthLinks } from "@/components/admin/month-links";
+import { count, LINK, Money, MonthTop, NoDays, num, Right, Tile, Tiles } from "@/components/admin/money-parts";
 import { MultiSelect, named, SHORT } from "@/components/admin/multi-select";
 import { Choice, ExcelDownload } from "@/components/admin/pay-parts";
 import { useAction } from "@/components/admin/use-action";
@@ -15,28 +15,28 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { difference, type Group, GROUPS, hoursOf, nameIn, NO_SHEET, type Problem, PROBLEMS, type ReportRow, type Total, totalOf, totalsBy } from "@/lib/claims";
 import { reportSheets } from "@/lib/claims-excel";
-import { formatDate, formatDay, monthName } from "@/lib/dates";
+import { formatDate, formatDay } from "@/lib/dates";
 import { money } from "@/lib/pay";
 import { cn } from "@/lib/utils";
 
-type Props = { rows: ReportRow[]; month: string; /** The last day in the report. Null: no day is over yet. */ until: string | null; roles: { id: string; name: string; is_active: boolean }[]; search: string };
+type Props = { rows: ReportRow[]; month: string; /** The last day in the report. Null: no day is over yet. */ until: string | null; roles: { id: string; name: string; is_active: boolean }[]; search: string; /** Filters that a link brings. */ first?: Partial<Record<(typeof FILTERS)[number], string>>; problem?: Problem };
 const FILTERS = ["site", "package", "role", "client", "sheet", "company"] as const;
 const LABELS = { site: ["Site", "All sites"], package: ["Package", "All packages"], role: ["Role", "All roles"], client: ["Client", "All clients"], sheet: ["Claim sheet", "All claim sheets"], company: ["Worker's company", "All companies"] } as const;
 const PER_PAGE = 50;
+const NO_FILTERS: Record<(typeof FILTERS)[number], string[]> = { site: [], package: [], role: [], client: [], sheet: [], company: [] };
 /** Where to put right what is missing. */
-const FIX: Record<Problem, [string, string]> = {
+export const FIX: Record<Problem, [string, string]> = {
   hours: ["/admin/timecards", "Settle them in Timecards"], sheet: ["/admin/claims/rates", "Choose the claim sheet"], price: ["/admin/claims/rates", "Enter the price"], pay: ["/admin/pay/workers", "Enter the pay"],
+  sub: ["/admin/pay/subcontractors/prices", "Enter the price"],
 };
-const num = (n: number) => (Math.round(n * 100) / 100).toLocaleString("en-SG");
-const count = (n: number, one: string) => `${n.toLocaleString("en-SG")} ${one}${n === 1 ? "" : "s"}`;
 
-export function CostReport({ rows, month, until, roles, search: first }: Props) {
+export function CostReport({ rows, month, until, roles, search: firstSearch, first, problem: firstProblem }: Props) {
   const [view, setView] = useState<Group | "days">("days");
-  const [search, setSearch] = useState(first);
-  const [chosen, setChosen] = useState<Record<(typeof FILTERS)[number], string[]>>({ site: [], package: [], role: [], client: [], sheet: [], company: [] });
+  const [search, setSearch] = useState(firstSearch);
+  const [chosen, setChosen] = useState({ ...NO_FILTERS, ...Object.fromEntries(Object.entries(first ?? {}).filter(([, v]) => v).map(([k, v]) => [k, [v]])) });
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [problem, setProblem] = useState<Problem | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(firstProblem && firstProblem in PROBLEMS ? firstProblem : null);
   const [limit, setLimit] = useState(PER_PAGE);
   const [editing, setEditing] = useState<ReportRow | null>(null);
 
@@ -61,29 +61,27 @@ export function CostReport({ rows, month, until, roles, search: first }: Props) 
 
   return (
     <>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="max-w-3xl text-muted-foreground">
-          What was claimed for each worker on each day, and what they cost. {until && `Up to ${formatDate(until)}. `}Hours come from the timecards and can still change until a month is approved.
-        </p>
-        <MonthLinks month={month} path="/admin/claims" />
-      </div>
-      {!until ? <p className="rounded-xl border bg-card px-5 py-8 text-center text-muted-foreground">No day of {monthName(month)} can be shown. The report starts with December 2026, and each day comes in the day after.</p> : (
+      <MonthTop month={month} path="/admin/money/days">
+        What was claimed for each worker on each day, and what they cost. {until && `Up to ${formatDate(until)}. `}Hours come from the timecards and can still change until a month is approved.
+      </MonthTop>
+      {!until ? <NoDays month={month} /> : (
         <>
           <div className="flex flex-wrap items-end gap-3">
             <Input type="search" aria-label="Find a worker" placeholder="Find name or ID" className="w-56" value={search} onChange={(e) => setSearch(e.target.value)} />
             <div className="w-40"><Field label="From" type="date" min={`${month}-01`} max={until} value={from} onChange={(e) => setFrom(e.target.value)} /></div>
             <div className="w-40"><Field label="To" type="date" min={from || `${month}-01`} max={until} value={to} onChange={(e) => setTo(e.target.value)} /></div>
             {FILTERS.map((f) => <MultiSelect key={f} label={LABELS[f][0]} all={LABELS[f][1]} className={SHORT} options={options[f]} value={chosen[f]} onChange={(v) => setChosen({ ...chosen, [f]: v })} />)}
-            {narrowed && <Button variant="ghost" onClick={() => { setSearch(""); setFrom(""); setTo(""); setChosen({ site: [], package: [], role: [], client: [], sheet: [], company: [] }); }}>Clear</Button>}
-            <ExcelDownload name={`cost-report-${month}`} of="worker" count={total.workers} disabled={shown.length === 0} sheets={() => reportSheets(shown)} />
+            {narrowed && <Button variant="ghost" onClick={() => { setSearch(""); setFrom(""); setTo(""); setChosen(NO_FILTERS); }}>Clear</Button>}
+            <ExcelDownload name={`money-day-by-day-${month}`} of="worker" count={total.workers} disabled={shown.length === 0} sheets={() => reportSheets(shown)} />
           </div>
 
-          <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Tiles>
             <Tile name="Claimed" value={money(total.claimed)} note={`${count(total.workers, "worker")}, ${num(total.hours)} hours`} />
-            <Tile name="Pay" value={money(total.pay)} note="Before deductions" />
+            <Tile name="Own workers' pay" value={money(total.pay)} note="Before deductions" />
+            <Tile name="Subcontractors" value={money(total.sub)} note="By their prices" />
             <Tile name="Company cost" value={money(total.cost)} note="Levy, dormitory, insurance" />
-            <Tile name="Difference" value={money(total.difference)} note="Claimed, less pay and company cost" bad={total.difference < 0} />
-          </dl>
+            <Tile name="Margin" value={money(total.difference)} note={total.missing > 0 ? "Not complete" : "Claimed, less all costs"} bad={total.difference < 0} />
+          </Tiles>
 
           {total.missing > 0 && (
             <section aria-label="Left out" className="space-y-2 rounded-xl border border-caution bg-card p-4 text-sm">
@@ -92,7 +90,7 @@ export function CostReport({ rows, month, until, roles, search: first }: Props) 
                 {problems.map(({ p, n }) => (
                   <li key={p} className="flex items-center gap-2">
                     <Button variant={problem === p ? "default" : "outline"} size="sm" aria-pressed={problem === p} onClick={() => { const next = problem === p ? null : p; show("days"); setProblem(next); }}>{PROBLEMS[p]}: {num(n)}</Button>
-                    <Link href={p === "hours" ? `${FIX[p][0]}?month=${month}` : FIX[p][0]} className="underline underline-offset-4">{FIX[p][1]}</Link>
+                    <Link href={p === "hours" ? `${FIX[p][0]}?month=${month}` : FIX[p][0]} className={LINK}>{FIX[p][1]}</Link>
                   </li>
                 ))}
               </ul>
@@ -119,6 +117,7 @@ export function CostReport({ rows, month, until, roles, search: first }: Props) 
             <li>A monthly salary is spread over the working days of the month. Monthly allowances and company costs are spread over the days worked.</li>
             <li>Paid MC, leave and public holidays have pay but no claim, so they show as a minus.</li>
             <li>A top-up to the minimum hours only counts once the month is over. The employer&apos;s CPF is not included.</li>
+            <li>A subcontractor&apos;s workers have no pay here. What the subcontractor gets for them, by its prices, is in its own column.</li>
             <li>Claims follow the claim sheet of the package: the first hours of a day at the normal price, and the hours after that as overtime.</li>
             <li>&ldquo;Other&rdquo; hours of a timecard count at the normal rate.</li>
           </ul>
@@ -129,20 +128,9 @@ export function CostReport({ rows, month, until, roles, search: first }: Props) 
   );
 }
 
-const Tile = ({ name, value, note, bad }: { name: string; value: string; note: string; bad?: boolean }) => (
-  <div className="rounded-xl border bg-card p-4">
-    <dt className="text-sm text-muted-foreground">{name}</dt>
-    <dd className={cn("text-lg font-semibold tabular-nums sm:text-2xl", bad && "text-destructive")}>{value}<span className="block text-xs font-normal text-muted-foreground">{note}</span></dd>
-  </div>
-);
-const Money = ({ children: n, strong }: { children: number | null; strong?: boolean }) => (
-  <TableCell className={cn("text-right tabular-nums", strong && "font-medium", strong && n !== null && n < -0.004 && "text-destructive")}>{n === null ? <span className="text-muted-foreground" aria-label="Missing">–</span> : money(n)}</TableCell>
-);
-const Right = ({ children }: { children: ReactNode }) => <TableHead className="text-right">{children}</TableHead>;
-
 const Days = ({ rows, onEdit }: { rows: ReportRow[]; onEdit: (row: ReportRow) => void }) => (
   <Table>
-    <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Worker</TableHead><TableHead>Package, site and client</TableHead><TableHead>Role claimed</TableHead><TableHead>Hours</TableHead><Right>Claimed</Right><Right>Pay</Right><Right>Company cost</Right><Right>Difference</Right></TableRow></TableHeader>
+    <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Worker</TableHead><TableHead>Package, site and client</TableHead><TableHead>Role claimed</TableHead><TableHead>Hours</TableHead><Right>Claimed</Right><Right>Workers&apos; pay</Right><Right>Subcontractors</Right><Right>Company cost</Right><Right>Margin</Right></TableRow></TableHeader>
     <TableBody>
       {rows.map((r) => (
         <TableRow key={r.key}>
@@ -160,7 +148,7 @@ const Days = ({ rows, onEdit }: { rows: ReportRow[]; onEdit: (row: ReportRow) =>
             {r.problems.map((p) => <Badge key={p} variant="outline" className="mr-1">{PROBLEMS[p]}</Badge>)}
           </TableCell>
           <TableCell className="text-right tabular-nums">{r.claimed === null ? <span className="text-muted-foreground" aria-label="Missing">–</span> : money(r.claimed)}{r.parts.map((p) => <p key={`${p.kind} ${p.why}`} className="text-xs whitespace-nowrap text-muted-foreground">{num(p.hours)} h{p.kind === "ot" && " overtime"}{p.why && `, ${p.why}`}</p>)}</TableCell>
-          <Money>{r.pay}</Money><Money>{r.cost}</Money><Money strong>{r.problems.length > 0 ? null : difference(r)}</Money>
+          <Money>{r.pay}</Money><Money>{r.sub}</Money><Money>{r.cost}</Money><Money strong>{r.problems.length > 0 ? null : difference(r)}</Money>
         </TableRow>
       ))}
     </TableBody>
@@ -169,7 +157,7 @@ const Days = ({ rows, onEdit }: { rows: ReportRow[]; onEdit: (row: ReportRow) =>
 
 const Totals = ({ name, list, onOpen }: { name: string; list: Total[]; onOpen: (t: Total) => void }) => (
   <Table>
-    <TableHeader><TableRow><TableHead>{name}</TableHead><Right>Workers</Right><Right>Days worked</Right><Right>Hours</Right><Right>Claimed</Right><Right>Pay</Right><Right>Company cost</Right><Right>Difference</Right></TableRow></TableHeader>
+    <TableHeader><TableRow><TableHead>{name}</TableHead><Right>Workers</Right><Right>Days worked</Right><Right>Hours</Right><Right>Claimed</Right><Right>Workers&apos; pay</Right><Right>Subcontractors</Right><Right>Company cost</Right><Right>Margin</Right></TableRow></TableHeader>
     <TableBody>
       {list.map((t) => (
         <TableRow key={t.name}>
@@ -178,7 +166,7 @@ const Totals = ({ name, list, onOpen }: { name: string; list: Total[]; onOpen: (
             {t.missing > 0 && <p className="text-muted-foreground">{count(t.missing, "row")} left out of the money</p>}
           </TableCell>
           <TableCell className="text-right tabular-nums">{num(t.workers)}</TableCell><TableCell className="text-right tabular-nums">{num(t.days)}</TableCell><TableCell className="text-right tabular-nums">{num(t.hours)}</TableCell>
-          <Money>{t.claimed}</Money><Money>{t.pay}</Money><Money>{t.cost}</Money><Money strong>{t.difference}</Money>
+          <Money>{t.claimed}</Money><Money>{t.pay}</Money><Money>{t.sub}</Money><Money>{t.cost}</Money><Money strong>{t.difference}</Money>
         </TableRow>
       ))}
     </TableBody>

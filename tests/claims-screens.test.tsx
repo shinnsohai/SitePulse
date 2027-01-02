@@ -22,7 +22,7 @@ const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0
 const roles = [{ id: uuid(20), name: "Welder", is_active: true }, { id: uuid(21), name: "Rigger", is_active: true }];
 const row = (n: number, more: Partial<ReportRow>): ReportRow => ({
   key: String(n), day: "2027-01-04", workerId: uuid(n), code: `W${n}`, worker: `Worker ${n}`, company: "Alpha", site: "North", package: "P-1", role: "Welder", client: "Big Build", sheet: "BB-01", parts: [], off: null,
-  hours: { nt: 8, ot: 0, bonus: 0, other: 0 }, claimed: 200, pay: 80, cost: 20, problems: [], logs: [uuid(100 + n)], ...more,
+  hours: { nt: 8, ot: 0, bonus: 0, other: 0 }, claimed: 200, pay: 80, sub: 0, cost: 20, problems: [], logs: [uuid(100 + n)], ...more,
 });
 const rows = [row(1, {}), row(2, { site: "South", claimed: 60 }), row(3, { claimed: null, problems: ["price"] })];
 const tile = (name: string) => screen.getByText(name, { selector: "dt" }).nextElementSibling!.textContent;
@@ -30,7 +30,7 @@ const tile = (name: string) => screen.getByText(name, { selector: "dt" }).nextEl
 it("adds up what is complete, says what is left out, and follows the filters and groups", () => {
   render(<CostReport rows={rows} month="2027-01" until="2027-01-04" roles={roles} search="" />);
   expect(tile("Claimed")).toContain("$260.00");
-  expect(tile("Difference")).toContain("$60.00");
+  expect(tile("Margin")).toContain("$60.00");
   expect(screen.getByText(/1 row of 3 is not in the money above/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Role has no price: 1" }));
   expect(screen.getAllByRole("row")).toHaveLength(2);
@@ -118,8 +118,8 @@ it("only lets admins of all companies change the sheets", () => {
 it("shows the claim of a month, what is left of the order, and what is not in it", () => {
   const items = [{ key: "1", code: "3001", name: "Welder", unit: "Man-day", qty: 12.5, price: 160, amount: 2000, ordered: 10, used: 12.5 }];
   render(<MonthlyClaim month="2027-01" until="2027-01-14" sheet="" sheets={[{ id: uuid(5), name: "BB-01", client: "Big Build" }]} claims={[{ id: uuid(5), items, days: [], unsettled: 2, unpriced: [{ role: "Rigger", days: 3 }] }]} />);
-  expect(screen.getAllByText("$2,000.00")).toHaveLength(2);
+  expect(screen.getAllByText("$2,000.00")).toHaveLength(3);
   expect(screen.getByText("-2.5")).toBeTruthy();
-  expect(screen.getByText(/2 worked days are not in this claim/)).toBeTruthy();
-  expect(screen.getByText(/Rigger has no price on this sheet/)).toBeTruthy();
+  expect(screen.getByText(/2 worked days are not in this amount/)).toBeTruthy();
+  expect(screen.getByText(/Rigger has no price here/)).toBeTruthy();
 });

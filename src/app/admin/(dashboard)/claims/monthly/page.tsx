@@ -1,5 +1,5 @@
 import { MonthlyClaim } from "@/components/admin/monthly-claim";
-import { requirePayroll } from "@/lib/admin-auth";
+import { requireMoney } from "@/lib/admin-auth";
 import { flagMissedClockOuts } from "@/lib/attendance";
 import { lastDayOf, loadClaims, loadClaimSetup } from "@/lib/claims-data";
 import { sgDate } from "@/lib/dates";
@@ -7,8 +7,7 @@ import { parseMonth } from "@/lib/month-grid";
 import { FIRST_MONTH } from "@/lib/timecard";
 
 export default async function MonthlyClaimPage({ searchParams }: PageProps<"/admin/claims/monthly">) {
-  const { supabase, allCompanies } = await requirePayroll();
-  if (!allCompanies) return <p className="rounded-xl border bg-card px-5 py-8 text-center text-muted-foreground">A claim counts the workers of every company, so only admins of all companies can see it. Your own workers are in the cost report.</p>;
+  const { supabase } = await requireMoney();
   await flagMissedClockOuts();
   const params = await searchParams;
   const month = parseMonth(params);

@@ -37,7 +37,7 @@ export const loadCompanies = unstable_cache(
     if (error) throw new Error(`Could not load companies: ${error.message}`);
     return data;
   },
-  ["companies", VERSION],
+  ["companies", "2"],
   options,
 );
 

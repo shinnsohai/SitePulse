@@ -1,17 +1,21 @@
 import type { Metadata } from "next";
-import { PayViews } from "@/components/admin/pay-parts";
+import { Section } from "@/components/admin/money-parts";
 import { requirePayroll } from "@/lib/admin-auth";
 
 export const metadata: Metadata = { title: "Pay" };
 
 export default async function PayLayout({ children }: LayoutProps<"/admin/pay">) {
-  await requirePayroll();
+  const { allCompanies } = await requirePayroll();
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-3xl font-semibold">Pay</h1>
-        <PayViews />
-      </div>
+      <Section
+        title="Pay"
+        pages={[
+          { label: "Workers' pay", href: "/admin/pay/workers" },
+          ...(allCompanies ? [{ label: "Subcontractors", href: "/admin/pay/subcontractors" }, { label: "Subcontractor prices", href: "/admin/pay/subcontractors/prices" }] : []),
+          { label: "Pay rules", href: "/admin/pay/rules", also: "/admin/pay/try" },
+        ]}
+      />
       {children}
     </>
   );

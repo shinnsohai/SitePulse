@@ -66,11 +66,11 @@ it("writes a claim with its total, and no pay", async () => {
 });
 
 it("writes every day and the totals of each kind", () => {
-  const row: ReportRow = { key: "1", day: "2027-01-04", workerId: "a", code: "W1", worker: "Test One", company: "Alpha", site: "North", package: "P-1", role: "Welder", client: "Big Build", sheet: "BB-01", parts: [], off: null, hours: { nt: 8, ot: 2, bonus: 0, other: 0 }, claimed: 240, pay: 110, cost: 20, problems: [], logs: [] };
+  const row: ReportRow = { key: "1", day: "2027-01-04", workerId: "a", code: "W1", worker: "Test One", company: "Alpha", site: "North", package: "P-1", role: "Welder", client: "Big Build", sheet: "BB-01", parts: [], off: null, hours: { nt: 8, ot: 2, bonus: 0, other: 0 }, claimed: 240, pay: 110, sub: 0, cost: 20, problems: [], logs: [] };
   const sheets = reportSheets([row, { ...row, key: "2", day: "2027-01-05", claimed: null, problems: ["price"] }]);
   expect(sheets.map((s) => s.sheet)).toEqual(["Every day", "By worker", "By site", "By package", "By role", "By client", "By claim sheet", "By workers company"]);
-  expect(sheets[0].data[1].slice(9)).toEqual([8, 2, 0, 0, 10, 240, 110, 20, 110, ""]);
+  expect(sheets[0].data[1].slice(9)).toEqual([8, 2, 0, 0, 10, 240, 110, 0, 20, 110, ""]);
   // Without a price there is no difference, and the day is not in the totals of money.
-  expect(sheets[0].data[2].slice(14)).toEqual([null, 110, 20, null, "Role has no price"]);
-  expect(sheets[1].data.slice(1)).toEqual([["Test One (W1)", 1, 2, 20, 240, 110, 20, 110, 1], ["Total", 1, 2, 20, 240, 110, 20, 110, 1]]);
+  expect(sheets[0].data[2].slice(14)).toEqual([null, 110, 0, 20, null, "Role has no price"]);
+  expect(sheets[1].data.slice(1)).toEqual([["Test One (W1)", 1, 2, 20, 240, 110, 0, 20, 110, 1], ["Total", 1, 2, 20, 240, 110, 0, 20, 110, 1]]);
 });

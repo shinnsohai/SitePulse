@@ -13,6 +13,7 @@ const refused = (error: DbError) =>
   fail(error, { "42501": error.message.startsWith("Only") ? error.message : "You cannot change this.", "23505": "This name is already used. Choose another.", "23503": "Something chosen here was deleted. Refresh the page." });
 const done = (): ActionResult => {
   revalidatePath("/admin/claims", "layout");
+  revalidatePath("/admin/money", "layout");
   return { ok: true };
 };
 
