@@ -12,6 +12,7 @@ export default async function PayLayout({ children }: LayoutProps<"/admin/pay">)
         title="Pay"
         pages={[
           { label: "Monthly pay", href: "/admin/pay/month" },
+          { label: "Payslips", href: "/admin/pay/payslips" },
           { label: "Workers' pay", href: "/admin/pay/workers" },
           ...(allCompanies ? [{ label: "Subcontractors", href: "/admin/pay/subcontractors" }, { label: "Subcontractor prices", href: "/admin/pay/subcontractors/prices" }] : []),
           { label: "Pay rules", href: "/admin/pay/rules", also: "/admin/pay/try" },

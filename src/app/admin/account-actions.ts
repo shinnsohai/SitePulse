@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { revalidatePath, updateTag } from "next/cache";
+import { z } from "zod";
 import type { ActionResult } from "@/lib/action-result";
 import { fail, id, invalid, UNKNOWN } from "@/lib/admin-action";
 import { logEvent } from "@/lib/admin-log";
@@ -199,6 +200,8 @@ export async function saveCompany(companyId: string | null, form: FormData): Pro
   if (companyId !== null && !id.safeParse(companyId).success) return UNKNOWN;
   const parsed = companyNameSchema.safeParse(form.get("name"));
   if (!parsed.success) return invalid(parsed.error);
+  const legal = z.string().trim().max(200, "The name for payslips is too long.").safeParse(form.get("legal_name") ?? "");
+  if (!legal.success) return invalid(legal.error);
   const picture = form.get("logo");
   let logo: string | null | undefined; // left out while it stays the same
   if (picture === "remove") logo = null;
@@ -222,7 +225,9 @@ export async function saveCompany(companyId: string | null, form: FormData): Pro
     return error ? fail(error, { "23505": `${parsed.data} is already in the list.` }) : UNKNOWN;
   }
   if (logo !== undefined && before?.logo) await removePhotos([before.logo], LOGO_BUCKET);
-  return companiesChanged();
+  const named = await supabase.rpc("set_legal_name", { p_company: data[0].id, p_name: legal.data || null });
+  const done = companiesChanged();
+  return named.error ? fail(named.error) : done;
 }
 
 export async function setCompanyActive(companyId: string, isActive: boolean): Promise<ActionResult> {

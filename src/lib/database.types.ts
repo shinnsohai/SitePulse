@@ -62,6 +62,8 @@ export type Company = ListItem & {
   logo: string | null;
   /** Its workers are paid by the company itself, for a price in sub_lines. */
   is_subcontractor: boolean;
+  /** The name for payslips. Empty: the same name. */
+  legal_name: string | null;
 };
 
 /** One drawing of an e-sign. The newest is the one in use. */
@@ -1004,6 +1006,7 @@ export type Database = {
       month_states: Table<MonthState, never>;
       month_figures: Table<{ state_id: string; sheet: unknown; rows: unknown }, never>;
       month_pay: Table<{ state_id: string; place: number; worker_id: string | null; figures: unknown }, never>;
+      payslips: Table<{ id: string; state_id: string; month: string; worker_id: string | null; slip: unknown; shown_by_name: string; shown_at: string }, never>;
       held_clockings: Table<HeldClocking, "key" | "worker_id" | "side" | "at" | "reason">;
       kiosks: Table<Kiosk, "code" | "name" | "pass_hash">;
       kiosk_packages: Table<{ kiosk_id: string; package_id: string }, "kiosk_id" | "package_id">;
@@ -1127,6 +1130,9 @@ export type Database = {
       save_sub_bill: { Args: { p_company: string; p_month: string; p_number: string | null; p_amount: number | null; p_note: string | null }; Returns: undefined };
       keep_month: { Args: { p_admin: string; p_kind: MonthState["kind"]; p_month: string; p_ref: string | null; p_amount: number; p_note: string | null; p_sheet: unknown; p_rows: unknown; p_pay: unknown }; Returns: undefined };
       move_month: { Args: { p_id: string; p_status: string; p_amount: number | null; p_paid_on: string | null; p_note: string | null }; Returns: undefined };
+      show_payslips: { Args: { p_admin: string; p_state: string; p_slips: unknown }; Returns: number };
+      hide_payslips: { Args: { p_state: string; p_reason: string }; Returns: undefined };
+      set_legal_name: { Args: { p_company: string; p_name: string | null }; Returns: undefined };
       undo_month: { Args: { p_id: string; p_status: string; p_reason: string }; Returns: undefined };
       set_claim_role: { Args: { p_logs: string[]; p_role: string }; Returns: undefined };
       claim_month: { Args: { p_month: string }; Returns: ClaimMonth[] };

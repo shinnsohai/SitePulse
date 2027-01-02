@@ -33,7 +33,7 @@ export function CompaniesManager({ companies }: { companies: CompanyRow[] }) {
         <Button onClick={() => setOpen({ name: "edit", company: null })}><Plus aria-hidden /> Add company</Button>
       </div>
       <p className="max-w-3xl text-muted-foreground">
-        Each worker has a Work Permit company and a payout company, which can be the same. The payout company&apos;s logo goes on the timecard. Only Super Admins see this page.
+        Each worker has a Work Permit company and a payout company, which can be the same. The payout company&apos;s logo goes on the timecard, and the Work Permit company&apos;s on the payslip. Only Super Admins see this page.
       </p>
       {companies.length === 0 && <p className="rounded-xl border bg-card py-12 text-center text-muted-foreground">No companies yet.</p>}
       <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -42,6 +42,7 @@ export function CompaniesManager({ companies }: { companies: CompanyRow[] }) {
             <Logo src={c.logoLink} name={c.name} />
             <div className={c.is_active ? "flex-1" : "flex-1 text-muted-foreground"}>
               <h2 className="text-lg font-semibold break-words">{c.name}</h2>
+              {c.legal_name && <p className="text-sm break-words">On payslips: {c.legal_name}</p>}
               {c.is_subcontractor && <p className="text-sm font-medium">Subcontractor</p>}
               <p className="text-sm">Work Permit company of {people(c.employs)}</p>
               <p className="text-sm">Payout company of {people(c.pays)}</p>
@@ -99,12 +100,14 @@ function CompanyDialog({ company: c, onClose }: { company: CompanyRow | null; on
       onSubmit={(v) => {
         const form = new FormData();
         form.set("name", v.name);
+        form.set("legal_name", v.legal_name);
         if (logo === "remove") form.set("logo", "remove");
         else if (logo) form.set("logo", logo.blob, "logo.png");
         run(() => saveCompany(c?.id ?? null, form), c ? "Changes saved" : `${v.name.trim()} added`, onClose);
       }}
     >
       <Field label="Company name" name="name" required maxLength={120} defaultValue={c?.name} hint={c ? "A new name shows on every worker who has this company." : undefined} />
+      <Field label="Name on payslips" name="legal_name" maxLength={200} defaultValue={c?.legal_name ?? ""} hint="The full registered name of the employer. Empty: the name above." />
       <Logo src={shown} name={c?.name ?? "the company"} />
       <Field
         label={shown ? "Change the logo" : "Logo"} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml"

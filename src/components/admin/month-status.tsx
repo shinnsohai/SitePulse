@@ -117,7 +117,7 @@ export function MonthStatus({ kind, refId, name, month, until, state, now, kept,
       {open === "undo" && state && (
         <FormDialog
           title={path.indexOf(status) === 1 ? `Open ${name} again?` : `Undo ${status}?`} submitLabel={path.indexOf(status) === 1 ? "Open again" : "Undo"} destructive pending={pending} onClose={close}
-          description={path.indexOf(status) === 1 ? `${monthName(month)} is a draft again. The kept figures go, and it follows the timecards, prices and pay of now.` : `${monthName(month)} goes back to ${path[path.indexOf(status) - 1]}. Its figures stay as they are.${state.paid_on ? ` It was paid on ${formatDate(state.paid_on)}.` : ""}`}
+          description={path.indexOf(status) === 1 ? `${monthName(month)} is a draft again. The kept figures go, and it follows the timecards, prices and pay of now.${kind === "pay" ? " Workers can no longer see their payslips of this month." : ""}` : `${monthName(month)} goes back to ${path[path.indexOf(status) - 1]}. Its figures stay as they are.${state.paid_on ? ` It was paid on ${formatDate(state.paid_on)}.` : ""}`}
           onSubmit={(v) => run(() => undoMonth({ id: state.id, status: state.status, reason: v.reason }), "Done", close)}
         >
           <Field label="Reason" name="reason" maxLength={300} required hint="It goes to the Logs, with your name." />

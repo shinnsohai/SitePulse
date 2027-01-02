@@ -93,7 +93,7 @@ export function MonthlyPay({ month, until, rows, state, now, ofSubs, search: fir
             </Table>
             {list.length === 0 && <p className="px-5 py-8 text-center text-muted-foreground">No workers match.</p>}
           </section>
-          <p className="max-w-3xl text-sm text-muted-foreground">Additions count as a cost under Money. Deductions do not make a worker cheaper there. Workers do not see these amounts.</p>
+          <p className="max-w-3xl text-sm text-muted-foreground">Additions count as a cost under Money. Deductions do not make a worker cheaper there. Workers see their part once their <Link href={`/admin/pay/payslips?month=${month}`} className={LINK}>payslips</Link> are shown.</p>
           {chosen && <WorkerMonth row={chosen} month={month} until={until} approved={state !== undefined} onClose={() => setOpen(null)} />}
         </>
       )}

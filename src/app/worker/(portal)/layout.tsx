@@ -1,4 +1,4 @@
-import { IdCard, KeyRound, LogOut } from "lucide-react";
+import { Banknote, IdCard, KeyRound, LogOut } from "lucide-react";
 import Link from "next/link";
 import { logoutWorker } from "@/app/worker/actions";
 import { Brand } from "@/components/brand";
@@ -43,6 +43,9 @@ export default async function WorkerLayout({ children }: { children: React.React
         <div className="flex flex-wrap justify-center gap-x-8">
           <Link href="/worker/details" className="flex min-h-12 items-center gap-2 text-lg font-semibold underline underline-offset-4">
             <IdCard aria-hidden className="size-5" /> {t("My details")}
+          </Link>
+          <Link href="/worker/payslips" className="flex min-h-12 items-center gap-2 text-lg font-semibold underline underline-offset-4">
+            <Banknote aria-hidden className="size-5" /> {t("My payslips")}
           </Link>
           <Link href="/worker/pin" className="flex min-h-12 items-center gap-2 text-lg font-semibold underline underline-offset-4">
             <KeyRound aria-hidden className="size-5" /> {t("Change PIN")}
