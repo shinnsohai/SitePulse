@@ -1,7 +1,7 @@
 import { Download } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { AttendanceTable } from "@/components/admin/attendance-table";
+import { AddRecord, AttendanceTable } from "@/components/admin/attendance-table";
 import { MonthChart } from "@/components/admin/charts";
 import { Filters } from "@/components/admin/filters";
 import { NotClockedInList } from "@/components/admin/not-clocked-in-list";
@@ -63,6 +63,11 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
     rows.flatMap((r) => [r.clock_in_reference_url, r.clock_in_photo_url, r.clock_out_reference_url, r.clock_out_photo_url]),
   );
   const query = toQuery(params, Object.keys(params).filter((key) => key !== "page"));
+  const today = sgDate(new Date());
+  const places = {
+    packages: packages.map(({ id, name, site, is_active }) => ({ id, name, site, is_active })),
+    subPackages: subPackages.map(({ id, name, package_id, is_active }) => ({ id, name, package_id, is_active })),
+  };
 
   return (
     <>
@@ -70,6 +75,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
         <h1 className="font-heading text-3xl font-semibold">Attendance records</h1>
         <div className="flex flex-wrap items-center gap-3">
           <ViewSwitch current="normal" />
+          <AddRecord {...places} day={filters.to} today={today} />
           <a href={`/admin/attendance/export?${query}`} className={cn(buttonVariants())}>
             <Download aria-hidden /> Export CSV
           </a>
@@ -85,6 +91,8 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
         sort={filters.sort}
         ascending={filters.ascending}
         query={query.toString()}
+        places={places}
+        today={today}
       />
     </>
   );

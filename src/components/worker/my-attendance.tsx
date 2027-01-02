@@ -3,7 +3,7 @@
 import { CalendarOff, ChevronLeft, ChevronRight, CircleCheck, Hourglass, LoaderCircle, Pencil, Signature, TriangleAlert } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
 import { useState, useTransition } from "react";
-import type { LeaveDays, MyRecord, MyRequest } from "@/app/worker/(portal)/attendance/page";
+import type { LeaveDays, MyChange, MyRecord, MyRequest } from "@/app/worker/(portal)/attendance/page";
 import { withdrawCorrection } from "@/app/worker/actions";
 import { CorrectionForm } from "@/components/worker/correction-form";
 import { FLAGS } from "@/lib/attendance-report";
@@ -27,6 +27,8 @@ type Props = {
   records: MyRecord[];
   /** Newest first. */
   requests: MyRequest[];
+  /** What admins changed without being asked, newest first. */
+  changes?: MyChange[];
   scope: ClockScope;
   /** Waiting or approved, for any month. */
   leave?: LeaveDays[];
@@ -38,7 +40,7 @@ type Props = {
 };
 
 /** One month of the signed-in worker's own records, and what they asked to correct. */
-export function MyAttendance({ month, today, records, requests, scope, leave = [], lastMonth = today.slice(0, 7), chosen: opened, hasTimecard = false }: Props) {
+export function MyAttendance({ month, today, records, requests, changes = [], scope, leave = [], lastMonth = today.slice(0, 7), chosen: opened, hasTimecard = false }: Props) {
   const translator = useTranslator();
   const { t, day: dayName, month: monthName } = translator;
   const days = monthDays(month);
@@ -50,6 +52,8 @@ export function MyAttendance({ month, today, records, requests, scope, leave = [
   const chosen = records.filter((r) => r.attendance_date === day);
   const forDay = requests.find((q) => q.attendance_date === day && q.log_id === null);
   const away = leaveOn(leave, day);
+  // The latest of each record. One that went to another day, or was deleted, shows on the day it was on.
+  const changed = changes.filter((c, i) => (c.day === day || c.old_day === day) && changes.findIndex((x) => x.log_id === c.log_id) === i);
   const canAsk = day <= today && day >= addDays(today, -CORRECTION_DAYS);
   const waiting = new Set(requests.filter((q) => q.status === "Pending").map((q) => q.attendance_date));
   const blanks = (new Date(`${days[0]}T00:00:00Z`).getUTCDay() + 6) % 7; // weeks start on Monday
@@ -145,6 +149,7 @@ export function MyAttendance({ month, today, records, requests, scope, leave = [
           );
         })}
         {forDay && <Request request={forDay} />}
+        {changed.map((c) => <Changed key={c.id} change={c} />)}
         {asking === day ? (
           <CorrectionForm key={day} date={day} record={null} scope={scope} onClose={() => setAsking(null)} />
         ) : (
@@ -194,9 +199,9 @@ function Request({ request: q }: { request: MyRequest }) {
         <Icon aria-hidden className="size-6 shrink-0" />
         {t(({ Pending: "Waiting for an answer", Approved: q.adds_day ? "This day was added for you" : "These times were corrected", Rejected: "Not approved" } as const)[q.status])}
       </p>
-      <p>{t(q.by_admin ? "Your supervisor changed it to {from} to {to}." : "You asked for {from} to {to}.", span(q.asked_in_at, q.asked_out_at))} {q.reason}</p>
+      <p>{t("You asked for {from} to {to}.", span(q.asked_in_at, q.asked_out_at))} {q.reason}</p>
       {q.status === "Approved" && !q.adds_day && <p>{t("Before, it was {from} to {to}.", span(q.original_in_at, q.original_out_at))}</p>}
-      {q.decision_note && !q.by_admin && <p><span className="text-muted-foreground">{t("Answer:")}</span> {q.decision_note}</p>}
+      {q.decision_note && <p><span className="text-muted-foreground">{t("Answer:")}</span> {q.decision_note}</p>}
       {error && <p role="alert" className="notice-bad">{say(error)}</p>}
       {q.status === "Pending" && (
         <button
@@ -213,6 +218,22 @@ function Request({ request: q }: { request: MyRequest }) {
           {t("Cancel this request")}
         </button>
       )}
+    </div>
+  );
+}
+
+/** What an admin did to a record of the worker. */
+function Changed({ change: c }: { change: MyChange }) {
+  const { t, day } = useTranslator();
+  const words = (x: NonNullable<MyChange["before"]>) =>
+    [day(x.day), `${x.clock_in ? formatTime(x.clock_in) : t("no time")} - ${x.clock_out ? formatTime(x.clock_out) : t("no time")}`, x.package].join(", ");
+  const title = ({ Added: "Your supervisor added this", Changed: "Your supervisor changed this", Deleted: "Your supervisor deleted a record", "Brought back": "Your supervisor brought this back" } as const)[c.kind];
+  return (
+    <div className="space-y-2 rounded-xl border bg-card p-5 text-lg">
+      <p className="flex items-center gap-2 font-semibold"><Pencil aria-hidden className="size-6 shrink-0" /> {t(title)}</p>
+      {c.after && <p>{words(c.after)}</p>}
+      {c.before && <p className="text-muted-foreground">{t("Before: {record}", { record: words(c.before) })}</p>}
+      {c.reason && <p>{c.reason}</p>}
     </div>
   );
 }

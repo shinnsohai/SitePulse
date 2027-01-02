@@ -1,17 +1,19 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, CircleHelp, MapPin, CloudOff, MonitorSmartphone, Pencil, ScanFace, Smartphone, TriangleAlert, UserRound } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, CircleHelp, MapPin, CloudOff, MonitorSmartphone, Pencil, Plus, ScanFace, Smartphone, Trash2, TriangleAlert, UserRound } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import { BAD, GOOD } from "@/components/admin/badge-tones";
 import { LocationDialog, type ShownLocation } from "@/components/admin/location-dialog";
+import { DeleteRecordDialog, type EditedRecord, type Places, RecordDialog } from "@/components/admin/record-dialogs";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { clockedWords } from "@/lib/attendance-changes";
 import type { SortKey } from "@/lib/attendance-report";
-import type { AttendanceReportRow, AttendanceStatus, ClockDevice, Correction } from "@/lib/database.types";
+import type { AttendanceReportRow, AttendanceStatus, ClockDevice } from "@/lib/database.types";
 import { formatDateTime, formatDay, formatTime, sgDate } from "@/lib/dates";
 import { shortDeviceId } from "@/lib/device-info";
 import { isFaceMatch, MATCH_THRESHOLD } from "@/lib/face-match";
@@ -27,6 +29,8 @@ type Props = {
   sort: SortKey;
   ascending: boolean;
   query: string;
+  places: Places;
+  today: string;
 };
 
 const STATUS_STYLE: Record<AttendanceStatus, string> = {
@@ -35,10 +39,11 @@ const STATUS_STYLE: Record<AttendanceStatus, string> = {
   Flagged: BAD,
 };
 
-export function AttendanceTable({ rows, photos, total, page, pages, sort, ascending, query }: Props) {
+export function AttendanceTable({ rows, photos, total, page, pages, sort, ascending, query, places, today }: Props) {
   const [selected, setSelected] = useState<AttendanceReportRow | null>(null);
   const [open, setOpen] = useState(false);
   const [location, setLocation] = useState<ShownLocation | null>(null);
+  const [change, setChange] = useState<{ what: "edit" | "delete"; record: EditedRecord } | null>(null);
 
   const link = (changes: Record<string, string>) => {
     const params = new URLSearchParams(query);
@@ -80,12 +85,13 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
               <TableHead>Face match</TableHead>
               <TableHead>Photos</TableHead>
               {head("status", "Status")}
+              <TableHead className="sticky right-0 bg-card"><span className="sr-only">Change</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={11} className="h-40 text-center text-base text-muted-foreground">
+                <TableCell colSpan={12} className="h-40 text-center text-base text-muted-foreground">
                   No attendance for these filters.
                 </TableCell>
               </TableRow>
@@ -181,6 +187,10 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
                     <p className="mt-1"><Badge variant="outline"><Smartphone aria-hidden /> New phone</Badge></p>
                   )}
                 </TableCell>
+                <TableCell className="sticky right-0 space-x-2 border-l bg-card text-right whitespace-nowrap">
+                  <Button variant="outline" size="icon-sm" title="Change" aria-label={`Change the clocking of ${r.worker_name}, ${formatDay(r.attendance_date)}`} onClick={() => setChange({ what: "edit", record: r })}><Pencil aria-hidden /></Button>
+                  <Button variant="outline" size="icon-sm" title="Delete" aria-label={`Delete the clocking of ${r.worker_name}, ${formatDay(r.attendance_date)}`} onClick={() => setChange({ what: "delete", record: r })}><Trash2 aria-hidden /></Button>
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -236,7 +246,7 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
                   {selected.clock_out_lat !== null && <FaceBadge label="Face" score={selected.clock_out_face_match_score} />}
                 </Evidence>
               </div>
-              {selected.correction && <CorrectionNote correction={selected.correction} />}
+              {selected.last_change && <ChangeNote record={selected} change={selected.last_change} />}
               {selected.flag_reason && (
                 <p className="flex items-center gap-2 font-medium">
                   <TriangleAlert aria-hidden className="size-4 text-destructive" /> {selected.flag_reason}
@@ -247,6 +257,8 @@ export function AttendanceTable({ rows, photos, total, page, pages, sort, ascend
         </DialogContent>
       </Dialog>
       {location && <LocationDialog location={location} onClose={() => setLocation(null)} />}
+      {change?.what === "edit" && <RecordDialog {...places} record={change.record} day={today} today={today} onClose={() => setChange(null)} />}
+      {change?.what === "delete" && <DeleteRecordDialog record={change.record} onClose={() => setChange(null)} />}
     </>
   );
 }
@@ -269,19 +281,30 @@ function locationOf(r: AttendanceReportRow): ShownLocation {
   return { title: `${r.worker_name}, ${formatDay(r.attendance_date)}`, packageName: r.package_name, fence: r, points };
 }
 
+const CHANGED = { Added: "Added by an admin", Changed: "Changed by an admin", Deleted: "Deleted", "Brought back": "Deleted once and brought back" };
 /** What the record said before, and who changed it. */
-function CorrectionNote({ correction: c }: { correction: Correction }) {
-  const time = (iso: string | null) => (iso ? formatDateTime(iso) : "none");
+function ChangeNote({ record: r, change: c }: { record: AttendanceReportRow; change: NonNullable<AttendanceReportRow["last_change"]> }) {
   return (
-    <section aria-label="Correction" className="space-y-1 rounded-lg border p-3">
-      <h3 className="flex items-center gap-2 font-semibold"><Pencil aria-hidden className="size-4" /> Corrected</h3>
-      <p>{c.adds_day ? "The worker had no record on this day. No face photo or GPS." : `Before: in ${time(c.original_in_at)}, out ${time(c.original_out_at)}.`}</p>
-      {c.original_flag_reason && <p>Flagged before as: {c.original_flag_reason}</p>}
-      <p>Asked for {formatTime(c.asked_in_at)} to {formatTime(c.asked_out_at)}: {c.reason}</p>
+    <section aria-label="Change" className="space-y-1 rounded-lg border p-3">
+      <h3 className="flex items-center gap-2 font-semibold"><Pencil aria-hidden className="size-4" /> {CHANGED[c.kind]}</h3>
+      {c.before && <p>Before: {clockedWords(c.before)}.{c.before.flag && ` Flagged as: ${c.before.flag}.`}</p>}
+      {c.reason && <p>{c.asked ? "The worker asked" : "Reason"}: {c.reason}</p>}
       <p className="text-muted-foreground">
-        Approved by {c.decided_by_name ?? "an admin"}{c.decided_at && `, ${formatDateTime(c.decided_at)}`}.{c.decision_note && ` ${c.decision_note}`}
+        {c.admin_name}, {formatDateTime(c.at)}.{" "}
+        <Link href={`/admin/attendance/changes?${new URLSearchParams({ from: r.attendance_date, to: r.attendance_date, q: r.worker_code })}`} className="underline underline-offset-4">All changes of this day</Link>
       </p>
     </section>
+  );
+}
+
+/** Opens the form for a clocking that is not there. */
+export function AddRecord({ day, today, ...places }: Places & { day: string; today: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="outline" onClick={() => setOpen(true)}><Plus aria-hidden /> Add clocking</Button>
+      {open && <RecordDialog {...places} record={null} day={day > today ? today : day} today={today} onClose={() => setOpen(false)} />}
+    </>
   );
 }
 

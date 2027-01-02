@@ -11,6 +11,7 @@ const VIEWS = [
   { view: "normal", label: "Normal view" },
   { view: "dashboard", label: "Dashboard view" },
   { view: "missing", label: "Not clocked in" },
+  { view: "changes", label: "Changes" },
 ] as const;
 
 /** Switches the attendance page between its table of records, its month at a glance and who is missing. */

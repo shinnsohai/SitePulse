@@ -505,6 +505,41 @@ export type AttendanceReportRow = AttendanceLog & Fence & WorkerCompanies & {
   clock_out_device: ClockDevice | null;
   /** The latest approved correction. */
   correction: Correction | null;
+  /** The latest change by an admin. */
+  last_change: Pick<AttendanceChange, "kind" | "asked" | "admin_name" | "at" | "reason" | "before"> | null;
+};
+
+/** What a record said at one moment. */
+export type Clocked = {
+  day: string; shift: Shift; package: string; sub_package: string; clock_in: string | null; clock_out: string | null; hours: number | null; flag: string | null;
+};
+/** One change of a clocking by an admin. */
+export type AttendanceChange = {
+  id: string;
+  at: string;
+  admin_id: string | null;
+  admin_name: string;
+  kind: "Added" | "Changed" | "Deleted" | "Brought back";
+  /** The worker had asked for it. */
+  asked: boolean;
+  worker_id: string;
+  log_id: string;
+  day: string;
+  /** The day it was on, when it was moved to another day. */
+  old_day: string | null;
+  before: Clocked | null;
+  after: Clocked | null;
+  reason: string | null;
+  /** When a deleted record was brought back. */
+  undone_at: string | null;
+};
+export type AttendanceChangeRow = AttendanceChange & WorkerCompanies & {
+  worker_code: string;
+  worker_name: string;
+  trade: string | null;
+  /** The photos of a deleted record. */
+  photo_in: string | null;
+  photo_out: string | null;
 };
 
 export type ShiftTimes = { day_start: string; day_end: string; night_start: string; night_end: string };
@@ -1040,6 +1075,7 @@ export type Database = {
       admin_log_admins: { Row: { id: string; name: string }; Relationships: [] };
       attendance_report: { Row: AttendanceReportRow; Relationships: [] };
       corrections_report: { Row: CorrectionRow; Relationships: [] };
+      attendance_changes_report: { Row: AttendanceChangeRow; Relationships: [] };
       detail_reports_report: { Row: DetailReportRow; Relationships: [] };
       certificates_report: { Row: CertificateRow; Relationships: [] };
       face_changes_report: { Row: FaceChangeRow; Relationships: [] };
@@ -1149,6 +1185,15 @@ export type Database = {
       };
       set_meal_break: { Args: { p_from: string; p_hours: number; p_over: number }; Returns: undefined };
       set_clock_out_rule: { Args: { p_workers: string[] | null; p_from: string; p_minutes: number | null }; Returns: undefined };
+      save_attendance: {
+        Args: {
+          p_log: string | null; p_worker: string | null; p_day: string; p_shift: Shift; p_package: string; p_sub_package: string;
+          p_in: string; p_out: string | null; p_reason: string; p_seen_in?: string | null; p_seen_out?: string | null;
+        };
+        Returns: string;
+      };
+      delete_attendance: { Args: { p_log: string; p_reason: string; p_seen_in: string; p_seen_out: string | null }; Returns: undefined };
+      bring_back_attendance: { Args: { p_change: string; p_reason: string }; Returns: undefined };
       correct_times: { Args: { p_log: string; p_in: string; p_out: string; p_reason: string }; Returns: undefined };
       decide_late: { Args: { p_log: string; p_accept: boolean; p_reason?: string }; Returns: undefined };
       adjust_timecard: { Args: { p_worker: string; p_day: string; p_hours: number; p_reason: string }; Returns: undefined };

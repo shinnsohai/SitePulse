@@ -66,10 +66,10 @@ function sendTo(phone: Phone, { origin, keys, hours }: { origin: string; keys: K
   );
 }
 
-/** Tells workers that their roster is published or has changed. Those without notifications see it in the app. */
-export async function sendRosterNews(news: { worker_id: string; day: string; is_change: boolean }[], origin: string) {
+/** Sends a message to every phone of these workers. Those without notifications see the news in the app. */
+async function tellWorkers(ids: string[], origin: string, write: (workerId: string, translator: Translator) => Message) {
   const db = createServiceClient();
-  const workers = [...new Set(news.map((n) => n.worker_id))];
+  const workers = [...new Set(ids)];
   // In parts, since the names of all workers do not fit in one address.
   const parts = Array.from({ length: Math.ceil(workers.length / 100) }, (_, i) => workers.slice(i * 100, (i + 1) * 100));
   const [keys, ...found] = await Promise.all([
@@ -80,19 +80,31 @@ export async function sendRosterNews(news: { worker_id: string; day: string; is_
     if (error) throw new Error(`Could not find the phones: ${error.message}`);
     return data;
   });
-  const results = await sendEach(phones, (phone) => {
-    const mine = news.filter((n) => n.worker_id === phone.worker_id).sort((a, b) => a.day.localeCompare(b.day));
-    return sendTo(phone, { origin, keys, hours: 12 }, ({ t, day }) => ({
-      title: t(mine.some((n) => n.is_change) ? "Your roster has changed" : "Your roster is ready"),
-      body: t("{day}: open the app to see where you work.", { day: mine.length > 1 ? `${day(mine[0].day)} - ${day(mine.at(-1)!.day)}` : day(mine[0].day) }),
-      tag: "roster",
-    }));
-  });
+  const results = await sendEach(phones, (phone) => sendTo(phone, { origin, keys, hours: 12 }, (translator) => write(phone.worker_id, translator)));
   const gone = results.filter((r) => r.gone).map((r) => r.phone.endpoint);
   if (gone.length === 0) return;
   const { error } = await db.from("push_subscriptions").delete().in("endpoint", gone);
-  if (error) console.error("Could not tidy up after the roster messages", error);
+  if (error) console.error("Could not tidy up after the messages", error);
 }
+
+/** Tells workers that their roster is published or has changed. */
+export const sendRosterNews = (news: { worker_id: string; day: string; is_change: boolean }[], origin: string) =>
+  tellWorkers(news.map((n) => n.worker_id), origin, (workerId, { t, day }) => {
+    const mine = news.filter((n) => n.worker_id === workerId).sort((a, b) => a.day.localeCompare(b.day));
+    return {
+      title: t(mine.some((n) => n.is_change) ? "Your roster has changed" : "Your roster is ready"),
+      body: t("{day}: open the app to see where you work.", { day: mine.length > 1 ? `${day(mine[0].day)} - ${day(mine.at(-1)!.day)}` : day(mine[0].day) }),
+      tag: "roster",
+    };
+  });
+
+/** Tells a worker that an admin added, changed or deleted one of their clockings. */
+export const sendAttendanceNews = (workerId: string, date: string, origin: string) =>
+  tellWorkers([workerId], origin, (_, { t, day }) => ({
+    title: t("Your attendance was changed"),
+    body: t("{day}: open the app to see what changed.", { day: day(date) }),
+    tag: "attendance",
+  }));
 
 /** Reminds everyone who is due. `origin`, an https address, tells the phone companies who is sending. */
 export async function sendClockReminders(origin: string): Promise<number> {

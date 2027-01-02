@@ -7,6 +7,7 @@ import type { ActionResult } from "@/lib/action-result";
 import { fail, id, invalid, UNKNOWN } from "@/lib/admin-action";
 import { requireAdmin, requireSuperAdmin } from "@/lib/admin-auth";
 import { createSessionClient } from "@/lib/supabase/server";
+import { tellWorker } from "@/lib/attendance-news";
 import { correctionTimes } from "@/lib/corrections";
 import type { SheetCard } from "@/lib/timecard";
 import { loadSheets } from "@/lib/timecards";
@@ -73,7 +74,7 @@ export async function correctTimes(logId: string, from: string, to: string, reas
   const parsed = z.object({ logId: id, reason: reasonSchema }).safeParse({ logId, reason });
   if (!parsed.success) return invalid(parsed.error);
   const { data: log, error: loadError } = await supabase
-    .from("attendance_logs").select("attendance_date, shift, clock_in_at, clock_out_at").eq("id", parsed.data.logId).maybeSingle();
+    .from("attendance_logs").select("worker_id, attendance_date, shift, clock_in_at, clock_out_at").eq("id", parsed.data.logId).maybeSingle();
   if (loadError) return fail(loadError);
   if (!log) return UNKNOWN;
   const times = correctionTimes({
@@ -81,6 +82,7 @@ export async function correctTimes(logId: string, from: string, to: string, reas
   });
   if (!times) return { ok: false, error: "Enter the start and the finish." };
   const { error } = await supabase.rpc("correct_times", { p_log: parsed.data.logId, p_in: times.inAt, p_out: times.outAt, p_reason: parsed.data.reason });
+  if (!error) await tellWorker(log.worker_id, log.attendance_date);
   return done(error);
 }
 

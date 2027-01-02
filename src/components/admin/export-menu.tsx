@@ -10,10 +10,10 @@ import { sgDate } from "@/lib/dates";
 import { excelBlob, saveFile } from "@/lib/table-file";
 import { tableToCsv } from "@/lib/worker-csv";
 
-type Props = { name: string; count: number; rows: () => (string | number)[][]; sheet?: string };
+type Props = { name: string; count: number; rows: () => (string | number)[][]; sheet?: string; /** What one row is. */ of?: "worker" | "change" };
 
 /** Downloads a table, header row first, as Excel or CSV. `rows` is only called when needed. */
-export function ExportMenu({ name, count, rows, sheet = "Workers" }: Props) {
+export function ExportMenu({ name, count, rows, sheet = "Workers", of = "worker" }: Props) {
   const [open, setOpen] = useState(false);
   const file = `${name}-${sgDate(new Date())}`;
 
@@ -22,7 +22,7 @@ export function ExportMenu({ name, count, rows, sheet = "Workers" }: Props) {
   const download = async (ending: string, make: () => void | Promise<void>) => {
     setOpen(false);
     try {
-      const kept = await recordExport(`${file}.${ending}`, count);
+      const kept = await recordExport(`${file}.${ending}`, count, of);
       if (!kept.ok) return void toast.error(kept.error);
       await make();
     } catch (e) {
@@ -39,7 +39,7 @@ export function ExportMenu({ name, count, rows, sheet = "Workers" }: Props) {
       <Popover.Portal>
         <Popover.Positioner sideOffset={4} align="end" className="z-50">
           <Popover.Popup className="t-dropdown w-56 space-y-1 rounded-xl border bg-popover p-2 text-sm shadow-md outline-none">
-            <p className="px-2 py-1 text-muted-foreground">{count} shown {count === 1 ? "worker" : "workers"}</p>
+            <p className="px-2 py-1 text-muted-foreground">{count} shown {count === 1 ? of : `${of}s`}</p>
             <Button variant="ghost" className="w-full justify-start" onClick={() => download("xlsx", excel)}>Excel (.xlsx)</Button>
             <Button variant="ghost" className="w-full justify-start" onClick={() => download("csv", csv)}>CSV</Button>
           </Popover.Popup>

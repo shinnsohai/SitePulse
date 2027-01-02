@@ -13,6 +13,7 @@ import { MonthLinks } from "@/components/admin/month-links";
 import { ExtraHours, StateBadge, Warning } from "@/components/admin/timecard-state";
 import { useAction } from "@/components/admin/use-action";
 import { TimecardSheet } from "@/components/timecard-sheets";
+import { recordsHref } from "@/lib/attendance-report";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -80,7 +81,10 @@ export function TimecardDetail({ card, month, today, holidays, isSuper, hasSigna
           <h1 className="font-heading text-3xl font-semibold">{card.worker_name}</h1>
           <p className="text-muted-foreground">{[card.worker_code, card.trade, card.payout_company && `paid by ${card.payout_company}`].filter(Boolean).join(", ")}</p>
         </div>
-        <MonthLinks month={month} path={`/admin/timecards/${card.id}`} />
+        <div className="flex flex-wrap items-center gap-3">
+          <Link href={recordsHref("", { from: `${month}-01`, to: monthDays(month).at(-1)!, q: card.worker_code })} className={cn(buttonVariants({ variant: "outline" }))}>Clock records</Link>
+          <MonthLinks month={month} path={`/admin/timecards/${card.id}`} />
+        </div>
       </div>
 
       <Card>

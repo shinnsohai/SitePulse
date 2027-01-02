@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { HeldClockings } from "@/components/admin/held-clockings";
 
 const { closeHeldClocking } = vi.hoisted(() => ({ closeHeldClocking: vi.fn(async () => ({ ok: true })) }));
+vi.mock("@/app/admin/attendance-actions", () => ({}));
 vi.mock("@/app/admin/actions", () => ({ closeHeldClocking }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 afterEach(cleanup);

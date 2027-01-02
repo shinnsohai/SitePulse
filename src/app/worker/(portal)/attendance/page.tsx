@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { MyAttendance } from "@/components/worker/my-attendance";
 import { flagMissedClockOuts } from "@/lib/attendance";
 import type { SearchParams } from "@/lib/attendance-report";
-import type { AttendanceReportRow, Correction, LeaveRequest } from "@/lib/database.types";
+import type { AttendanceChange, AttendanceReportRow, Correction, LeaveRequest } from "@/lib/database.types";
 import { sgDate } from "@/lib/dates";
 import { MONTH_COLUMNS, monthDays, parseMonth } from "@/lib/month-grid";
 import { loadPackages } from "@/lib/reference-data";
@@ -17,9 +17,12 @@ const COLUMNS = ["id", "package_name", "sub_package_name", ...MONTH_COLUMNS] as 
 export type MyRecord = Pick<AttendanceReportRow, (typeof COLUMNS)[number]>;
 const REQUEST_COLUMNS = [
   "id", "log_id", "adds_day", "attendance_date", "status", "reason", "decision_note",
-  "by_admin", "asked_in_at", "asked_out_at", "original_in_at", "original_out_at",
+  "asked_in_at", "asked_out_at", "original_in_at", "original_out_at",
 ] as const;
 export type MyRequest = Pick<Correction, (typeof REQUEST_COLUMNS)[number]>;
+const CHANGE_COLUMNS = ["id", "kind", "log_id", "day", "old_day", "before", "after", "reason"] as const;
+/** What an admin changed without being asked. */
+export type MyChange = Pick<AttendanceChange, (typeof CHANGE_COLUMNS)[number]>;
 export type LeaveDays = Pick<LeaveRequest, "kind" | "from_date" | "to_date" | "status">;
 
 export default async function MyAttendancePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -41,7 +44,7 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
   const lastMonth = [today, leave.data[0]?.to_date ?? today].sort()[1].slice(0, 7);
   const month = asked > lastMonth ? today.slice(0, 7) : asked;
   const days = monthDays(month);
-  const [records, requests, { packages, subPackages }] = await Promise.all([
+  const [records, requests, changes, { packages, subPackages }] = await Promise.all([
     db
       .from("attendance_report")
       .select(COLUMNS.join(",") as "*")
@@ -55,10 +58,19 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
       .eq("worker_id", worker.id)
       .gte("attendance_date", days[0])
       .lte("attendance_date", days[days.length - 1])
+      .eq("by_admin", false)
       .order("created_at", { ascending: false }),
+    db
+      .from("attendance_changes_report")
+      .select(CHANGE_COLUMNS.join(",") as "*")
+      .eq("worker_id", worker.id)
+      .eq("asked", false)
+      .is("undone_at", null)
+      .or(`and(day.gte.${days[0]},day.lte.${days[days.length - 1]}),and(old_day.gte.${days[0]},old_day.lte.${days[days.length - 1]})`)
+      .order("at", { ascending: false }),
     loadPackages(),
   ]);
-  const error = records.error ?? requests.error;
+  const error = records.error ?? requests.error ?? changes.error;
   if (error) throw new Error(`Could not load the worker's attendance: ${error.message}`);
   return (
     <MyAttendance
@@ -71,6 +83,7 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
       leave={leave.data}
       records={(records.data ?? []) satisfies MyRecord[]}
       requests={(requests.data ?? []) satisfies MyRequest[]}
+      changes={(changes.data ?? []) satisfies MyChange[]}
       scope={clockScope(worker, packages, subPackages)}
     />
   );

@@ -77,7 +77,7 @@ export function parseMonth(params: SearchParams, today = sgDate(new Date())): st
   return (isDate(date) ? date : today).slice(0, 7);
 }
 
-export type AttendanceView = "normal" | "dashboard" | "missing";
+export type AttendanceView = "normal" | "dashboard" | "missing" | "changes";
 /** The day of the "Not clocked in" view: never one that is still to come. */
 export function missingDay(params: SearchParams, today = sgDate(new Date())): string {
   const { to } = parseFilters(params, today);
@@ -95,6 +95,7 @@ export function viewHref(params: SearchParams, view: AttendanceView, today = sgD
     query.set("to", month === today.slice(0, 7) ? today : last);
   }
   const kept = ["shift", "site", "package", "sub", "trade", "company"];
+  if (view === "changes") return `/admin/attendance/changes?${new URLSearchParams({ from: `${month}-01`, to: monthDays(month).at(-1)! })}`;
   if (view === "missing") {
     const last = monthDays(month).at(-1)!;
     query.set("view", view);
