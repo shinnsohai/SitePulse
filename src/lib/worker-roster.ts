@@ -31,6 +31,7 @@ export async function loadWorkerRoster(workerId: string, language: Language): Pr
     const pkg = packages.find((x) => x.id === p.package_id);
     return {
       shift: p.shift,
+      times: p.starts && p.ends ? `${p.starts} - ${p.ends}` : null,
       packageName: pkg?.name ?? "",
       site: pkg?.site ?? null,
       areaName: subPackages.find((s) => s.id === p.sub_package_id)?.name ?? null,

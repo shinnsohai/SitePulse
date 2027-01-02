@@ -9,6 +9,7 @@ import { CompanyFilter, useAccess } from "@/components/admin/access";
 import { BAD, GOOD } from "@/components/admin/badge-tones";
 import { BriefingDialog, DayNoteDialog } from "@/components/admin/briefing-dialogs";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
+import { RosterViews } from "@/components/admin/roster-views";
 import { MultiSelect, named, SHORT } from "@/components/admin/multi-select";
 import { NativeSelect } from "@/components/admin/native-select";
 import { useAction } from "@/components/admin/use-action";
@@ -18,13 +19,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ofCompanies } from "@/lib/companies";
-import type { ListItem, Package, PackageBriefing, PlannedPlace, RosterBoardRow, RosterNote, SubPackage } from "@/lib/database.types";
+import type { ListItem, Package, PackageBriefing, PlannedPlace, RosterBoardRow, RosterNote, ShiftTime, SubPackage } from "@/lib/database.types";
 import { addDays, formatDay, formatDateTime } from "@/lib/dates";
 import { mondayOf } from "@/lib/roster";
+import { shiftTimes } from "@/lib/roster-plan";
 import { cn } from "@/lib/utils";
 import { NO_SITE } from "@/lib/work-scope";
 
-type Lists = { packages: Package[]; subPackages: SubPackage[]; trades: ListItem[] };
+export type Lists = { packages: Package[]; subPackages: SubPackage[]; trades: ListItem[]; shifts: ShiftTime[] };
 type Props = Lists & {
   day: string;
   today: string;
@@ -103,6 +105,7 @@ export function RosterManager(p: Props) {
           </div>
         )}
       </div>
+      <RosterViews current="day" />
       <Week day={day} today={today} week={week} />
       <p className="text-muted-foreground">
         {people(placed.length)} on the roster, {people(workers.filter((w) => !leave.has(w.id)).length - placed.filter((r) => !leave.has(r.worker_id)).length)} without a place, {leave.size} on leave.{" "}
@@ -195,7 +198,7 @@ export function RosterManager(p: Props) {
                     {r.places.map((x) => (
                       <li key={x.id} className="flex items-start justify-between gap-3">
                         <div className="min-w-48">
-                          <p>{[x.shift, packages.find((k) => k.id === x.package_id)?.name, subPackages.find((s) => s.id === x.sub_package_id)?.name ?? "any area"].join(", ")}</p>
+                          <p>{[shiftName(x, p.shifts), packages.find((k) => k.id === x.package_id)?.name, subPackages.find((s) => s.id === x.sub_package_id)?.name ?? "any area"].join(", ")}</p>
                           <p className="text-muted-foreground">{[trades.find((t) => t.id === x.role_id)?.name ?? "No role", x.contact, x.note].filter(Boolean).join(". ")}</p>
                         </div>
                         {!isOver && (
@@ -296,8 +299,22 @@ function State({ row: r }: { row: RosterBoardRow }) {
   );
 }
 
+export const shiftName = (x: { shift: string; shift_id?: string | null }, shifts: ShiftTime[]) => {
+  const s = shifts.find((y) => y.id === x.shift_id);
+  return s ? `${s.name} (${shiftTimes(s)})` : x.shift;
+};
+/** `plain` also offers Day and Night without times. */
+export function ShiftOptions({ shifts, current, plain }: { shifts: ShiftTime[]; current?: string | null; plain?: boolean }) {
+  return (
+    <>
+      {shifts.filter((s) => s.is_active || s.id === current).map((s) => <option key={s.id} value={s.id}>{s.code}: {s.name}, {shiftTimes(s)}</option>)}
+      {plain && <><option>Day</option><option>Night</option></>}
+    </>
+  );
+}
+
 /** Submits what rosterPlaceSchema reads. */
-function PlaceFields({ packages, subPackages, trades, briefings, current, ownTrade }: Lists & { briefings: PackageBriefing[]; current?: PlannedPlace; ownTrade?: string | null }) {
+export function PlaceFields({ packages, subPackages, trades, shifts, briefings, current, ownTrade, note = true, shift = true }: Lists & { briefings: PackageBriefing[]; current?: Partial<PlannedPlace>; ownTrade?: string | null; note?: boolean; shift?: boolean }) {
   const id = useId();
   const [pkg, setPkg] = useState(current?.package_id ?? "");
   const [area, setArea] = useState(current?.sub_package_id ?? "");
@@ -306,10 +323,12 @@ function PlaceFields({ packages, subPackages, trades, briefings, current, ownTra
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <Label htmlFor={`${id}-shift`}>Shift</Label>
-          <NativeSelect id={`${id}-shift`} name="shift" defaultValue={current?.shift ?? "Day"}><option>Day</option><option>Night</option></NativeSelect>
-        </div>
+        {shift && (
+          <div className="space-y-1.5">
+            <Label htmlFor={`${id}-shift`}>Shift</Label>
+            <NativeSelect id={`${id}-shift`} name="shift" defaultValue={current?.shift_id ?? current?.shift ?? "Day"}><ShiftOptions shifts={shifts} current={current?.shift_id} plain /></NativeSelect>
+          </div>
+        )}
         <div className="space-y-1.5">
           <Label htmlFor={`${id}-role`}>Role for the day</Label>
           <NativeSelect id={`${id}-role`} name="role_id" defaultValue={current?.role_id ?? ""}>
@@ -334,7 +353,7 @@ function PlaceFields({ packages, subPackages, trades, briefings, current, ownTra
         </div>
       </div>
       <Field label="Contact person" name="contact" maxLength={120} defaultValue={current?.contact ?? ""} hint={usual ? `Leave empty for ${usual}.` : "Leave empty to use the one in the package's briefing."} />
-      <Field label="Note for the worker" name="note" maxLength={300} defaultValue={current?.note ?? ""} hint="Optional. It is not copied to other days." />
+      {note && <Field label="Note for the worker" name="note" maxLength={300} defaultValue={current?.note ?? ""} hint="Optional. It is not copied to other days." />}
     </>
   );
 }
@@ -460,7 +479,7 @@ function PublishDialog({ day, toPublish, later, pending, onClose, onSubmit }: Pu
   );
 }
 
-function Radios({ label, name, choices, value, onChange }: { label: string; name: string; choices: { value: string; label: string }[]; value: string; onChange: (value: string) => void }) {
+export function Radios({ label, name, choices, value, onChange }: { label: string; name: string; choices: { value: string; label: string }[]; value: string; onChange: (value: string) => void }) {
   return (
     <fieldset className="space-y-1">
       <legend className="mb-1 font-medium">{label}</legend>

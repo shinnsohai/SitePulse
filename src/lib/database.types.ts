@@ -727,7 +727,46 @@ export type RosterPlace = {
   note?: string;
   briefing?: { place?: string; contact?: string } & Translations<"precautions">;
   day_note?: Translations<"note">;
+  /** HH:MM, when the place has a shift with times. */
+  starts?: string;
+  ends?: string;
 };
+/** A shift that admins made. Workers still choose Day or Night, its `kind`. */
+export type ShiftTime = {
+  id: string;
+  /** As in the Excel roster. */
+  code: string;
+  name: string;
+  kind: Shift;
+  /** HH:MM:SS */
+  starts: string;
+  ends: string;
+  /** Not counted as work. */
+  break_minutes: number;
+  is_active: boolean;
+  created_at: string;
+};
+/** Days on and off that repeat. A step without a shift takes the one that is chosen for the workers. */
+export type RosterPattern = { id: string; name: string; steps: { days: number; on: boolean; shift_id?: string | null }[]; is_active: boolean; created_at: string };
+export type WorkerPattern = {
+  id: string;
+  worker_id: string;
+  pattern_id: string;
+  from_day: string;
+  /** Empty: it goes on. */
+  to_day: string | null;
+  /** The day of the pattern that from_day is, counted from 1. */
+  begin_at: number;
+  shift_id: string | null;
+  package_id: string;
+  sub_package_id: string | null;
+  role_id: string | null;
+  contact: string | null;
+  filled_to: string;
+};
+export type GridPlace = { shift: Shift; shift_id?: string; package_id: string; sub_package_id?: string; role_id?: string; contact?: string; note?: string };
+/** One day of a worker, either with places or off. `by_pattern` is missing on days made by hand. */
+export type GridDay = { places?: GridPlace[]; off?: "Off" | "Rest"; by_pattern?: true };
 export type RosterDay = {
   worker_id: string;
   day: string;
@@ -741,7 +780,7 @@ export type RosterDay = {
   read_on: string | null;
 };
 /** A place that an admin plans. Workers see it once it is published. */
-export type PlannedPlace = { id: string; shift: Shift; package_id: string; sub_package_id: string | null; role_id: string | null; contact: string | null; note: string | null };
+export type PlannedPlace = { id: string; shift: Shift; shift_id: string | null; package_id: string; sub_package_id: string | null; role_id: string | null; contact: string | null; note: string | null };
 export type RosterBoardRow = {
   worker_id: string;
   worker_code: string;
@@ -1021,6 +1060,9 @@ export type Database = {
       roster_days: Table<RosterDay, "worker_id" | "day" | "plan" | "is_change" | "published_at">;
       package_briefings: Table<PackageBriefing, "package_id">;
       roster_notes: Table<RosterNote, "day" | "package_id" | "note">;
+      shifts: Table<ShiftTime, never>;
+      roster_patterns: Table<RosterPattern, never>;
+      worker_patterns: Table<WorkerPattern, never>;
       pay_rule_sets: Table<PayRuleSet, never>;
       pay_rule_versions: Table<PayVersion, never>;
       pay_items: Table<PayItem, never>;
@@ -1097,10 +1139,28 @@ export type Database = {
       roster_board: { Args: { p_day: string }; Returns: RosterBoardRow[] };
       roster_week: { Args: { p_from: string }; Returns: { day: string; workers: number; to_publish: number; unread: number }[] };
       assign_roster: {
-        Args: { p_day: string; p_workers: string[]; p_shift: Shift; p_package: string; p_sub_package?: string; p_role?: string; p_contact?: string; p_note?: string; p_replace: boolean };
+        Args: { p_day: string; p_workers: string[]; p_shift: Shift; p_package: string; p_sub_package?: string; p_role?: string; p_contact?: string; p_note?: string; p_replace: boolean; p_shift_id?: string };
         Returns: number;
       };
-      edit_roster: { Args: { p_id: string; p_shift: Shift; p_package: string; p_sub_package?: string; p_role?: string; p_contact?: string; p_note?: string }; Returns: undefined };
+      edit_roster: { Args: { p_id: string; p_shift: Shift; p_package: string; p_sub_package?: string; p_role?: string; p_contact?: string; p_note?: string; p_shift_id?: string }; Returns: undefined };
+      roster_grid: { Args: { p_from: string; p_to: string }; Returns: { worker_id: string; days: Record<string, GridDay> }[] };
+      save_roster_days: { Args: { p_days: { worker: string; day: string; off?: "Off" | "Rest"; follow?: boolean; places?: GridPlace[] }[] }; Returns: number };
+      apply_roster_pattern: {
+        Args: {
+          p_workers: string[]; p_pattern: string; p_begin: number; p_shift: string | null; p_package: string; p_sub_package: string | null; p_role: string | null;
+          p_contact: string; p_from: string; p_to: string; p_replace: boolean;
+        };
+        Returns: number;
+      };
+      fill_roster_patterns: { Args: { p_workers: string[]; p_to: string }; Returns: number };
+      stop_roster_pattern: { Args: { p_workers: string[]; p_from: string }; Returns: number };
+      save_shift: {
+        Args: { p_id: string | null; p_code: string; p_name: string; p_kind: Shift; p_starts: string; p_ends: string; p_break: number; p_active: boolean };
+        Returns: string;
+      };
+      save_roster_pattern: { Args: { p_id: string | null; p_name: string; p_steps: RosterPattern["steps"]; p_active: boolean }; Returns: string };
+      delete_shift: { Args: { p_id: string }; Returns: undefined };
+      delete_roster_pattern: { Args: { p_id: string }; Returns: undefined };
       remove_roster: { Args: { p_ids: string[] }; Returns: number };
       copy_roster: { Args: { p_from: string; p_to: string }; Returns: { copied: number; on_leave: number; kept: number; left_out: number }[] };
       publish_roster: { Args: { p_days: string[] }; Returns: { worker_id: string; day: string; is_change: boolean }[] };

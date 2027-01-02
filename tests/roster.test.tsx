@@ -113,7 +113,7 @@ describe("the roster page", () => {
   const worker = (id: string, trade: string) => ({ id, worker_code: id.toUpperCase(), full_name: `Name ${id}`, trade, packages: ["lift"], named_employer: "Alpha", payout_company: "Alpha" });
   const row = (id: string, state: "new" | "sent", read: string | null = null) => ({
     worker_id: id, worker_code: id.toUpperCase(), worker_name: `Name ${id}`, trade: "Rigger", state, published_at: null, published_by_name: null, read_at: read, read_on: null,
-    places: [{ id: `p-${id}`, shift: "Day" as const, package_id: "lift", sub_package_id: null, role_id: "rigger", contact: null, note: null }],
+    places: [{ id: `p-${id}`, shift: "Day" as const, shift_id: null, package_id: "lift", sub_package_id: null, role_id: "rigger", contact: null, note: null }],
   });
   const open = (day = "2027-01-05", allCompanies = true) =>
     render(
@@ -122,7 +122,7 @@ describe("the roster page", () => {
           day={day} today="2027-01-05" rows={[row("w1", "new"), row("w2", "sent"), row("w3", "sent", "2027-01-04T10:00:00Z")]}
           week={[{ day: "2027-01-04", workers: 3, to_publish: 2, unread: 0 }, { day: "2027-01-05", workers: 3, to_publish: 1, unread: 1 }, { day: "2027-01-06", workers: 2, to_publish: 2, unread: 0 }]}
           notes={[]} briefings={[]} onLeave={["w5"]} workers={["w1", "w2", "w3", "w4", "w5"].map((w) => worker(w, "Rigger"))}
-          packages={[pkg("lift", "Lifting"), pkg("csa", "CSA")]} subPackages={[{ id: "n", name: "Block N", code: "N", package_id: "csa", is_active: true } as unknown as SubPackage]} trades={[{ id: "rigger", name: "Rigger", is_active: true, created_at: "" }]}
+          packages={[pkg("lift", "Lifting"), pkg("csa", "CSA")]} subPackages={[{ id: "n", name: "Block N", code: "N", package_id: "csa", is_active: true } as unknown as SubPackage]} shifts={[]} trades={[{ id: "rigger", name: "Rigger", is_active: true, created_at: "" }]}
         />
       </AccessProvider>,
     );

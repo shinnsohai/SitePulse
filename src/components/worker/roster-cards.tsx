@@ -34,7 +34,7 @@ function ReadCard({ card, open }: { card: RosterCard; open: boolean }) {
         <CalendarCheck aria-hidden className="size-6 shrink-0" />
         <span className="min-w-0 flex-1">
           <span className="block text-lg font-semibold">{days}</span>
-          <span className="block text-base">{card.places.map((p) => [t(p.shift), p.packageName, p.areaName].filter(Boolean).join(", ")).join("; ")}</span>
+          <span className="block text-base">{card.places.map((p) => [t(p.shift), p.times, p.packageName, p.areaName].filter(Boolean).join(", ")).join("; ")}</span>
         </span>
         <ChevronDown aria-hidden className="size-6 shrink-0 transition-transform group-open:rotate-180" />
       </summary>
@@ -85,7 +85,7 @@ function Places({ places }: { places: RosterCardPlace[] }) {
       {places.map((p, i) => (
         <li key={i} className="space-y-4 py-4 first:pt-0 last:pb-0">
           <dl className="space-y-2 text-lg">
-            <Line label={t("Shift")}>{t(p.shift)}</Line>
+            <Line label={t("Shift")}>{[t(p.shift), p.times].filter(Boolean).join(", ")}</Line>
             {p.site && <Line label={t("Site")}>{p.site}</Line>}
             <Line label={t("Package")}>{p.packageName}</Line>
             {p.areaName && <Line label={t("Area")}>{p.areaName}</Line>}

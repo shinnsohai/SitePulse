@@ -9,6 +9,8 @@ export type Words = { text: string; language: Language };
 /** One place of a day, ready to read. */
 export type RosterCardPlace = {
   shift: Shift;
+  /** "08:00 - 17:00", when the shift has times. */
+  times?: string | null;
   packageName: string;
   site: string | null;
   areaName: string | null;

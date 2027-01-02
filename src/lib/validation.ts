@@ -210,13 +210,53 @@ export const kioskSchema = z.object({
   packages: z.array(z.uuid()).min(1, "Choose at least one package.").max(200),
 });
 export const rosterPlaceSchema = z.object({
-  shift: z.enum(["Day", "Night"], "Choose Day or Night."),
+  /** Day, Night, or the id of a shift with times. */
+  shift: z.union([z.enum(["Day", "Night"]), z.uuid()], "Choose the shift."),
   package_id: z.uuid("Choose the package."),
   sub_package_id: z.union([z.literal(""), z.uuid()]),
   role_id: z.union([z.literal(""), z.uuid()]),
   contact: z.string().trim().max(120, "The contact person is too long."),
   note: z.string().trim().max(300, "The note is too long."),
 });
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter the start and the finish.");
+export const shiftSchema = z.object({
+  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{1,8}$/, "The code needs 1 to 8 letters or numbers, without spaces."),
+  name: z.string().trim().min(1, "Enter the name.").max(80, "The name is too long."),
+  kind: z.enum(["Day", "Night"], "Choose Day or Night."),
+  starts: clock,
+  ends: clock,
+  break_minutes: z.coerce.number("Enter the break in minutes.").int("Enter the break in whole minutes.").min(0, "The break cannot be less than 0.").max(240, "The break can be up to 240 minutes."),
+  is_active: z.boolean(),
+});
+export const patternSchema = z.object({
+  name: z.string().trim().min(1, "Enter the name.").max(80, "The name is too long."),
+  steps: z
+    .array(z.object({ days: z.number("Enter the days of each step.").int().min(1, "Enter the days of each step.").max(92, "A step can have up to 92 days."), on: z.boolean(), shift_id: z.uuid().nullish() }))
+    .min(2, "A pattern needs days on and days off.").max(20, "A pattern can have up to 20 steps."),
+  is_active: z.boolean(),
+});
+export const applyPatternSchema = rosterPlaceSchema.omit({ shift: true, note: true }).extend({
+  pattern_id: z.uuid("Choose the pattern."),
+  begin: z.coerce.number().int().min(1),
+  shift_id: z.union([z.literal(""), z.uuid()]),
+  from: z.iso.date("Choose the first day."),
+  to: z.iso.date("Choose the last day."),
+  replace: z.boolean(),
+});
+export const rosterDaysSchema = z
+  .array(z.object({
+    worker: z.uuid(),
+    day: z.iso.date(),
+    off: z.enum(["Off", "Rest"]).optional(),
+    follow: z.boolean().optional(),
+    places: z
+      .array(z.object({
+        shift: z.enum(["Day", "Night"]), shift_id: z.uuid().optional(), package_id: z.uuid("Choose the package."), sub_package_id: z.uuid().optional(), role_id: z.uuid().optional(),
+        contact: z.string().trim().max(120, "The contact person is too long.").optional(), note: z.string().trim().max(300, "The note is too long.").optional(),
+      }))
+      .max(4).optional(),
+  }))
+  .min(1).max(2000);
 const precautions = z.string().trim().max(1000, "The precautions are too long.");
 export const briefingSchema = z.object({
   place: z.string().trim().max(300, "The place is too long."),

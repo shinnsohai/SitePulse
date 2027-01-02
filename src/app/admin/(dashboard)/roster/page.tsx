@@ -18,7 +18,7 @@ export default async function RosterPage({ searchParams }: { searchParams: Promi
   const { day: asked } = await searchParams;
   const today = sgDate(new Date());
   const day = typeof asked === "string" && isDate(asked) ? asked : today;
-  const [board, week, notes, briefings, leave, workers, { packages, subPackages }, trades] = await Promise.all([
+  const [board, week, notes, briefings, leave, workers, { packages, subPackages }, trades, shifts] = await Promise.all([
     supabase.rpc("roster_board", { p_day: day }),
     supabase.rpc("roster_week", { p_from: mondayOf(day) }),
     supabase.from("roster_notes").select("*").eq("day", day),
@@ -30,14 +30,15 @@ export default async function RosterPage({ searchParams }: { searchParams: Promi
     }),
     loadPackages(),
     loadList("trades"),
+    supabase.from("shifts").select("*").order("code"),
   ]);
-  const error = board.error ?? week.error ?? notes.error ?? briefings.error;
+  const error = board.error ?? week.error ?? notes.error ?? briefings.error ?? shifts.error;
   if (error) throw new Error(`Could not load the roster: ${error.message}`);
   return (
     <RosterManager
       key={day} day={day} today={today} rows={board.data ?? []} week={week.data ?? []} notes={notes.data ?? []} briefings={briefings.data ?? []}
       onLeave={leave.map((l) => l.worker_id)} workers={workers.sort((a, b) => a.full_name.localeCompare(b.full_name))}
-      packages={packages} subPackages={subPackages} trades={trades}
+      packages={packages} subPackages={subPackages} trades={trades} shifts={shifts.data ?? []}
     />
   );
 }

@@ -64,6 +64,11 @@ const ACTIONS: Record<string, [LogType, string]> = {
   ...list("holiday", "a public holiday", "timecard"),
   "roster.published": ["roster", "Published the roster"],
   "roster.note": ["roster", "Changed a note for the day"],
+  "roster.pattern": ["roster", "Gave workers a pattern"],
+  "roster.pattern_filled": ["roster", "Filled patterns further"],
+  "roster.pattern_stopped": ["roster", "Stopped a pattern"],
+  ...list("shift", "a shift", "roster"),
+  ...list("pattern", "a pattern", "roster"),
   "package.briefing": ["roster", "Changed the briefing of a package"],
   "role.confirmed": ["roster", "Confirmed the role of a worker"],
   "leave.approved": ["leave", "Approved leave"],
@@ -159,6 +164,7 @@ const FIELDS: Record<string, string> = {
   nt: "NT", ot: "OT", bonus: "Bonus", sunday: "Sunday", holiday: "Public holiday", client: "Client", claim_sheet: "Claim sheet", price: "Price", month_days: "Days a month", ot_price: "Overtime an hour", sunday_times: "Sunday times", holiday_times: "Public holiday times", night_times: "Night times", night_from: "Night from", night_to: "Night to",
   is_subcontractor: "Subcontractor", worker: "Worker with their own price", number: "Bill number", amount: "Amount", certified: "Certified amount", paid_on: "Paid on", status: "Status",
   ot_code: "Overtime item code", ordered: "Ordered", ot_ordered: "Overtime ordered", used_before: "Used before", ot_used_before: "Overtime used before", from_date: "From", to_date: "To", payroll: "Payroll", unpaid_days: "Unpaid days", merged_into: "Merged into", records_changed: "Attendance records changed",
+  starts: "Start", ends: "Finish", break_minutes: "Break in minutes", steps: "Days",
   records_deleted: "Attendance records deleted",
 };
 
@@ -201,7 +207,7 @@ export function daysWords(days: string[]): string {
 const LIST_PAGES: Record<string, string> = {
   notice: "/admin/notices", package: "/admin/packages", sub_package: "/admin/packages", trade: "/admin/trades", site: "/admin/workers",
   permit: "/admin/workers", ppe_type: "/admin/ppe/types", ppe_sub_type: "/admin/ppe/types", company: "/admin/companies", admin: "/admin/admins", kiosk: "/admin/kiosks",
-  pay_rules: "/admin/pay/rules", claims: "/admin/claims/rates", subs: "/admin/pay/subcontractors/prices", holiday: "/admin/rules", meal_break: "/admin/rules", clock_out_rule: "/admin/rules",
+  shift: "/admin/roster/shifts", pattern: "/admin/roster/shifts", pay_rules: "/admin/pay/rules", claims: "/admin/claims/rates", subs: "/admin/pay/subcontractors/prices", holiday: "/admin/rules", meal_break: "/admin/rules", clock_out_rule: "/admin/rules",
 };
 
 /** Where to look at what an entry is about. */
