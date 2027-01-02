@@ -71,8 +71,8 @@ const ACTIONS: Record<string, [LogType, string]> = {
   "pay.saved": ["pay", "Changed the pay of a worker"],
   "pay.deleted": ["pay", "Deleted pay that had not started"],
   "pay.rest_day": ["pay", "Moved a rest day"],
-  "claims.saved": ["pay", "Changed the claim rates"],
-  "claims.deleted": ["pay", "Deleted a claim rate or client"],
+  "claims.saved": ["pay", "Changed the claim sheets"],
+  "claims.deleted": ["pay", "Deleted from the claim sheets"],
   "claims.role": ["pay", "Changed the role claimed"],
   ...list("worker", "a worker", "worker"),
   "worker.imported": ["worker", "Imported workers from a file"],
@@ -134,7 +134,8 @@ const FIELDS: Record<string, string> = {
   day_hours: "Hours a day", week_hours: "Hours a week", days_per_week: "Days a week", unpaid: "Unpaid days by", over_week: "Overtime over the hours of the week", pay_holidays: "Public holidays paid",
   pay_leave: "Leave paid", annual_first: "Annual leave in the first year", annual_step: "More annual leave each year", annual_max: "Most annual leave", sick_days: "MC days", hospital_days: "Hospital leave days",
   joined_on: "Started work on", annual_days: "Annual leave days", opening_year: "Leave year", carried: "Days carried over", annual_used: "Annual leave used", sick_used: "MC used", hospital_used: "Hospital leave used",
-  nt: "NT", ot: "OT", bonus: "Bonus", sunday: "Sunday", holiday: "Public holiday", client: "Client", payroll: "Payroll", unpaid_days: "Unpaid days", merged_into: "Merged into", records_changed: "Attendance records changed",
+  nt: "NT", ot: "OT", bonus: "Bonus", sunday: "Sunday", holiday: "Public holiday", client: "Client", claim_sheet: "Claim sheet", price: "Price", month_days: "Days a month", ot_price: "Overtime an hour", sunday_times: "Sunday times", holiday_times: "Public holiday times", night_times: "Night times", night_from: "Night from", night_to: "Night to",
+  ot_code: "Overtime item code", ordered: "Ordered", ot_ordered: "Overtime ordered", used_before: "Used before", ot_used_before: "Overtime used before", from_date: "From", to_date: "To", payroll: "Payroll", unpaid_days: "Unpaid days", merged_into: "Merged into", records_changed: "Attendance records changed",
   records_deleted: "Attendance records deleted",
 };
 

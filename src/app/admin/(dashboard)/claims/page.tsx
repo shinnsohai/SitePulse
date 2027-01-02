@@ -7,12 +7,12 @@ import { parseMonth } from "@/lib/month-grid";
 import { FIRST_MONTH } from "@/lib/timecard";
 
 export default async function CostReportPage({ searchParams }: PageProps<"/admin/claims">) {
-  const { supabase } = await requirePayroll();
+  const { supabase, allCompanies } = await requirePayroll();
   await flagMissedClockOuts();
   const params = await searchParams;
   const month = parseMonth(params);
   const until = month < FIRST_MONTH ? null : lastDayOf(month, sgDate(new Date()));
   const setup = await loadClaimSetup(supabase);
   const search = [params.q ?? ""].flat()[0];
-  return <CostReport key={`${month} ${search}`} rows={until ? await loadReport(supabase, month, until, setup) : []} month={month} until={until} roles={setup.roles} search={search} />;
+  return <CostReport key={`${month} ${search}`} rows={until ? await loadReport(supabase, month, until, setup, allCompanies) : []} month={month} until={until} roles={setup.roles} search={search} />;
 }

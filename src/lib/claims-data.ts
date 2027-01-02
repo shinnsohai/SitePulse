@@ -1,35 +1,38 @@
 import "server-only";
 import type { requirePayroll } from "@/lib/admin-auth";
 import { type ReportRow, reportRows } from "@/lib/claims";
-import type { ClaimSetup } from "@/lib/claims-excel";
-import type { ClaimMonth, ClaimRate, LeaveRequest, RestDaySwap, WorkerLeave, WorkerPay } from "@/lib/database.types";
+import { type ClaimFacts, type ClaimItem, claimItems, claimOfDay, Tally, fixedCharges, tallyOf, UNITS, workingDays } from "@/lib/claim-sheets";
+import type { ClaimDay, ClaimSetup } from "@/lib/claims-excel";
+import type { ClaimLine, ClaimMonth, ClaimUse, LeaveRequest, RestDaySwap, WorkerLeave, WorkerPay } from "@/lib/database.types";
 import { addDays } from "@/lib/dates";
 import { fetchAll } from "@/lib/fetch-all";
 import { monthDays } from "@/lib/month-grid";
 import { loadPayRules } from "@/lib/pay-data";
 import { loadList, loadPackages } from "@/lib/reference-data";
+import { FIRST_MONTH } from "@/lib/timecard";
 import { loadHolidays } from "@/lib/timecards";
 
 // Row level security applies: everyone but Super Admins and Payroll admins gets nothing here, and the latter their own workers.
 type Db = Awaited<ReturnType<typeof requirePayroll>>["supabase"];
 
 export async function loadClaimSetup(db: Db): Promise<ClaimSetup> {
-  const [clients, links, rates, { packages }, roles] = await Promise.all([
+  const [clients, sheets, links, lines, { packages }, roles] = await Promise.all([
     db.from("clients").select("*").order("name"),
-    db.from("package_clients").select("*"),
-    fetchAll<ClaimRate>((afterId, limit) => {
-      const query = db.from("claim_rates").select("*");
+    db.from("claim_sheets").select("*").order("name"),
+    db.from("claim_sheet_packages").select("*"),
+    fetchAll<ClaimLine>((afterId, limit) => {
+      const query = db.from("claim_lines").select("*");
       return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
     }),
     loadPackages(),
     loadList("trades"),
   ]);
-  const error = clients.error ?? links.error;
-  if (error) throw new Error(`Could not load the clients: ${error.message}`);
-  const clientOf = new Map(links.data!.map((l) => [l.package_id, l.client_id]));
+  const error = clients.error ?? sheets.error ?? links.error;
+  if (error) throw new Error(`Could not load the claim sheets: ${error.message}`);
+  const sheetOf = new Map(links.data!.map((l) => [l.package_id, l.sheet_id]));
   return {
-    clients: clients.data!, rates, roles: roles.map(({ id, name, is_active }) => ({ id, name, is_active })),
-    packages: packages.map(({ id, code, name, site, is_active }) => ({ id, code, name, site, is_active, client_id: clientOf.get(id) ?? null })),
+    clients: clients.data!, sheets: sheets.data!, lines: lines.sort((a, b) => a.place - b.place), roles: roles.map(({ id, name, is_active }) => ({ id, name, is_active })),
+    packages: packages.map(({ id, code, name, site, is_active }) => ({ id, code, name, site, is_active, sheet_id: sheetOf.get(id) ?? null })),
   };
 }
 
@@ -40,13 +43,16 @@ export function lastDayOf(month: string, today: string): string | null {
   return until < days[0] ? null : until;
 }
 
-export async function loadReport(db: Db, month: string, until: string, setup: ClaimSetup): Promise<ReportRow[]> {
+const loadMonth = (db: Db, first: string) =>
+  fetchAll<ClaimMonth>((afterId, limit) => {
+    const query = db.rpc("claim_month", { p_month: first });
+    return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
+  });
+
+export async function loadReport(db: Db, month: string, until: string, setup: ClaimSetup, withFixed: boolean): Promise<ReportRow[]> {
   const days = monthDays(month);
   const [workers, { sets, items }, holidays, pays, joined, swaps, leave] = await Promise.all([
-    fetchAll<ClaimMonth>((afterId, limit) => {
-      const query = db.rpc("claim_month", { p_month: days[0] });
-      return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
-    }),
+    loadMonth(db, days[0]),
     loadPayRules(db),
     // Leave can start in the month before, so its holidays count too.
     loadHolidays(db, "2026-01-01", "2099-12-31"),
@@ -70,7 +76,62 @@ export async function loadReport(db: Db, month: string, until: string, setup: Cl
   ]);
   return reportRows({
     workers, month: days, until, sets, items, pays, swaps, leave, holidays: new Set(holidays.map((h) => h.day)), joined: new Map(joined.map((l) => [l.worker_id, l.joined_on])),
-    packages: setup.packages, roles: setup.roles, clients: setup.clients, rates: setup.rates,
-    packageClients: setup.packages.flatMap((p) => (p.client_id ? [{ package_id: p.id, client_id: p.client_id }] : [])),
+    packages: setup.packages, roles: setup.roles, clients: setup.clients, sheets: setup.sheets, lines: setup.lines, withFixed,
+    sheetPackages: setup.packages.flatMap((p) => (p.sheet_id ? [{ package_id: p.id, sheet_id: p.sheet_id }] : [])),
+  });
+}
+
+/** A claim sheet's month: what goes on the claim, and what keeps days off it. */
+export type SheetClaim = { id: string; items: ClaimItem[]; days: ClaimDay[]; /** Days that are not settled in the timecards. */ unsettled: number; /** Roles at work without a price, with their days. */ unpriced: { role: string; days: number }[] };
+
+/** Only for admins who see every worker: for the others, the quantities would be too low. */
+export async function loadClaims(db: Db, month: string, until: string, setup: ClaimSetup): Promise<SheetClaim[]> {
+  const days = monthDays(month);
+  const before: string[] = [];
+  for (let m = FIRST_MONTH; m < month; m = addDays(monthDays(m).at(-1)!, 1).slice(0, 7)) before.push(m);
+  const earlier = new Map<string, ClaimUse[]>();
+  const loadUse = async (m: string) => void earlier.set(m, await fetchAll<ClaimUse>((afterId, limit) => {
+    const query = db.rpc("claim_use", { p_month: `${m}-01` });
+    return (afterId ? query.gt("id", afterId) : query).order("id").limit(limit);
+  }));
+  const [workers, holidays] = await Promise.all([loadMonth(db, days[0]), loadHolidays(db, "2026-01-01", "2099-12-31")]);
+  // A few at a time, so that a long contract does not take up the whole database.
+  for (let i = 0; i < before.length; i += 4) await Promise.all(before.slice(i, i + 4).map(loadUse));
+
+  const free = new Set(holidays.map((h) => h.day));
+  const factsOf = (list: string[]): ClaimFacts => ({
+    sheets: setup.sheets, lines: setup.lines, sheetOf: new Map(setup.packages.flatMap((p) => (p.sheet_id ? [[p.id, p.sheet_id] as const] : []))), roles: new Map(setup.roles.map((r) => [r.name, r.id])), holidays: free, workingDays: workingDays(list, free),
+  });
+  const facts = factsOf(days);
+  const codes = new Map(setup.packages.map((p) => [p.id, p.code]));
+  const now = new Tally();
+  now.addFixed(fixedCharges(setup.lines, days, until));
+  const claims = new Map(setup.sheets.map((s) => [s.id, { days: [] as ClaimDay[], unsettled: 0, unpriced: new Map<string, number>() }]));
+  for (const w of workers) {
+    for (const d of w.days) {
+      if (d.day > until) continue;
+      for (const p of claimOfDay(d, facts)) {
+        const claim = p.sheetId && claims.get(p.sheetId);
+        if (!claim) continue;
+        if (p.unsettled) claim.unsettled += 1;
+        else if (!p.line) claim.unpriced.set(p.role ?? "No role", (claim.unpriced.get(p.role ?? "No role") ?? 0) + 1);
+        else {
+          for (const part of p.parts) now.add(p.line, part);
+          const sum = (kind: "normal" | "ot") => p.parts.filter((x) => x.kind === kind).reduce((n, x) => n + x.qty, 0);
+          claim.days.push({
+            day: d.day, code: w.worker_code, worker: w.worker_name, role: p.role ?? "No role", package: codes.get(p.packageId!) ?? "Unknown", unit: UNITS[p.line.basis],
+            qty: Math.round(sum("normal") * 10_000) / 10_000, ot: Math.round(sum("ot") * 100) / 100, amount: Math.round(p.parts.reduce((n, x) => n + x.amount, 0) * 100) / 100,
+          });
+        }
+      }
+    }
+  }
+  const past = before.map((m) => tallyOf(earlier.get(m)!, factsOf(monthDays(m)), monthDays(m), monthDays(m).at(-1)!));
+  return setup.sheets.map((s) => {
+    const c = claims.get(s.id)!;
+    return {
+      id: s.id, items: claimItems(s.id, setup.lines, setup.roles, now, past, days, facts.workingDays), unsettled: c.unsettled, unpriced: [...c.unpriced].map(([role, n]) => ({ role, days: n })),
+      days: c.days.sort((a, b) => a.day.localeCompare(b.day) || a.worker.localeCompare(b.worker, "en", { numeric: true })),
+    };
   });
 }

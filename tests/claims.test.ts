@@ -1,27 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { type ReportInput, rateFor, claimed, reportRows, splitHours, totalOf, totalsBy } from "@/lib/claims";
-import type { ClaimMonth, ClaimRate, PayItem, PayLine, PaySettings, WorkerPay } from "@/lib/database.types";
+import { type ReportInput, reportRows, splitHours, totalOf, totalsBy } from "@/lib/claims";
+import type { ClaimLine, ClaimMonth, PayItem, PayLine, PaySettings, WorkerPay } from "@/lib/database.types";
 import { type CostDay, dailyPay, monthPay, NEW_LINES, NEW_SETTINGS } from "@/lib/pay";
 
-const rate = (more: Partial<ClaimRate>): ClaimRate => ({ id: "r", client_id: "c1", package_id: null, role_id: null, from_date: "2026-12-01", nt: 20, ot: 30, bonus: 35, sunday: 40, holiday: 50, saved_by_name: null, saved_at: "", ...more });
-
-describe("the claim rate of a day", () => {
-  const rates = [rate({ nt: 1 }), rate({ nt: 2, package_id: "p1" }), rate({ nt: 3, role_id: "welder" }), rate({ nt: 4, package_id: "p1", role_id: "welder" }), rate({ nt: 5, package_id: "p1", role_id: "welder", from_date: "2027-02-01" }), rate({ nt: 9, client_id: "c2" })];
-  const nt = (pkg: string, role: string | null, day = "2027-01-05") => rateFor(rates, "c1", pkg, role, day)?.nt;
-  it("is the closest one that has started", () => {
-    expect([nt("p1", "welder"), nt("p2", "welder"), nt("p1", "rigger"), nt("p2", null)]).toEqual([4, 3, 2, 1]);
-    expect(nt("p1", "welder", "2027-02-01")).toBe(5);
-    expect(nt("p1", "welder", "2026-11-30")).toBeUndefined();
-  });
-  it("charges NT, OT and Bonus, or all hours at the Sunday or holiday rate", () => {
-    const h = { nt: 8, ot: 2, bonus: 1, other: 0 };
-    expect(claimed(rate({}), h, false, false)).toBe(8 * 20 + 2 * 30 + 35);
-    expect(claimed(rate({}), h, true, false)).toBe(11 * 40);
-    expect(claimed(rate({}), h, true, true)).toBe(11 * 50);
-    // Empty rates fall back to the one before.
-    expect(claimed(rate({ ot: null, bonus: null, sunday: null }), h, true, false)).toBe(11 * 20);
-    expect(claimed(rate({ bonus: null }), h, false, false)).toBe(8 * 20 + 3 * 30);
-  });
+const line = (more: Partial<ClaimLine>): ClaimLine => ({
+  id: "l", place: 1, sheet_id: "s1", role_id: null, name: null, basis: "hour", price: 20, day_hours: 8, month_days: null, ot_price: 30, sunday_times: null, holiday_times: null, night_times: null, night_from: null, night_to: null,
+  code: null, ot_code: null, ordered: null, ot_ordered: null, used_before: 0, ot_used_before: 0, from_date: "2026-12-01", to_date: null, saved_by_name: null, saved_at: "", ...more,
 });
 
 it("gives the first hours of a day to the first place", () => {
@@ -78,8 +62,8 @@ const day = (d: string, records: ClaimMonth["days"][number]["records"], nt: numb
 const worker = (id: string, days: ClaimMonth["days"]): ClaimMonth => ({ id, worker_code: id.toUpperCase(), worker_name: `Worker ${id}`, company: "Alpha", is_active: true, days });
 const input = (more: Partial<ReportInput>): ReportInput => ({
   workers: [], month: MONTH, until: "2027-01-09", holidays: new Set(["2027-01-01"]), packages: [{ id: "p1", code: "P1", site: "North" }, { id: "p2", code: "P2", site: "South" }],
-  roles: [{ id: "welder", name: "Welder" }, { id: "rigger", name: "Rigger" }], clients: [{ id: "c1", name: "Big Build", created_at: "" }], packageClients: [{ package_id: "p1", client_id: "c1" }],
-  rates: [rate({ role_id: "welder" }), rate({ role_id: "rigger", nt: 15, ot: null, bonus: null, sunday: null, holiday: null })],
+  roles: [{ id: "welder", name: "Welder" }, { id: "rigger", name: "Rigger" }], clients: [{ id: "c1", name: "Big Build", created_at: "" }], sheets: [{ id: "s1", client_id: "c1", name: "BB-01", created_at: "" }], sheetPackages: [{ package_id: "p1", sheet_id: "s1" }],
+  lines: [line({ role_id: "welder" }), line({ id: "l2", role_id: "rigger", price: 15, ot_price: null })], withFixed: true,
   sets: [{ id: "hourly", name: "Hourly", note: null, basis: "hour", is_active: true, created_at: "", versions: [{ id: "v", set_id: "hourly", from_date: "2026-12-01", settings: { ...NEW_SETTINGS, pay_holidays: false }, lines: LINES, saved_by_name: null, saved_at: "" }] }],
   items: ITEMS, pays: [], joined: new Map(), swaps: [], leave: [], ...more,
 });
@@ -104,8 +88,16 @@ describe("the report", () => {
       ],
       pays: [pay("a")],
     }));
-    expect(rows.map((r) => [r.worker, r.problems])).toEqual([["Worker a", ["client"]], ["Worker a", ["rate"]], ["Worker a", ["hours"]], ["Worker b", ["pay"]]]);
+    expect(rows.map((r) => [r.worker, r.problems])).toEqual([["Worker a", ["sheet"]], ["Worker a", ["price"]], ["Worker a", ["hours"]], ["Worker b", ["pay"]]]);
     expect(totalOf(rows)).toMatchObject({ claimed: 0, pay: 0, difference: 0, missing: 4, days: 4, hours: 24 });
+  });
+  it("adds charges without a worker, but not for an admin who sees only some of the workers", () => {
+    const more = { lines: [line({ basis: "fixed", name: "Bins", price: 310 })], until: "2027-01-10" };
+    const rows = reportRows(input(more));
+    expect(rows).toMatchObject([{ day: "2027-01-10", worker: "Bins", off: "Monthly charge", package: "P1", site: "North", client: "Big Build", sheet: "BB-01", pay: 0, problems: [] }]);
+    expect(totalOf(rows)).toMatchObject({ workers: 0, days: 0, claimed: 100, difference: 100 });
+    expect(totalsBy(rows, "worker")[0].name).toBe("Bins");
+    expect(reportRows(input({ ...more, withFixed: false }))).toEqual([]);
   });
   it("still shows what an idle worker costs the company", () => {
     const rows = reportRows(input({ workers: [worker("a", [])], pays: [pay("a", { items: { levy: 620 } })] }));

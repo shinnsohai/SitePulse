@@ -835,20 +835,40 @@ export type WorkerLeave = {
 /** Who is billed for the work. */
 export type Client = { id: string; name: string; created_at: string };
 /** Dollars an hour that a client is charged, from a day on. */
-export type ClaimRate = {
+export type ClaimSheet = { id: string; client_id: string; name: string; created_at: string };
+/** A price on a claim sheet: for a role, or a charge without a worker. */
+export type ClaimLine = {
   id: string;
-  client_id: string;
-  /** Empty: every package of the client. */
-  package_id: string | null;
-  /** Empty: every role without a rate of its own. */
+  /** The order on the sheet. */
+  place: number;
+  sheet_id: string;
+  /** Empty: every role without a line of its own, or a fixed charge. */
   role_id: string | null;
+  /** What the claim calls it. Empty: the name of the role. */
+  name: string | null;
+  basis: "day" | "hour" | "month" | "fixed";
+  price: number;
+  /** Hours after these are overtime. */
+  day_hours: number;
+  /** A monthly price is divided by this for each day worked. Empty: by the working days of the month. */
+  month_days: number | null;
+  /** Dollars an hour. Empty: as a normal hour. */
+  ot_price: number | null;
+  /** Times the normal price. Empty: no difference. */
+  sunday_times: number | null;
+  holiday_times: number | null;
+  night_times: number | null;
+  night_from: string | null;
+  night_to: string | null;
+  code: string | null;
+  ot_code: string | null;
+  ordered: number | null;
+  ot_ordered: number | null;
+  /** Claimed before Site Pulse. */
+  used_before: number;
+  ot_used_before: number;
   from_date: string;
-  nt: number;
-  /** Empty: OT as NT, Bonus as OT, and a Sunday or public holiday as any other day. */
-  ot: number | null;
-  bonus: number | null;
-  sunday: number | null;
-  holiday: number | null;
+  to_date: string | null;
   saved_by_name: string | null;
   saved_at: string;
 };
@@ -861,9 +881,11 @@ export type ClaimMonth = {
   company: string | null;
   is_active: boolean;
   days: (Pick<TimecardDay, "day" | "state" | "nt" | "ot" | "bonus" | "other"> & {
-    records: { id: string; package_id: string | null; role: string | null; night: boolean; /** Empty while a clock-out is missing. */ hours: number | null }[];
+    records: { id: string; package_id: string | null; role: string | null; night: boolean; /** Empty while a clock-out is missing. */ hours: number | null; /** When the hours start and end. */ from?: string | null; until?: string | null }[];
   })[];
 };
+/** A day that is the same for several workers, without their names. See claim_use in the database. */
+export type ClaimUse = { id: string; workers: number; day: Omit<ClaimMonth["days"][number], "records"> & { records: Omit<ClaimMonth["days"][number]["records"][number], "id">[] } };
 export type RestDaySwap = { id: string; worker_id: string; from_day: string; to_day: string; saved_by_name: string | null };
 /** What a leave balance is worked out from. */
 export type LeaveFacts = WorkerLeave & {
@@ -941,8 +963,9 @@ export type Database = {
       worker_leave: Table<WorkerLeave, never>;
       rest_day_swaps: Table<RestDaySwap, never>;
       clients: Table<Client, never>;
-      package_clients: Table<{ package_id: string; client_id: string }, never>;
-      claim_rates: Table<ClaimRate, never>;
+      claim_sheets: Table<ClaimSheet, never>;
+      claim_sheet_packages: Table<{ package_id: string; sheet_id: string }, never>;
+      claim_lines: Table<ClaimLine, never>;
       held_clockings: Table<HeldClocking, "key" | "worker_id" | "side" | "at" | "reason">;
       kiosks: Table<Kiosk, "code" | "name" | "pass_hash">;
       kiosk_packages: Table<{ kiosk_id: string; package_id: string }, "kiosk_id" | "package_id">;
@@ -1046,8 +1069,10 @@ export type Database = {
       delete_pay_rules: { Args: { p_set: string; p_from?: string }; Returns: undefined };
       delete_pay_item: { Args: { p_item: string }; Returns: undefined };
       save_worker_pay: { Args: { p_rows: unknown; p_reason?: string }; Returns: number };
-      save_claims: { Args: { p_clients: unknown; p_packages: unknown; p_rates: unknown }; Returns: number };
-      delete_claim_rate: { Args: { p_id: string }; Returns: undefined };
+      save_claim_sheets: { Args: { p_clients: unknown; p_sheets: unknown; p_packages: unknown; p_lines: unknown }; Returns: number };
+      delete_claim_line: { Args: { p_id: string }; Returns: undefined };
+      delete_claim_sheet: { Args: { p_id: string }; Returns: undefined };
+      claim_use: { Args: { p_month: string }; Returns: ClaimUse[] };
       delete_client: { Args: { p_id: string }; Returns: undefined };
       set_claim_role: { Args: { p_logs: string[]; p_role: string }; Returns: undefined };
       claim_month: { Args: { p_month: string }; Returns: ClaimMonth[] };

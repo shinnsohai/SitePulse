@@ -13,19 +13,19 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { difference, type Group, GROUPS, hoursOf, nameIn, type Problem, PROBLEMS, type ReportRow, type Total, totalOf, totalsBy } from "@/lib/claims";
+import { difference, type Group, GROUPS, hoursOf, nameIn, NO_SHEET, type Problem, PROBLEMS, type ReportRow, type Total, totalOf, totalsBy } from "@/lib/claims";
 import { reportSheets } from "@/lib/claims-excel";
 import { formatDate, formatDay, monthName } from "@/lib/dates";
 import { money } from "@/lib/pay";
 import { cn } from "@/lib/utils";
 
 type Props = { rows: ReportRow[]; month: string; /** The last day in the report. Null: no day is over yet. */ until: string | null; roles: { id: string; name: string; is_active: boolean }[]; search: string };
-const FILTERS = ["site", "package", "role", "client", "company"] as const;
-const LABELS = { site: ["Site", "All sites"], package: ["Package", "All packages"], role: ["Role", "All roles"], client: ["Client", "All clients"], company: ["Worker's company", "All companies"] } as const;
+const FILTERS = ["site", "package", "role", "client", "sheet", "company"] as const;
+const LABELS = { site: ["Site", "All sites"], package: ["Package", "All packages"], role: ["Role", "All roles"], client: ["Client", "All clients"], sheet: ["Claim sheet", "All claim sheets"], company: ["Worker's company", "All companies"] } as const;
 const PER_PAGE = 50;
 /** Where to put right what is missing. */
 const FIX: Record<Problem, [string, string]> = {
-  hours: ["/admin/timecards", "Settle them in Timecards"], client: ["/admin/claims/rates", "Choose the client"], rate: ["/admin/claims/rates", "Enter the rate"], pay: ["/admin/pay/workers", "Enter the pay"],
+  hours: ["/admin/timecards", "Settle them in Timecards"], sheet: ["/admin/claims/rates", "Choose the claim sheet"], price: ["/admin/claims/rates", "Enter the price"], pay: ["/admin/pay/workers", "Enter the pay"],
 };
 const num = (n: number) => (Math.round(n * 100) / 100).toLocaleString("en-SG");
 const count = (n: number, one: string) => `${n.toLocaleString("en-SG")} ${one}${n === 1 ? "" : "s"}`;
@@ -33,7 +33,7 @@ const count = (n: number, one: string) => `${n.toLocaleString("en-SG")} ${one}${
 export function CostReport({ rows, month, until, roles, search: first }: Props) {
   const [view, setView] = useState<Group | "days">("days");
   const [search, setSearch] = useState(first);
-  const [chosen, setChosen] = useState<Record<(typeof FILTERS)[number], string[]>>({ site: [], package: [], role: [], client: [], company: [] });
+  const [chosen, setChosen] = useState<Record<(typeof FILTERS)[number], string[]>>({ site: [], package: [], role: [], client: [], sheet: [], company: [] });
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -74,7 +74,7 @@ export function CostReport({ rows, month, until, roles, search: first }: Props) 
             <div className="w-40"><Field label="From" type="date" min={`${month}-01`} max={until} value={from} onChange={(e) => setFrom(e.target.value)} /></div>
             <div className="w-40"><Field label="To" type="date" min={from || `${month}-01`} max={until} value={to} onChange={(e) => setTo(e.target.value)} /></div>
             {FILTERS.map((f) => <MultiSelect key={f} label={LABELS[f][0]} all={LABELS[f][1]} className={SHORT} options={options[f]} value={chosen[f]} onChange={(v) => setChosen({ ...chosen, [f]: v })} />)}
-            {narrowed && <Button variant="ghost" onClick={() => { setSearch(""); setFrom(""); setTo(""); setChosen({ site: [], package: [], role: [], client: [], company: [] }); }}>Clear</Button>}
+            {narrowed && <Button variant="ghost" onClick={() => { setSearch(""); setFrom(""); setTo(""); setChosen({ site: [], package: [], role: [], client: [], sheet: [], company: [] }); }}>Clear</Button>}
             <ExcelDownload name={`cost-report-${month}`} of="worker" count={total.workers} disabled={shown.length === 0} sheets={() => reportSheets(shown)} />
           </div>
 
@@ -119,6 +119,7 @@ export function CostReport({ rows, month, until, roles, search: first }: Props) 
             <li>A monthly salary is spread over the working days of the month. Monthly allowances and company costs are spread over the days worked.</li>
             <li>Paid MC, leave and public holidays have pay but no claim, so they show as a minus.</li>
             <li>A top-up to the minimum hours only counts once the month is over. The employer&apos;s CPF is not included.</li>
+            <li>Claims follow the claim sheet of the package: the first hours of a day at the normal price, and the hours after that as overtime.</li>
             <li>&ldquo;Other&rdquo; hours of a timecard count at the normal rate.</li>
           </ul>
         </>
@@ -146,10 +147,10 @@ const Days = ({ rows, onEdit }: { rows: ReportRow[]; onEdit: (row: ReportRow) =>
       {rows.map((r) => (
         <TableRow key={r.key}>
           <TableCell className="whitespace-nowrap">{formatDay(r.day)}</TableCell>
-          <TableCell><p className="font-medium">{r.worker}</p><p className="text-muted-foreground">{r.code}, {r.company}</p></TableCell>
+          <TableCell><p className="font-medium">{r.worker}</p>{r.code && <p className="text-muted-foreground">{r.code}, {r.company}</p>}</TableCell>
           {r.off ? <TableCell colSpan={2}><Badge variant="secondary">{r.off}</Badge></TableCell> : (
             <>
-              <TableCell>{r.package}<p className="text-muted-foreground">{r.site}, {r.client}</p></TableCell>
+              <TableCell className="min-w-40 whitespace-normal">{r.package}<p className="text-muted-foreground">{[r.site, r.client, r.sheet !== NO_SHEET && r.sheet].filter(Boolean).join(", ")}</p></TableCell>
               <TableCell className="whitespace-nowrap">{r.role}<Button variant="ghost" size="sm" aria-label={`Change the role of ${r.worker} on ${formatDay(r.day)}`} onClick={() => onEdit(r)}><Pencil aria-hidden /></Button></TableCell>
             </>
           )}
@@ -158,7 +159,8 @@ const Days = ({ rows, onEdit }: { rows: ReportRow[]; onEdit: (row: ReportRow) =>
             <p className="text-muted-foreground">{([["NT", r.hours.nt], ["OT", r.hours.ot], ["Bonus", r.hours.bonus], ["Other", r.hours.other]] as const).filter(([, h]) => h !== 0).map(([name, h]) => `${name} ${num(h)}`).join(", ")}</p>
             {r.problems.map((p) => <Badge key={p} variant="outline" className="mr-1">{PROBLEMS[p]}</Badge>)}
           </TableCell>
-          <Money>{r.claimed}</Money><Money>{r.pay}</Money><Money>{r.cost}</Money><Money strong>{r.problems.length > 0 ? null : difference(r)}</Money>
+          <TableCell className="text-right tabular-nums">{r.claimed === null ? <span className="text-muted-foreground" aria-label="Missing">–</span> : money(r.claimed)}{r.parts.map((p) => <p key={`${p.kind} ${p.why}`} className="text-xs whitespace-nowrap text-muted-foreground">{num(p.hours)} h{p.kind === "ot" && " overtime"}{p.why && `, ${p.why}`}</p>)}</TableCell>
+          <Money>{r.pay}</Money><Money>{r.cost}</Money><Money strong>{r.problems.length > 0 ? null : difference(r)}</Money>
         </TableRow>
       ))}
     </TableBody>

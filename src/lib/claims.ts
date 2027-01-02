@@ -1,43 +1,26 @@
-import type { ClaimMonth, ClaimRate, Client, LeaveKind, LeaveRequest, PayItem, RestDaySwap, WorkerPay } from "@/lib/database.types";
+import { type ClaimFacts, claimOfDay, fixedCharges, type Part, workingDays } from "@/lib/claim-sheets";
+import type { ClaimLine, ClaimMonth, ClaimSheet, Client, LeaveKind, LeaveRequest, PayItem, RestDaySwap, WorkerPay } from "@/lib/database.types";
 import { isRestDay, workingDaysOf } from "@/lib/leave-balance";
 import { type CostDay, currentOr, dailyPay, type DayKind, inForce } from "@/lib/pay";
 import type { PaySet } from "@/lib/pay-excel";
 
 // The boss's report: what each worker was charged for and what they cost, for every day and place.
 
-export type RateValues = Pick<ClaimRate, "nt" | "ot" | "bonus" | "sunday" | "holiday">;
-type RateKey = Pick<ClaimRate, "client_id" | "package_id" | "role_id" | "from_date">;
-
-/** The rate for a role on a day. The closest one counts: package and role, then role, then package, then everything of the client. */
-export function rateFor<T extends RateKey>(rates: T[], clientId: string, packageId: string, roleId: string | null, day: string): T | undefined {
-  const mine = rates.filter((r) => r.client_id === clientId && (r.package_id === null || r.package_id === packageId) && (r.role_id === null || r.role_id === roleId) && r.from_date <= day);
-  const closeness = (r: T) => (r.role_id ? 2 : 0) + (r.package_id ? 1 : 0);
-  const best = Math.max(...mine.map(closeness));
-  return inForce(mine.filter((r) => closeness(r) === best), day);
-}
-
 export type Hours = { nt: number; ot: number; bonus: number; other: number };
-/** What a client is charged for these hours. On a Sunday or public holiday with a rate of its own, all hours get that rate. */
-export function claimed(rate: RateValues, h: Hours, sunday: boolean, holiday: boolean): number {
-  const special = (holiday ? rate.holiday : null) ?? (sunday ? rate.sunday : null);
-  const nt = Number(special ?? rate.nt);
-  const ot = Number(special ?? rate.ot ?? rate.nt);
-  const bonus = Number(special ?? rate.bonus ?? rate.ot ?? rate.nt);
-  return h.nt * nt + h.ot * ot + h.bonus * bonus + h.other * nt;
-}
 
 export const PROBLEMS = {
   hours: "Hours not settled",
-  client: "Package has no client",
-  rate: "No claim rate",
+  sheet: "Package has no claim sheet",
+  price: "Role has no price",
   pay: "No pay set",
 } as const;
 export type Problem = keyof typeof PROBLEMS;
 
-/** One worker at one place in one role on one day, or a day that is paid without work. */
+/** One worker at one place in one role on one day, a day that is paid without work, or a charge without a worker. */
 export type ReportRow = {
   key: string;
   day: string;
+  /** Empty for a charge without a worker. */
   workerId: string;
   code: string;
   worker: string;
@@ -46,9 +29,12 @@ export type ReportRow = {
   package: string;
   role: string;
   client: string;
-  /** Why there is nothing to claim: "MC", "Public holiday". Empty for work. */
+  sheet: string;
+  /** Why it is no work: "MC", "Public holiday", "Monthly charge". Empty for work. */
   off: string | null;
   hours: Hours;
+  /** What the claim is made of. */
+  parts: Part[];
   claimed: number | null;
   pay: number | null;
   cost: number;
@@ -60,6 +46,8 @@ export type ReportRow = {
 
 export const NOWHERE = "Not at a site";
 export const NO_CLIENT = "No client";
+export const NO_SHEET = "No claim sheet";
+const SEVERAL = "Several packages";
 const NO_ROLE = "No role";
 const NO_COMPANY_NAME = "No company";
 
@@ -73,8 +61,11 @@ export type ReportInput = {
   packages: { id: string; code: string; site: string | null }[];
   roles: { id: string; name: string }[];
   clients: Client[];
-  packageClients: { package_id: string; client_id: string }[];
-  rates: ClaimRate[];
+  sheets: ClaimSheet[];
+  sheetPackages: { package_id: string; sheet_id: string }[];
+  lines: ClaimLine[];
+  /** Charges without a worker. Left out for an admin who sees only some of the workers. */
+  withFixed: boolean;
   sets: PaySet[];
   items: PayItem[];
   pays: WorkerPay[];
@@ -85,7 +76,6 @@ export type ReportInput = {
 };
 
 const round = (n: number) => Math.round(n * 100) / 100;
-const isSunday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay() === 0;
 
 /** Gives the NT, OT and Bonus of a day to its places in the order worked: the first hours are NT, wherever they were. */
 export function splitHours(total: Hours, parts: number[]): Hours[] {
@@ -104,9 +94,16 @@ export function splitHours(total: Hours, parts: number[]): Hours[] {
 export function reportRows(input: ReportInput): ReportRow[] {
   const { month, until, holidays } = input;
   const packages = new Map(input.packages.map((p) => [p.id, p]));
-  const roles = new Map(input.roles.map((r) => [r.name, r.id]));
   const clients = new Map(input.clients.map((c) => [c.id, c.name]));
-  const clientOf = new Map(input.packageClients.map((p) => [p.package_id, p.client_id]));
+  const sheetsById = new Map(input.sheets.map((s) => [s.id, s]));
+  const facts: ClaimFacts = {
+    sheets: input.sheets, lines: input.lines, sheetOf: new Map(input.sheetPackages.map((p) => [p.package_id, p.sheet_id])), roles: new Map(input.roles.map((r) => [r.name, r.id])), holidays,
+    workingDays: workingDays(month, holidays),
+  };
+  const billed = (sheetId: string | undefined) => {
+    const sheet = sheetId ? sheetsById.get(sheetId) : undefined;
+    return { sheet: sheet?.name ?? NO_SHEET, client: (sheet && clients.get(sheet.client_id)) ?? NO_CLIENT };
+  };
   const sets = new Map(input.sets.map((s) => [s.id, s]));
   const paysOf = Map.groupBy(input.pays, (p) => p.worker_id);
   const swapsOf = Map.groupBy(input.swaps, (s) => s.worker_id);
@@ -158,48 +155,52 @@ export function reportRows(input: ReportInput): ReportRow[] {
         if (!money && other === 0) continue;
         const leave = away.get(d.day);
         rows.push({
-          ...base, key: `${w.id} ${d.day}`, site: NOWHERE, package: NOWHERE, role: NO_ROLE, client: NO_CLIENT, logs: [],
+          ...base, key: `${w.id} ${d.day}`, site: NOWHERE, package: NOWHERE, role: NO_ROLE, client: NO_CLIENT, sheet: NO_SHEET, logs: [], parts: [],
           off: other !== 0 ? "Other hours" : leave ? `${leave.kind}${leave.paid ? "" : ", unpaid"}` : d.kind === "Public holiday" ? "Public holiday" : "No work",
           hours: { nt: 0, ot: 0, bonus: 0, other }, claimed: 0, pay: money?.pay ?? null, cost: money?.cost ?? 0, problems: money && money.pay !== null ? [] : ["pay"],
         });
         continue;
       }
       // Records at the same place in the same role are one row.
-      const places = [...Map.groupBy(r.records, (x) => `${x.package_id} ${x.role}`).values()];
-      const parts = places.map((p) => p.reduce((sum, x) => sum + Number(x.hours ?? 0), 0));
-      const whole = parts.reduce((a, b) => a + b, 0);
-      const hours = splitHours({ nt: Number(r.nt ?? 0), ot: Number(r.ot ?? 0), bonus: Number(r.bonus ?? 0), other: d.other ?? 0 }, parts);
-      places.forEach((records, i) => {
-        const { package_id: packageId, role } = records[0];
-        const place = packageId ? packages.get(packageId) : undefined;
-        const clientId = packageId ? clientOf.get(packageId) : undefined;
-        const rate = clientId && packageId ? rateFor(input.rates, clientId, packageId, (role && roles.get(role)) || null, d.day) : undefined;
-        const share = whole > 0 ? parts[i] / whole : 1 / places.length;
-        const pay = d.unsettled || !money || money.pay === null ? null : money.pay * share;
+      const places = claimOfDay(r, facts);
+      const hours = splitHours({ nt: Number(r.nt ?? 0), ot: Number(r.ot ?? 0), bonus: Number(r.bonus ?? 0), other: d.other ?? 0 }, places.map((p) => p.share));
+      places.forEach((p, i) => {
+        const place = p.packageId ? packages.get(p.packageId) : undefined;
         const problems: Problem[] = [];
         if (d.unsettled) problems.push("hours");
-        if (!clientId) problems.push("client");
-        else if (!rate) problems.push("rate");
+        if (!p.sheetId) problems.push("sheet");
+        else if (!p.line) problems.push("price");
         if (!money || money.pay === null) problems.push("pay");
         rows.push({
-          ...base, key: `${w.id} ${d.day} ${i}`, site: place?.site || "No site", package: place?.code ?? "Unknown", role: role ?? NO_ROLE, client: (clientId && clients.get(clientId)) || NO_CLIENT,
-          off: null, hours: hours[i], claimed: rate && !d.unsettled ? claimed(rate, hours[i], isSunday(d.day), holidays.has(d.day)) : null, pay, cost: (money?.cost ?? 0) * share, problems, logs: records.map((x) => x.id),
+          ...base, ...billed(p.sheetId), key: `${w.id} ${d.day} ${i}`, site: place?.site || "No site", package: place?.code ?? "Unknown", role: p.role ?? NO_ROLE,
+          off: null, hours: hours[i], parts: p.parts, claimed: p.line && !d.unsettled ? p.parts.reduce((sum, x) => sum + x.amount, 0) : null,
+          pay: d.unsettled || !money || money.pay === null ? null : money.pay * p.share, cost: (money?.cost ?? 0) * p.share, problems, logs: p.records.map((x) => r.records[x].id),
         });
       });
     }
+  }
+
+  for (const c of input.withFixed ? fixedCharges(input.lines, month, until) : []) {
+    const at = input.sheetPackages.filter((p) => p.sheet_id === c.line.sheet_id).flatMap((p) => packages.get(p.package_id) ?? []);
+    const sites = new Set(at.map((p) => p.site || "No site"));
+    rows.push({
+      ...billed(c.line.sheet_id), key: c.line.id, day: c.last, workerId: "", code: "", worker: c.line.name!, company: NO_COMPANY_NAME, role: NO_ROLE,
+      site: sites.size === 1 ? [...sites][0] : sites.size ? "Several sites" : NOWHERE, package: at.length === 1 ? at[0].code : at.length ? SEVERAL : NOWHERE, off: "Monthly charge",
+      hours: { nt: 0, ot: 0, bonus: 0, other: 0 }, parts: [], claimed: c.amount, pay: 0, cost: 0, problems: [], logs: [],
+    });
   }
   return rows;
 }
 
 // --------------------------------------------------------------------- adding up
 
-export const GROUPS = { worker: "Worker", site: "Site", package: "Package", role: "Role", client: "Client", company: "Worker's company" } as const;
+export const GROUPS = { worker: "Worker", site: "Site", package: "Package", role: "Role", client: "Client", sheet: "Claim sheet", company: "Worker's company" } as const;
 export type Group = keyof typeof GROUPS;
 export type Total = { name: string; /** Different workers, and their days of work. */ workers: number; days: number; hours: number; claimed: number; pay: number; cost: number; difference: number; /** Rows that are not in the money. */ missing: number };
 
 export const difference = (r: Pick<ReportRow, "claimed" | "pay" | "cost">) => (r.claimed === null || r.pay === null ? null : r.claimed - r.pay - r.cost);
 export const hoursOf = (h: Hours) => h.nt + h.ot + h.bonus + h.other;
-export const nameIn = (r: ReportRow, group: Group) => (group === "worker" ? `${r.worker} (${r.code})` : r[group]);
+export const nameIn = (r: ReportRow, group: Group) => (group !== "worker" ? r[group] : r.code ? `${r.worker} (${r.code})` : r.worker);
 
 /** Rows with a problem count in the days and hours, but not in the money: half a sum would look like a profit or a loss. */
 export function totalOf(rows: ReportRow[], name = "Total"): Total {
@@ -207,7 +208,7 @@ export function totalOf(rows: ReportRow[], name = "Total"): Total {
   const workers = new Set<string>();
   const days = new Set<string>();
   for (const r of rows) {
-    workers.add(r.workerId);
+    if (r.workerId) workers.add(r.workerId);
     if (r.off === null) days.add(`${r.workerId} ${r.day}`);
     t.hours += hoursOf(r.hours);
     if (r.problems.length > 0) t.missing += 1;

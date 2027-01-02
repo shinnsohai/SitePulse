@@ -8,9 +8,9 @@ import { requireAdmin } from "@/lib/admin-auth";
 import { CERTIFICATE_BUCKET } from "@/lib/supabase/service";
 
 /** Before a file is saved in the browser. Without an entry there is no file. */
-export async function recordExport(file: string, count: number, of: "worker" | "rule set" | "claim rate" = "worker"): Promise<ActionResult> {
+export async function recordExport(file: string, count: number, of: "worker" | "rule set" | "price" | "item" = "worker"): Promise<ActionResult> {
   const admin = await requireAdmin();
-  const parsed = z.object({ file: z.string().trim().min(1).max(120), count: z.number().int().min(0).max(1_000_000), of: z.enum(["worker", "rule set", "claim rate"]) }).safeParse({ file, count, of });
+  const parsed = z.object({ file: z.string().trim().min(1).max(120), count: z.number().int().min(0).max(1_000_000), of: z.enum(["worker", "rule set", "price", "item"]) }).safeParse({ file, count, of });
   if (!parsed.success) return invalid(parsed.error);
   const kept = await logEvent(admin.id, "export.made", `${parsed.data.file}, ${parsed.data.count} ${parsed.data.of}${parsed.data.count === 1 ? "" : "s"}`);
   return kept ? { ok: true } : { ok: false, error: "The export could not be written in the logs, so no file was made. Try again." };

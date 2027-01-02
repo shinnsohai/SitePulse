@@ -16,20 +16,28 @@ const done = (): ActionResult => {
   return { ok: true };
 };
 
-/** Saves clients, the client of packages, and claim rates: all of it, or nothing. */
+/** Saves clients, claim sheets, the sheet of packages, and prices: all of it, or nothing. */
 export async function saveClaims(input: Partial<ClaimsInput>): Promise<ActionResult> {
   const { supabase } = await requirePayroll();
-  const parsed = claimsSchema.safeParse({ clients: [], packages: [], rates: [], ...input });
+  const parsed = claimsSchema.safeParse({ clients: [], sheets: [], packages: [], lines: [], ...input });
   if (!parsed.success) return invalid(parsed.error);
-  const { clients, packages, rates } = parsed.data;
-  const { error } = await supabase.rpc("save_claims", { p_clients: clients, p_packages: packages, p_rates: rates });
+  const { clients, sheets, packages, lines } = parsed.data;
+  const { error } = await supabase.rpc("save_claim_sheets", { p_clients: clients, p_sheets: sheets, p_packages: packages, p_lines: lines });
+  if (error?.code === "23505") return { ok: false, error: lines.length > 0 ? "This sheet already has a price for that role or charge from that day. Change that one, or choose another day." : "This name is already used. Choose another." };
   return error ? refused(error) : done();
 }
 
-export async function deleteClaimRate(rateId: string): Promise<ActionResult> {
+export async function deleteClaimLine(lineId: string): Promise<ActionResult> {
   const { supabase } = await requirePayroll();
-  if (!id.safeParse(rateId).success) return UNKNOWN;
-  const { error } = await supabase.rpc("delete_claim_rate", { p_id: rateId });
+  if (!id.safeParse(lineId).success) return UNKNOWN;
+  const { error } = await supabase.rpc("delete_claim_line", { p_id: lineId });
+  return error ? refused(error) : done();
+}
+
+export async function deleteClaimSheet(sheetId: string): Promise<ActionResult> {
+  const { supabase } = await requirePayroll();
+  if (!id.safeParse(sheetId).success) return UNKNOWN;
+  const { error } = await supabase.rpc("delete_claim_sheet", { p_id: sheetId });
   return error ? refused(error) : done();
 }
 

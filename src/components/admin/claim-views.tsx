@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import { ViewLinks } from "@/components/admin/view-switch";
 
-const VIEWS = [{ label: "Cost report", href: "/admin/claims" }, { label: "Claim rates", href: "/admin/claims/rates" }];
+const VIEWS = [{ label: "Cost report", href: "/admin/claims" }, { label: "Monthly claim", href: "/admin/claims/monthly" }, { label: "Claim sheets", href: "/admin/claims/rates" }];
 
 export function ClaimViews() {
   const path = usePathname();

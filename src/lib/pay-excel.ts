@@ -6,7 +6,7 @@ import { type PayItemInput, payItemSchema, paySetSchema, type PaySetInput, plain
 // The two Excel files. Everything works on plain tables, header row first; table-file.ts reads and writes the files.
 
 export type Cell = string | number | boolean | Date | null;
-export type Sheets = { sheet: string; data: Cell[][] }[];
+export type Sheets = { sheet: string; /** Rows above the header. */ title?: Cell[][]; data: Cell[][] }[];
 export type PaySet = PayRuleSet & { versions: PayVersion[] };
 
 const yes = (b: boolean) => (b ? "Yes" : "No");
