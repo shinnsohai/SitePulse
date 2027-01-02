@@ -19,11 +19,12 @@ import { formatDate } from "@/lib/dates";
 import { FIRST_PAY_DAY, money } from "@/lib/pay";
 
 type DialogState =
-  | { name: "client"; client: Client | null }
+  | { name: "client"; client: Client | null; /** The package to bill to the new client. */ pkg?: ClaimSetup["packages"][number]; /** Go on to the first rate after this. */ thenRate?: boolean }
   | { name: "rate"; rate: ClaimRate | null }
   | { name: "delete"; title: string; words: string; run: () => ReturnType<typeof deleteClient> }
   | { name: "upload" }
   | null;
+const NEW = "new";
 const FIELDS = Object.keys(RATE_FIELDS) as RateField[];
 
 export function ClaimRatesManager({ setup, today }: { setup: ClaimSetup; today: string }) {
@@ -51,7 +52,7 @@ export function ClaimRatesManager({ setup, today }: { setup: ClaimSetup; today: 
       </p>
       <SharedListNote />
       <div className="flex flex-wrap gap-2">
-        {canEdit && <Button disabled={clients.length === 0} onClick={() => setOpen({ name: "rate", rate: null })}><Plus aria-hidden /> Add a rate</Button>}
+        {canEdit && <Button onClick={() => setOpen(clients.length === 0 ? { name: "client", client: null, thenRate: true } : { name: "rate", rate: null })}><Plus aria-hidden /> Add a rate</Button>}
         <ExcelDownload name="claim-rates" count={rates.length} of="claim rate" sheets={() => rateSheets(setup)} />
         {canEdit && <Button variant="outline" onClick={() => setOpen({ name: "upload" })}><Upload aria-hidden /> Upload Excel</Button>}
       </div>
@@ -60,7 +61,7 @@ export function ClaimRatesManager({ setup, today }: { setup: ClaimSetup; today: 
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold">Clients and their packages</h2>
-            <p className="text-muted-foreground">{clients.length === 0 ? "Start by adding the clients you bill." : without > 0 ? `${without} ${without === 1 ? "package has" : "packages have"} no client yet, so nothing can be claimed there.` : "Every package has a client."}</p>
+            <p className="text-muted-foreground">{clients.length === 0 ? "Start by adding the clients you bill, here or from the list of a package." : without > 0 ? `${without} ${without === 1 ? "package has" : "packages have"} no client yet, so nothing can be claimed there.` : "Every package has a client."}</p>
           </div>
           {canEdit && <Button variant="outline" onClick={() => setOpen({ name: "client", client: null })}><Plus aria-hidden /> Add a client</Button>}
         </div>
@@ -84,11 +85,12 @@ export function ClaimRatesManager({ setup, today }: { setup: ClaimSetup; today: 
             <li key={p.id} className="space-y-2 rounded-lg border p-3">
               <p className="font-medium">{p.code}<span className="block font-normal text-muted-foreground">{[p.name, p.site].filter(Boolean).join(", ")}</span></p>
               <NativeSelect
-                aria-label={`Client of ${p.code}`} disabled={!canEdit || pending || clients.length === 0} value={p.client_id ?? ""}
-                onChange={(e) => { const name = client(e.target.value) ?? null; run(() => saveClaims({ packages: [{ package_id: p.id, client: name }] }), name ? `${p.code} is billed to ${name}` : `${p.code} has no client`); }}
+                aria-label={`Client of ${p.code}`} disabled={!canEdit || pending} value={p.client_id ?? ""}
+                onChange={(e) => { if (e.target.value === NEW) return setOpen({ name: "client", client: null, pkg: p }); const name = client(e.target.value) ?? null; run(() => saveClaims({ packages: [{ package_id: p.id, client: name }] }), name ? `${p.code} is billed to ${name}` : `${p.code} has no client`); }}
               >
                 <option value="">No client</option>
                 {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                {canEdit && <option value={NEW}>+ New client</option>}
               </NativeSelect>
             </li>
           ))}
@@ -106,7 +108,7 @@ export function ClaimRatesManager({ setup, today }: { setup: ClaimSetup; today: 
             <MultiSelect label="Client" all="All clients" className={SHORT} options={clients.map((c) => ({ value: c.id, label: c.name }))} value={only} onChange={setOnly} />
           </div>
         </div>
-        {shown.length === 0 ? <p className="text-muted-foreground">No claim rates yet. {clients.length === 0 ? "Add a client first." : "Add one here, or fill in the Excel file."}</p> : (
+        {shown.length === 0 ? <p className="text-muted-foreground">No claim rates yet. Add one here, or fill in the Excel file.</p> : (
           <Table>
             <TableHeader><TableRow><TableHead>Client</TableHead><TableHead>Package</TableHead><TableHead>Role</TableHead><TableHead>From</TableHead>{FIELDS.map((f) => <TableHead key={f} className="text-right">{RATE_FIELDS[f]}</TableHead>)}<TableHead /></TableRow></TableHeader>
             <TableBody>
@@ -143,13 +145,18 @@ export function ClaimRatesManager({ setup, today }: { setup: ClaimSetup; today: 
 
       {open?.name === "client" && (
         <FormDialog
-          title={open.client ? `Rename ${open.client.name}` : "Add a client"} submitLabel="Save" pending={pending} onClose={close}
-          onSubmit={(v) => run(() => saveClaims({ clients: [{ ...(open.client && { id: open.client.id }), name: v.name }] }), "Client saved", close)}
+          title={open.client ? `Rename ${open.client.name}` : "Add a client"} submitLabel={open.thenRate ? "Save and go on" : "Save"} pending={pending} onClose={close}
+          description={open.thenRate ? "A rate belongs to a client, so add the first client you bill. The rate comes next." : open.pkg && `${open.pkg.code} will be billed to this client.`}
+          onSubmit={(v) => run(
+            () => saveClaims({ clients: [{ ...(open.client && { id: open.client.id }), name: v.name }], ...(open.pkg && { packages: [{ package_id: open.pkg.id, client: v.name }] }) }),
+            open.pkg ? `${open.pkg.code} is billed to ${v.name}` : "Client saved",
+            () => setOpen(open.thenRate ? { name: "rate", rate: null } : null),
+          )}
         >
           <Field label="Name" name="name" required maxLength={120} defaultValue={open.client?.name} />
         </FormDialog>
       )}
-      {open?.name === "rate" && <RateDialog rate={open.rate} setup={setup} today={today} pending={pending} onClose={close} onSave={(rate) => run(() => saveClaims({ rates: [rate] }), `Saved. The rate counts from ${formatDate(rate.from_date)}`, close)} />}
+      {open?.name === "rate" && clients.length > 0 && <RateDialog rate={open.rate} setup={setup} today={today} pending={pending} onClose={close} onSave={(rate) => run(() => saveClaims({ rates: [rate] }), `Saved. The rate counts from ${formatDate(rate.from_date)}`, close)} />}
       {open?.name === "delete" && <FormDialog title={open.title} description={open.words} submitLabel="Delete" destructive pending={pending} pendingLabel="Deleting…" onClose={close} onSubmit={() => run(open.run, "Deleted", close)} />}
       {open?.name === "upload" && (
         <ExcelUpload

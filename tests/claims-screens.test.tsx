@@ -73,3 +73,22 @@ it("only lets admins of all companies change the rates", () => {
   expect(screen.queryByRole("button", { name: /^(Change|Delete|Add|Rename|Upload)/ })).toBeNull();
   expect((screen.getByLabelText("Client of P-1") as HTMLSelectElement).disabled).toBe(true);
 });
+
+it("can start from a package or a rate when there is no client yet", async () => {
+  const page = (clients: ClaimSetup["clients"]) => <AccessProvider value={{ superAdmin: false, allCompanies: true, payroll: true } as never}><ClaimRatesManager setup={{ ...setup, clients, rates: [] }} today="2027-01-15" /></AccessProvider>;
+  const name = (value: string) => {
+    fireEvent.change(within(screen.getByRole("dialog")).getByLabelText("Name"), { target: { value } });
+    fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
+  };
+  const { rerender } = render(page([]));
+  fireEvent.change(screen.getByLabelText("Client of P-1"), { target: { value: "new" } });
+  name("Big Build");
+  await waitFor(() => expect(a.saveClaims).toHaveBeenCalledWith({ clients: [{ name: "Big Build" }], packages: [{ package_id: uuid(10), client: "Big Build" }] }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  fireEvent.click(screen.getByRole("button", { name: "Add a rate" }));
+  name("Big Build");
+  await waitFor(() => expect(a.saveClaims).toHaveBeenLastCalledWith({ clients: [{ name: "Big Build" }] }));
+  rerender(page(setup.clients));
+  expect(await screen.findByText("Add a claim rate")).toBeTruthy();
+});
