@@ -1,6 +1,6 @@
 "use client";
 
-import { Download } from "lucide-react";
+import { Download as DownloadIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { toast } from "sonner";
 import { recordExport } from "@/app/admin/log-actions";
@@ -51,15 +51,17 @@ export function LowPay({ warnings, reason, onReason }: { warnings: string[]; rea
   );
 }
 
-export function ExcelDownload({ name, count, of, sheets, disabled }: { name: string; count: number; of: "worker" | "rule set" | "price" | "item"; sheets: () => Sheets; disabled?: boolean }) {
+type DownloadProps = { name: string; count: number; of: "worker" | "rule set" | "price" | "item"; disabled?: boolean };
+/** Writes the download in the Logs, makes the file and saves it. */
+export function Download({ name, count, of, disabled, ending, make, children }: DownloadProps & { ending: string; make: () => Promise<Blob>; children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const download = async () => {
-    const file = `${name}-${sgDate(new Date())}.xlsx`;
+    const file = `${name}-${sgDate(new Date())}.${ending}`;
     setBusy(true);
     try {
       const kept = await recordExport(file, count, of);
       if (!kept.ok) return void toast.error(kept.error);
-      saveFile(await excelSheets(sheets()), file);
+      saveFile(await make(), file);
     } catch (e) {
       console.error("Download failed", e);
       toast.error("Could not make the file. Try again.");
@@ -67,8 +69,10 @@ export function ExcelDownload({ name, count, of, sheets, disabled }: { name: str
       setBusy(false);
     }
   };
-  return <Button variant="outline" disabled={busy || disabled} onClick={download}><Download aria-hidden /> Download Excel</Button>;
+  return <Button variant="outline" disabled={busy || disabled} onClick={download}><DownloadIcon aria-hidden /> {busy ? "Making the file…" : children}</Button>;
 }
+export const ExcelDownload = ({ sheets, label = "Download Excel", ...p }: DownloadProps & { sheets: () => Sheets | Promise<Sheets>; label?: string }) =>
+  <Download {...p} ending="xlsx" make={async () => excelSheets(await sheets())}>{label}</Download>;
 
 type Read = { errors: string[]; /** What would change, by name. */ changes: { name: string; changes: string[] }[]; warnings: string[]; note?: string };
 type UploadProps<T extends Read> = {

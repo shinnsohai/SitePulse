@@ -6,6 +6,7 @@ import { useState } from "react";
 import { deleteAdjustment, deleteLoan, endLoan, saveAdjustment, saveLoan, setLastDay } from "@/app/admin/pay-actions";
 import { CompanyFilter } from "@/components/admin/access";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
+import { MonthStatus } from "@/components/admin/month-status";
 import { count, LINK, Money, MonthTop, NoDays, num, Right, Tile, Tiles } from "@/components/admin/money-parts";
 import { Choice, ExcelDownload } from "@/components/admin/pay-parts";
 import { useAction } from "@/components/admin/use-action";
@@ -14,7 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ofCompanies } from "@/lib/companies";
-import type { PayAdjustment } from "@/lib/database.types";
+import type { MonthState, PayAdjustment } from "@/lib/database.types";
 import { formatDate, formatDay, monthName } from "@/lib/dates";
 import { monthDays } from "@/lib/month-grid";
 import { ADJUSTMENTS, type LoanPart, type MonthRow, monthSum, needsReason } from "@/lib/monthly-pay";
@@ -22,7 +23,7 @@ import { monthlyPaySheets } from "@/lib/monthly-pay-excel";
 import { money, type PayRow } from "@/lib/pay";
 import { cn } from "@/lib/utils";
 
-type Props = { month: string; until: string | null; rows: MonthRow[]; /** How many a subcontractor pays. */ ofSubs: number; search: string };
+type Props = { month: string; until: string | null; rows: MonthRow[]; /** Once it is approved, the rows are the figures of that moment. */ state?: MonthState; /** Before deductions, by the timecards and pay of now. */ now?: number; /** How many a subcontractor pays. */ ofSubs: number; search: string };
 /** What is open on top of the details of a worker. */
 type Editing = { name: "amount"; old: PayAdjustment | null } | { name: "loan" | "last" } | { name: "end"; part: LoanPart } | { name: "delete"; title: string; words: string; run: () => ReturnType<typeof deleteLoan> } | null;
 const SHOWN = { all: "Everyone", check: "To check", nopay: "No pay set" } as const;
@@ -30,7 +31,7 @@ const toCheck = (r: MonthRow) => !r.pay || r.unsettled > 0 || r.warnings.length 
 const typed = (v: string | undefined) => (!v?.trim() ? NaN : Number(v.replaceAll(",", "")));
 
 /** What each own worker gets for a month and costs, and what is added or taken off in it. */
-export function MonthlyPay({ month, until, rows, ofSubs, search: first }: Props) {
+export function MonthlyPay({ month, until, rows, state, now, ofSubs, search: first }: Props) {
   const [search, setSearch] = useState(first);
   const [companies, setCompanies] = useState<string[]>([]);
   const [show, setShow] = useState<keyof typeof SHOWN>("all");
@@ -41,10 +42,11 @@ export function MonthlyPay({ month, until, rows, ofSubs, search: first }: Props)
   const noPay = rows.filter((r) => !r.pay).length;
   const unsettled = rows.reduce((n, r) => n + r.unsettled, 0);
   const chosen = rows.find((r) => r.id === open);
+  const gross = monthSum(rows).gross;
   return (
     <>
       <MonthTop month={month} path="/admin/pay/month">
-        What each of your own workers gets for {monthName(month)}. {until && `Up to ${formatDate(until)}. `}Hours come from the timecards and can still change until a month is approved.
+        What each of your own workers gets for {monthName(month)}. {until && `Up to ${formatDate(until)}. `}Hours come from the timecards. A month that is approved keeps its figures.
       </MonthTop>
       {!until ? <NoDays month={month} /> : (
         <>
@@ -54,6 +56,10 @@ export function MonthlyPay({ month, until, rows, ofSubs, search: first }: Props)
             <Tile name="Company costs" value={money(sum.cost)} note="Levy, dormitory and others" />
             <Tile name="Total cost" value={money(sum.total)} note="Pay before deductions and company costs" />
           </Tiles>
+          <MonthStatus
+            kind="pay" refId={null} name="the own workers' pay" month={month} until={until} state={state} now={now ?? gross} kept={state ? gross : null}
+            missing={[...(noPay > 0 ? [`${count(noPay, "worker")} without pay`] : []), ...(unsettled > 0 ? [`${count(unsettled, "worked day")} without settled hours`] : [])]}
+          />
           {(noPay > 0 || unsettled > 0) && (
             <ul aria-label="Not counted" className="max-w-3xl space-y-1 rounded-lg border border-caution bg-card px-4 py-3 text-sm">
               {noPay > 0 && <li><span className="font-semibold">{count(noPay, "worker")} {noPay === 1 ? "has" : "have"} no pay set</span> and {noPay === 1 ? "counts" : "count"} as $0. <Link href="/admin/pay/workers" className={LINK}>Set it in Workers&apos; pay</Link></li>}
@@ -88,14 +94,14 @@ export function MonthlyPay({ month, until, rows, ofSubs, search: first }: Props)
             {list.length === 0 && <p className="px-5 py-8 text-center text-muted-foreground">No workers match.</p>}
           </section>
           <p className="max-w-3xl text-sm text-muted-foreground">Additions count as a cost under Money. Deductions do not make a worker cheaper there. Workers do not see these amounts.</p>
-          {chosen && <WorkerMonth row={chosen} month={month} until={until} onClose={() => setOpen(null)} />}
+          {chosen && <WorkerMonth row={chosen} month={month} until={until} approved={state !== undefined} onClose={() => setOpen(null)} />}
         </>
       )}
     </>
   );
 }
 
-function WorkerMonth({ row: r, month, until, onClose }: { row: MonthRow; month: string; until: string; onClose: () => void }) {
+function WorkerMonth({ row: r, month, until, approved, onClose }: { row: MonthRow; month: string; until: string; /** Nothing can be entered for it any more. */ approved: boolean; onClose: () => void }) {
   const { pending, run } = useAction();
   const [editing, setEditing] = useState<Editing>(null);
   const [kind, setKind] = useState<PayAdjustment["kind"]>("Advance");
@@ -195,13 +201,13 @@ function WorkerMonth({ row: r, month, until, onClose }: { row: MonthRow; month: 
           </div>
 
           <section aria-label="This month only" className="space-y-2 rounded-xl border p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">This month only</h3><Button variant="outline" size="sm" onClick={() => edit(null)}><Plus aria-hidden /> Add an amount</Button></div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">This month only</h3>{approved ? <span className="text-muted-foreground">The pay is approved</span> : <Button variant="outline" size="sm" onClick={() => edit(null)}><Plus aria-hidden /> Add an amount</Button>}</div>
             {r.adjustments.length === 0 ? <p className="text-muted-foreground">No advance, penalty, addition or CPF is entered.</p> : (
               <ul className="divide-y">
                 {r.adjustments.map((a) => (
                   <li key={a.id} className="flex items-center justify-between gap-2 py-2">
                     <span><span className="font-medium">{ADJUSTMENTS[a.kind]}, {money(Number(a.amount))}</span><span className="block text-muted-foreground">{[a.reason, a.saved_by_name && `entered by ${a.saved_by_name}`].filter(Boolean).join(", ")}</span></span>
-                    <span className="flex shrink-0">
+                    <span className={approved ? "hidden" : "flex shrink-0"}>
                       <Button variant="ghost" size="sm" aria-label={`Change ${ADJUSTMENTS[a.kind]}, ${money(Number(a.amount))}`} onClick={() => edit(a)}><Pencil aria-hidden /></Button>
                       <Button variant="ghost" size="sm" aria-label={`Delete ${ADJUSTMENTS[a.kind]}, ${money(Number(a.amount))}`} onClick={() => setEditing({ name: "delete", title: "Delete this amount?", words: `${ADJUSTMENTS[a.kind]} of ${money(Number(a.amount))} for ${r.name}. The Logs keep what it was.`, run: () => deleteAdjustment(a.id) })}><Trash2 aria-hidden /></Button>
                     </span>
@@ -211,7 +217,7 @@ function WorkerMonth({ row: r, month, until, onClose }: { row: MonthRow; month: 
             )}
           </section>
           <section aria-label="Loans" className="space-y-2 rounded-xl border p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Loans</h3><Button variant="outline" size="sm" onClick={() => setEditing({ name: "loan" })}><Plus aria-hidden /> Add a loan</Button></div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Loans</h3>{!approved && <Button variant="outline" size="sm" onClick={() => setEditing({ name: "loan" })}><Plus aria-hidden /> Add a loan</Button>}</div>
             {r.loans.length === 0 ? <p className="text-muted-foreground">No loan to pay back.</p> : (
               <ul className="divide-y">
                 {r.loans.map((l) => (
@@ -220,7 +226,7 @@ function WorkerMonth({ row: r, month, until, onClose }: { row: MonthRow; month: 
                       <span className="font-medium">{l.loan.reason}, {money(Number(l.loan.amount))}</span>
                       <span className="block text-muted-foreground">{money(l.now)} this month, {money(l.before)} before, {money(l.left)} left{l.loan.ended_month && `. Nothing more from ${monthName(l.loan.ended_month.slice(0, 7))}`}</span>
                     </span>
-                    <span className="flex shrink-0">
+                    <span className={approved ? "hidden" : "flex shrink-0"}>
                       <Button variant="ghost" size="sm" onClick={() => setEditing({ name: "end", part: l })}>Stop</Button>
                       <Button variant="ghost" size="sm" aria-label={`Delete the loan ${l.loan.reason}`} onClick={() => setEditing({ name: "delete", title: "Delete this loan?", words: "Only for a loan that was entered by mistake: it goes away in every month, also where a part was already taken off. Otherwise use Stop.", run: () => deleteLoan(l.loan.id) })}><Trash2 aria-hidden /></Button>
                     </span>

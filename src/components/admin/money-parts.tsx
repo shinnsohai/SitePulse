@@ -52,6 +52,11 @@ export const Money = ({ children: n, strong }: { children: number | null; strong
 );
 export const Right = ({ children }: { children: ReactNode }) => <TableHead className="text-right">{children}</TableHead>;
 
+/** The same in words, for a question before the month is kept. */
+export const notCounted = ({ unsettled, unpriced }: { unsettled: number; unpriced: { role: string; days: number }[] }) => [
+  ...(unsettled > 0 ? [`${count(unsettled, "worked day")} without settled hours`] : []),
+  ...unpriced.map((u) => `${count(u.days, "worked day")} of ${u.role}, which has no price`),
+];
 /** What keeps worked days out of a month's money. */
 export function NotCounted({ month, unsettled, unpriced, prices }: { month: string; unsettled: number; unpriced: { role: string; days: number }[]; /** The page with the prices. */ prices: string }) {
   if (unsettled === 0 && unpriced.length === 0) return null;

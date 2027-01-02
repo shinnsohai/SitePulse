@@ -14,6 +14,7 @@ const a = vi.hoisted(() => {
   const ok = () => vi.fn(async () => ({ ok: true }));
   return { setSubcontractor: ok(), saveSubLines: ok(), deleteSubLine: ok(), saveSubBill: ok() };
 });
+vi.mock("@/app/admin/month-actions", () => ({ keepMonth: vi.fn(), moveMonth: vi.fn(), undoMonth: vi.fn(), officeFile: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/admin/pay/subcontractors", useRouter: () => ({ refresh: () => {} }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/app/admin/sub-actions", () => a);
 vi.mock("@/app/admin/claim-actions", () => ({ setClaimRole: vi.fn() }));

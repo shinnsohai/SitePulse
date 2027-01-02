@@ -12,6 +12,7 @@ const a = vi.hoisted(() => {
   const ok = () => vi.fn(async () => ({ ok: true }));
   return { saveClaims: ok(), deleteClaimLine: ok(), deleteClaimSheet: ok(), deleteClient: ok(), setClaimRole: ok() };
 });
+vi.mock("@/app/admin/month-actions", () => ({ keepMonth: vi.fn(), moveMonth: vi.fn(), undoMonth: vi.fn(), officeFile: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/admin/claims", useRouter: () => ({ refresh: () => {} }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/app/admin/claim-actions", () => a);
 vi.mock("@/app/admin/log-actions", () => ({ recordExport: vi.fn() }));

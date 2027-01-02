@@ -1,7 +1,7 @@
 import { MonthlyClaim } from "@/components/admin/monthly-claim";
 import { requireMoney } from "@/lib/admin-auth";
 import { flagMissedClockOuts } from "@/lib/attendance";
-import { lastDayOf, loadClaims, loadClaimSetup } from "@/lib/claims-data";
+import { lastDayOf, loadClaims, loadClaimSetup, loadKeptSheets, loadStates } from "@/lib/claims-data";
 import { sgDate } from "@/lib/dates";
 import { parseMonth } from "@/lib/month-grid";
 import { FIRST_MONTH } from "@/lib/timecard";
@@ -12,12 +12,14 @@ export default async function MonthlyClaimPage({ searchParams }: PageProps<"/adm
   const params = await searchParams;
   const month = parseMonth(params);
   const until = month < FIRST_MONTH ? null : lastDayOf(month, sgDate(new Date()));
-  const setup = await loadClaimSetup(supabase);
+  const [setup, all] = await Promise.all([loadClaimSetup(supabase), until ? loadStates(supabase, month) : []]);
+  const states = all.filter((s) => s.kind === "claim");
+  const [claims, kept] = await Promise.all([until ? loadClaims(supabase, month, until, setup) : [], loadKeptSheets(supabase, states)]);
   const clients = new Map(setup.clients.map((c) => [c.id, c.name]));
   return (
     <MonthlyClaim
       key={month} month={month} until={until} sheet={[params.sheet ?? ""].flat()[0]} sheets={setup.sheets.map((s) => ({ id: s.id, name: s.name, client: clients.get(s.client_id) ?? "" }))}
-      claims={until ? await loadClaims(supabase, month, until, setup) : []}
+      claims={claims} states={states} kept={kept}
     />
   );
 }

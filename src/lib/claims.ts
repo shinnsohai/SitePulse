@@ -55,6 +55,9 @@ const SEVERAL = "Several packages";
 const NO_ROLE = "No role";
 const NO_COMPANY_NAME = "No company";
 
+/** With what its claim sheet and subcontractor are, for the months that keep their figures. */
+export type LiveRow = ReportRow & { sheetId: string | null; subId: string | null };
+
 export type ReportInput = MonthFacts & {
   workers: ClaimMonth[];
   /** The last day that is over. */
@@ -89,7 +92,7 @@ export function splitHours(total: Hours, parts: number[]): Hours[] {
   });
 }
 
-export function reportRows(input: ReportInput): ReportRow[] {
+export function reportRows(input: ReportInput): LiveRow[] {
   const { month, until, holidays } = input;
   const packages = new Map(input.packages.map((p) => [p.id, p]));
   const clients = new Map(input.clients.map((c) => [c.id, c.name]));
@@ -100,12 +103,12 @@ export function reportRows(input: ReportInput): ReportRow[] {
   };
   const billed = (sheetId: string | undefined) => {
     const sheet = sheetId ? sheetsById.get(sheetId) : undefined;
-    return { sheet: sheet?.name ?? NO_SHEET, client: (sheet && clients.get(sheet.client_id)) ?? NO_CLIENT };
+    return { sheetId: sheet?.id ?? null, sheet: sheet?.name ?? NO_SHEET, client: (sheet && clients.get(sheet.client_id)) ?? NO_CLIENT };
   };
   const monthOf = workerMonths(input);
   const adjustmentsOf = Map.groupBy(input.adjustments, (a) => a.worker_id);
   const subIds = new Map(input.subs.map((s) => [s.name, s.id]));
-  const rows: ReportRow[] = [];
+  const rows: LiveRow[] = [];
 
   for (const w of input.workers) {
     const subId = w.company ? subIds.get(w.company) : undefined;
@@ -119,14 +122,14 @@ export function reportRows(input: ReportInput): ReportRow[] {
       const money = costs.get(d.day);
       const subPlaces = subId && r ? subOfDay(r, subId, w.id, { ...facts, lines: input.subLines }) : [];
       const sum = (parts: Part[]) => parts.reduce((total, x) => total + x.amount, 0);
-      const base = { day: d.day, workerId: w.id, code: w.worker_code, worker: w.worker_name, company: w.company ?? NO_COMPANY_NAME };
+      const base = { day: d.day, workerId: w.id, code: w.worker_code, worker: w.worker_name, company: w.company ?? NO_COMPANY_NAME, subId: subId ?? null };
       if (!r || r.records.length === 0) {
         const other = Number(r?.other ?? 0);
         // A subcontractor is not paid for a day without work. Only a company cost that someone entered counts.
         if (other === 0 && (subId ? !money?.cost : !money)) continue;
         const leave = away.get(d.day);
         rows.push({
-          ...base, key: `${w.id} ${d.day}`, site: NOWHERE, package: NOWHERE, role: NO_ROLE, client: NO_CLIENT, sheet: NO_SHEET, logs: [], parts: [],
+          ...base, key: `${w.id} ${d.day}`, site: NOWHERE, package: NOWHERE, role: NO_ROLE, client: NO_CLIENT, sheet: NO_SHEET, sheetId: null, logs: [], parts: [],
           off: other !== 0 ? "Other hours" : d.mark ? d.mark : leave ? `${leave.kind}${leave.paid ? "" : ", unpaid"}` : d.kind === "Public holiday" ? "Public holiday" : "No work",
           hours: { nt: 0, ot: 0, bonus: 0, other }, claimed: 0, pay: subId ? 0 : (money?.pay ?? null), cost: money?.cost ?? 0,
           ...(!subId ? { sub: 0, problems: money && money.pay !== null ? [] : ["pay" as const] }
@@ -161,13 +164,13 @@ export function reportRows(input: ReportInput): ReportRow[] {
     const at = input.sheetPackages.filter((p) => p.sheet_id === c.line.sheet_id).flatMap((p) => packages.get(p.package_id) ?? []);
     const sites = new Set(at.map((p) => p.site || "No site"));
     rows.push({
-      ...charge(c), ...billed(c.line.sheet_id), company: NO_COMPANY_NAME, claimed: c.amount, sub: 0,
+      ...charge(c), ...billed(c.line.sheet_id), subId: null, company: NO_COMPANY_NAME, claimed: c.amount, sub: 0,
       site: sites.size === 1 ? [...sites][0] : sites.size ? "Several sites" : NOWHERE, package: at.length === 1 ? at[0].code : at.length ? SEVERAL : NOWHERE,
     });
   }
   for (const c of fixedCharges(input.subLines, month, until)) {
     const company = input.subs.find((s) => s.id === c.line.sheet_id)?.name;
-    if (company) rows.push({ ...charge(c), company, client: NO_CLIENT, sheet: NO_SHEET, site: NOWHERE, package: NOWHERE, claimed: 0, sub: c.amount });
+    if (company) rows.push({ ...charge(c), company, subId: c.line.sheet_id, sheetId: null, client: NO_CLIENT, sheet: NO_SHEET, site: NOWHERE, package: NOWHERE, claimed: 0, sub: c.amount });
   }
   return rows;
 }

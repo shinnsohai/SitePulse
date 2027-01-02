@@ -892,6 +892,14 @@ export type DayMark = { worker_id: string; day: string; kind: "Course" | "Downti
 export type PayAdjustment = { id: string; worker_id: string; /** Its first day. */ month: string; kind: "Addition" | "Advance" | "Penalty" | "Deduction" | "CPF" | "Company CPF"; amount: number; reason: string | null; saved_by_name: string | null; saved_at: string };
 export type PayLoan = { id: string; worker_id: string; amount: number; /** Taken off each month. */ monthly: number; from_month: string; /** From this month on nothing more is taken off. */ ended_month: string | null; reason: string; saved_by_name: string | null; saved_at: string };
 export type SubBill = { company_id: string; /** Its first day. */ month: string; number: string | null; amount: number; note: string | null; saved_by_name: string | null; saved_at: string };
+export type MonthStep = { status: MonthStatus; by: string; at: string; note?: string; amount?: number; paid_on?: string };
+export type MonthStatus = "Submitted" | "Certified" | "Approved" | "Paid";
+/** A month that keeps its figures. Without one it is a draft. */
+export type MonthState = {
+  id: string; kind: "claim" | "pay" | "sub"; /** Its first day. */ month: string; sheet_id: string | null; company_id: string | null; status: MonthStatus;
+  /** Before GST. Empty for the pay. */
+  amount: number | null; certified: number | null; paid_on: string | null; steps: MonthStep[];
+};
 /** One worker's month for the boss's report. See claim_month in the database. */
 export type ClaimMonth = {
   /** The worker's. */
@@ -993,6 +1001,9 @@ export type Database = {
       claim_lines: Table<ClaimLine, never>;
       sub_lines: Table<SubLine, never>;
       sub_bills: Table<SubBill, never>;
+      month_states: Table<MonthState, never>;
+      month_figures: Table<{ state_id: string; sheet: unknown; rows: unknown }, never>;
+      month_pay: Table<{ state_id: string; place: number; worker_id: string | null; figures: unknown }, never>;
       held_clockings: Table<HeldClocking, "key" | "worker_id" | "side" | "at" | "reason">;
       kiosks: Table<Kiosk, "code" | "name" | "pass_hash">;
       kiosk_packages: Table<{ kiosk_id: string; package_id: string }, "kiosk_id" | "package_id">;
@@ -1114,6 +1125,9 @@ export type Database = {
       save_sub_lines: { Args: { p_lines: unknown }; Returns: number };
       delete_sub_line: { Args: { p_id: string }; Returns: undefined };
       save_sub_bill: { Args: { p_company: string; p_month: string; p_number: string | null; p_amount: number | null; p_note: string | null }; Returns: undefined };
+      keep_month: { Args: { p_admin: string; p_kind: MonthState["kind"]; p_month: string; p_ref: string | null; p_amount: number; p_note: string | null; p_sheet: unknown; p_rows: unknown; p_pay: unknown }; Returns: undefined };
+      move_month: { Args: { p_id: string; p_status: string; p_amount: number | null; p_paid_on: string | null; p_note: string | null }; Returns: undefined };
+      undo_month: { Args: { p_id: string; p_status: string; p_reason: string }; Returns: undefined };
       set_claim_role: { Args: { p_logs: string[]; p_role: string }; Returns: undefined };
       claim_month: { Args: { p_month: string }; Returns: ClaimMonth[] };
       delete_worker_pay: { Args: { p_id: string }; Returns: undefined };

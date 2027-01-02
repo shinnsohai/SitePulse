@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { saveSubBill } from "@/app/admin/sub-actions";
 import { Field, FormDialog } from "@/components/admin/form-dialog";
-import { count, Items, LINK, Money, MonthTop, NoDays, NotCounted, Nothing, num, Right, Tile, Tiles } from "@/components/admin/money-parts";
+import { MonthStatus, StatusBadge } from "@/components/admin/month-status";
+import { count, Items, LINK, Money, MonthTop, NoDays, NotCounted, notCounted, Nothing, num, Right, Tile, Tiles } from "@/components/admin/money-parts";
 import { fileName } from "@/components/admin/monthly-claim";
 import { Choice, ExcelDownload } from "@/components/admin/pay-parts";
 import { useAction } from "@/components/admin/use-action";
@@ -13,23 +14,25 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { claimTotal, type SheetClaim } from "@/lib/claim-sheets";
 import { monthSheets } from "@/lib/claims-excel";
-import type { SubBill } from "@/lib/database.types";
+import type { MonthState, SubBill } from "@/lib/database.types";
 import { formatDate, monthName } from "@/lib/dates";
 import { money } from "@/lib/pay";
 
-type Props = { month: string; until: string | null; subs: { id: string; name: string }[]; months: SheetClaim[]; bills: SubBill[]; sub: string };
+type Props = { month: string; until: string | null; subs: { id: string; name: string }[]; months: SheetClaim[]; bills: SubBill[]; /** What is approved, and its figures of that moment. */ states?: MonthState[]; kept?: SheetClaim[]; sub: string };
 const PRICES = "/admin/pay/subcontractors/prices";
 
 /** What each subcontractor gets for a month by the timecards, next to what it asks for. */
-export function SubMonth({ month, until, subs, months, bills, sub: first }: Props) {
+export function SubMonth({ month, until, subs, months, bills, states = [], kept = [], sub: first }: Props) {
   const { pending, run } = useAction();
   const [chosen, setChosen] = useState(subs.some((s) => s.id === first) ? first : (subs[0]?.id ?? ""));
   const [editing, setEditing] = useState<string | null>(null);
   const list = subs.flatMap((s) => {
-    const m = months.find((x) => x.id === s.id);
+    const live = months.find((x) => x.id === s.id);
+    const state = states.find((x) => x.company_id === s.id);
+    const m = (state && kept.find((x) => x.id === s.id)) ?? live;
     const bill = bills.find((b) => b.company_id === s.id);
     const total = m ? claimTotal(m.items) : 0;
-    return m ? [{ ...s, m, bill, total, more: bill ? Number(bill.amount) - total : null }] : [];
+    return m && live ? [{ ...s, m, live, state, bill, total, more: bill ? Number(bill.amount) - total : null }] : [];
   });
   const sub = list.find((s) => s.id === chosen);
   const edited = list.find((s) => s.id === editing);
@@ -39,7 +42,7 @@ export function SubMonth({ month, until, subs, months, bills, sub: first }: Prop
   return (
     <>
       <MonthTop month={month} path="/admin/pay/subcontractors" query={chosen && `sub=${chosen}`}>
-        What each subcontractor gets for {monthName(month)}. {until && `Up to ${formatDate(until)}. `}Hours come from the timecards and can still change until a month is approved.
+        What each subcontractor gets for {monthName(month)}. {until && `Up to ${formatDate(until)}. `}Hours come from the timecards. A month that is approved keeps its figures.
       </MonthTop>
       {subs.length === 0 ? <Nothing>There are no subcontractors yet. <Link href={PRICES} className={LINK}>Add one with its prices</Link></Nothing> : !until || !sub ? <NoDays month={month} /> : (
         <>
@@ -51,7 +54,7 @@ export function SubMonth({ month, until, subs, months, bills, sub: first }: Prop
 
           <section aria-label="All subcontractors" className="rounded-xl border bg-card">
             <Table>
-              <TableHeader><TableRow><TableHead>Subcontractor</TableHead><Right>Workers</Right><Right>Days</Right><Right>By the timecards</Right><Right>On their bill</Right><Right>Difference</Right><TableHead><span className="sr-only">Change</span></TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Subcontractor</TableHead><Right>Workers</Right><Right>Days</Right><Right>By the timecards</Right><Right>On their bill</Right><Right>Difference</Right><TableHead>Status</TableHead><TableHead><span className="sr-only">Change</span></TableHead></TableRow></TableHeader>
               <TableBody>
                 {list.map((s) => (
                   <TableRow key={s.id}>
@@ -64,6 +67,7 @@ export function SubMonth({ month, until, subs, months, bills, sub: first }: Prop
                     <Money>{s.total}</Money>
                     {s.bill ? <Money>{Number(s.bill.amount)}</Money> : <TableCell className="text-right text-muted-foreground">Not entered</TableCell>}
                     {s.more === null ? <TableCell /> : <TableCell className={`text-right font-medium tabular-nums ${s.more > 0.004 ? "text-destructive" : ""}`}>{s.more > 0.004 && "+"}{money(s.more)}</TableCell>}
+                    <TableCell><StatusBadge state={s.state} /></TableCell>
                     <TableCell className="text-right"><Button variant="outline" size="sm" aria-label={`${s.bill ? "Change" : "Enter"} the bill of ${s.name}`} onClick={() => setEditing(s.id)}>{s.bill ? <Pencil aria-hidden /> : <Plus aria-hidden />} Bill</Button></TableCell>
                   </TableRow>
                 ))}
@@ -78,6 +82,7 @@ export function SubMonth({ month, until, subs, months, bills, sub: first }: Prop
               sheets={() => monthSheets("Subcontractor", [["Subcontractor", sub.name]], month, until, sub.m.items, sub.m.days, false, sub.bill ? [[`On their bill${sub.bill.number ? ` ${sub.bill.number}` : ""}`, Number(sub.bill.amount)], ["Difference", Math.round(sub.more! * 100) / 100]] : [])}
             />
           </div>
+          <MonthStatus key={sub.id} kind="sub" refId={sub.id} name={sub.name} month={month} until={until} state={sub.state} now={claimTotal(sub.live.items)} kept={sub.state ? sub.total : null} missing={notCounted(sub.live)} />
           <NotCounted month={month} unsettled={sub.m.unsettled} unpriced={sub.m.unpriced} prices={PRICES} />
           <section aria-label={sub.name} className="rounded-xl border bg-card">
             <div className="p-5">

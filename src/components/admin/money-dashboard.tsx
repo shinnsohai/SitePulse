@@ -1,18 +1,20 @@
 "use client";
 
-import { TriangleAlert } from "lucide-react";
+import { ArrowRight, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import { FIX } from "@/components/admin/cost-report";
 import { MoneyChart } from "@/components/admin/money-chart";
 import { count, LINK, Money, MonthTop, NoDays, num, Right, Tile, Tiles } from "@/components/admin/money-parts";
-import { ExcelDownload } from "@/components/admin/pay-parts";
+import { Download, ExcelDownload } from "@/components/admin/pay-parts";
+import { officeFile } from "@/app/admin/month-actions";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PROBLEMS, type Total } from "@/lib/claims";
 import { dashboardSheets } from "@/lib/claims-excel";
-import { formatDate } from "@/lib/dates";
-import { marginShare, MONEY_GROUPS, type MoneyGroup, type MoneyMonth } from "@/lib/money";
+import { formatDate, sgDate } from "@/lib/dates";
+import { bossPdf } from "@/lib/boss-pdf";
+import { marginShare, MONEY_GROUPS, type MoneyGroup, type MoneyMonth, type MonthSteps, shortfall, stepCounts } from "@/lib/money";
 import { money } from "@/lib/pay";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +24,8 @@ type Props = {
   now: MoneyMonth | null;
   /** The same days of the month before. */
   before: { until: string; total: Total } | null;
+  /** Where the claims, the pay and the subcontractors are. */
+  steps?: MonthSteps | null;
   /** Active packages without a claim sheet. */
   noSheet: string[];
   /** Subcontractors whose bill is not entered, once the month is over. */
@@ -31,7 +35,7 @@ const NAMES: Record<MoneyGroup, string> = { client: "Client", package: "Package"
 const SHOWN = 20;
 
 /** The month's money at a glance. Every number opens the days behind it. */
-export function MoneyDashboard({ month, until, now, before, noSheet, noBill }: Props) {
+export function MoneyDashboard({ month, until, now, before, steps, noSheet, noBill }: Props) {
   const [group, setGroup] = useState<MoneyGroup>("client");
   const [all, setAll] = useState(false);
   const days = (more: Record<string, string> = {}) => `/admin/money/days?${new URLSearchParams({ month, ...more })}`;
@@ -49,9 +53,24 @@ export function MoneyDashboard({ month, until, now, before, noSheet, noBill }: P
     ...(noSheet.length > 0 ? [<>{noSheet.length === 1 ? "Package" : "Packages"} without a claim sheet: {noSheet.join(", ")}. <Link href="/admin/claims/rates" className={LINK}>Choose the claim sheet</Link></>] : []),
     ...(noBill.length > 0 ? [<>No bill entered yet: {noBill.join(", ")}. <Link href={`/admin/pay/subcontractors?month=${month}`} className={LINK}>Enter the bill</Link></>] : []),
   ];
+  const short = steps ? shortfall(steps.claims) : 0;
   return (
     <>
       {top}
+      {steps && (
+        <div className="flex flex-wrap gap-2">
+          <Download
+            name={`money-report-${month}`} ending="pdf" count={t.workers} of="worker"
+            make={async () => new Blob([(await bossPdf({
+              month, until, now, before, steps, today: sgDate(new Date()),
+              missing: [...(noSheet.length > 0 ? [`packages without a claim sheet: ${noSheet.join(", ")}`] : []), ...(noBill.length > 0 ? [`no bill yet from ${noBill.join(", ")}`] : [])],
+            })) as BlobPart], { type: "application/pdf" })}
+          >
+            Short report (PDF)
+          </Download>
+          <ExcelDownload label="Office file (Excel)" name={`office-${month}`} of="worker" count={t.workers} sheets={async () => { const file = await officeFile(month); if (!file.ok) throw new Error(file.error); return file.data; }} />
+        </div>
+      )}
       <Tiles>
         <Tile name="Claimed" value={money(t.claimed)} note={was("claimed")} />
         <Tile name="Own workers' pay" value={money(t.pay)} note={was("pay")} />
@@ -60,6 +79,24 @@ export function MoneyDashboard({ month, until, now, before, noSheet, noBill }: P
         <Tile name={`Margin${t.missing > 0 ? ", not complete" : ""}`} value={money(t.difference)} note={[marginShare(t) && `${marginShare(t)} of the claim`, was("difference")].filter(Boolean).join(". ")} bad={t.difference < 0} />
       </Tiles>
       {before && <p className="text-sm text-muted-foreground">Last month is up to {formatDate(before.until)}{before.total.missing > 0 && `, without ${count(before.total.missing, "row")} that ${before.total.missing === 1 ? "misses" : "miss"} something`}.</p>}
+
+      {steps && (
+        <section aria-label="Status" className="rounded-xl border bg-card p-5 text-sm">
+          <h2 className="mb-2 text-lg font-semibold">Status of the month</h2>
+          <ul className="divide-y">
+            {([
+              ["Claims", stepCounts(steps.claims) || "Nothing to claim yet", "/admin/claims/monthly", short > 0 ? `The clients certified ${money(short)} less than was claimed` : short < 0 ? `The clients certified ${money(-short)} more than was claimed` : null],
+              ["Own workers' pay", steps.pay.status, "/admin/pay/month", null],
+              ["Subcontractors", stepCounts(steps.subs) || "Nothing to pay yet", "/admin/pay/subcontractors", null],
+            ] as const).map(([name, status, href, note]) => (
+              <li key={name} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
+                <Link href={`${href}?month=${month}`} className="inline-flex items-center gap-1.5 font-medium underline-offset-4 hover:underline">{name} <ArrowRight aria-hidden className="size-4" /></Link>
+                <span className="text-right">{status}{note && <span className="block text-muted-foreground">{note}</span>}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {problems.length > 0 && (
         <section aria-label="What is missing" className="space-y-2 rounded-xl border border-caution bg-card p-4 text-sm">

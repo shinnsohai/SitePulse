@@ -10,6 +10,7 @@ import type { MonthRow } from "@/lib/monthly-pay";
 
 const actions = vi.hoisted(() => ({ saveAdjustment: vi.fn(async () => ({ ok: true })), saveLoan: vi.fn(async () => ({ ok: true })), setLastDay: vi.fn(async () => ({ ok: true })), saveCostGroup: vi.fn(async () => ({ ok: true })) }));
 const markDays = vi.hoisted(() => vi.fn(async () => ({ ok: true, data: "1 day marked" })));
+vi.mock("@/app/admin/month-actions", () => ({ keepMonth: vi.fn(), moveMonth: vi.fn(), undoMonth: vi.fn(), officeFile: vi.fn() }));
 vi.mock("@/app/admin/pay-actions", () => actions);
 vi.mock("@/app/admin/timecard-actions", () => ({ markDays }));
 vi.mock("@/app/admin/log-actions", () => ({ recordExport: vi.fn() }));

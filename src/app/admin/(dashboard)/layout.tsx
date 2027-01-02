@@ -26,7 +26,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   ]);
   for (const { error } of counts) if (error) console.error("Could not count alerts", error);
   return (
-    <AccessProvider value={{ allCompanies, companies: names }}>
+    <AccessProvider value={{ allCompanies, companies: names, superAdmin: isSuper }}>
       <PrefetchLoadingLogo />
       <div className="lg:flex lg:flex-1">
         <AdminNav

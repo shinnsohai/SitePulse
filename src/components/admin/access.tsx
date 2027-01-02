@@ -7,6 +7,7 @@ import { NO_COMPANY } from "@/lib/companies";
 type Access = {
   /** They see every worker, and can change the shared lists. */
   allCompanies: boolean;
+  superAdmin?: boolean;
   /** The names of the companies whose workers they see. */
   companies: string[];
 };

@@ -1,12 +1,13 @@
 import "server-only";
 import type { requirePayroll } from "@/lib/admin-auth";
-import { type ReportRow, reportRows } from "@/lib/claims";
+import { type LiveRow, type ReportRow, reportRows } from "@/lib/claims";
 import { type ClaimFacts, claimOfDay, type SheetClaim, sheetClaims, subLines, subOfDay, tallyOf, workingDays } from "@/lib/claim-sheets";
 import type { ClaimSetup } from "@/lib/claims-excel";
-import type { ClaimLine, ClaimMonth, ClaimUse, DayMark, LeaveRequest, PayAdjustment, PayLoan, RestDaySwap, SubBill, SubLine, WorkerLeave, WorkerPay } from "@/lib/database.types";
+import type { ClaimLine, ClaimMonth, ClaimUse, DayMark, LeaveRequest, MonthState, PayAdjustment, PayLoan, RestDaySwap, SubBill, SubLine, WorkerLeave, WorkerPay } from "@/lib/database.types";
 import { addDays } from "@/lib/dates";
 import { fetchAll } from "@/lib/fetch-all";
 import { monthDays } from "@/lib/month-grid";
+import { type Kept, type KeptRow, withKept } from "@/lib/month-states";
 import { monthlyPay, type MonthRow, type PersonFacts } from "@/lib/monthly-pay";
 import { loadPayRules } from "@/lib/pay-data";
 import { type SubSetup, withWorkers } from "@/lib/subs-excel";
@@ -145,12 +146,59 @@ export async function loadMonthlyPay(db: Db, month: string, until: string): Prom
   return { rows: monthlyPay({ ...facts, workers: own, until, loans }), ofSubs: facts.workers.length - own.length };
 }
 
-export async function loadReport(db: Db, month: string, until: string, setup: ClaimSetup, subs: SubSetup): Promise<ReportRow[]> {
+/** The report by the timecards, prices and pay of now. */
+export async function loadLive(db: Db, month: string, until: string, setup: ClaimSetup, subs: SubSetup): Promise<LiveRow[]> {
   return reportRows({
     ...(await loadPayMonth(db, month)), until,
     packages: setup.packages, roles: setup.roles, clients: setup.clients, sheets: setup.sheets, lines: setup.lines, subs: subs.subs, subLines: subs.lines,
     sheetPackages: setup.packages.flatMap((p) => (p.sheet_id ? [{ package_id: p.id, sheet_id: p.sheet_id }] : [])),
   });
+}
+
+/** The report with the figures of what is submitted or approved. Only a whole month has those. */
+export async function loadReport(db: Db, month: string, until: string, setup: ClaimSetup, subs: SubSetup): Promise<ReportRow[]> {
+  const whole = until === monthDays(month).at(-1);
+  const [rows, kept] = await Promise.all([loadLive(db, month, until, setup, subs), whole ? loadKept(db, month) : []]);
+  return withKept(rows, kept);
+}
+
+/** What is not a draft any more. Payroll admins of some companies only see the one of the pay. */
+export async function loadStates(db: Db, month: string): Promise<MonthState[]> {
+  const { data, error } = await db.from("month_states").select("*").eq("month", `${month}-01`).order("id");
+  if (error) throw new Error(`Could not load the status of the month: ${error.message}`);
+  return data;
+}
+
+async function loadKept(db: Db, month: string): Promise<Kept[]> {
+  const states = await loadStates(db, month);
+  if (states.length === 0) return [];
+  const { data, error } = await db.from("month_figures").select("state_id, rows").in("state_id", states.map((s) => s.id));
+  if (error) throw new Error(`Could not load the kept figures: ${error.message}`);
+  return states.map((state) => {
+    const found = data.find((f) => f.state_id === state.id);
+    // Live figures in their place would look like the kept ones.
+    if (!found) throw new Error("The kept figures of a month are missing.");
+    return { state, rows: found.rows as KeptRow[] };
+  });
+}
+
+/** The claims or the months of subcontractors as they were kept. */
+export async function loadKeptSheets(db: Db, states: MonthState[]): Promise<SheetClaim[]> {
+  if (states.length === 0) return [];
+  const { data, error } = await db.from("month_figures").select("state_id, sheet").in("state_id", states.map((s) => s.id));
+  if (error) throw new Error(`Could not load the kept figures: ${error.message}`);
+  return data.map((f) => f.sheet as SheetClaim);
+}
+
+/** The pay as it was approved, of the workers that this admin looks after. */
+export async function loadKeptPay(db: Db, stateId: string): Promise<MonthRow[]> {
+  const found: MonthRow[] = [];
+  for (let at = 0; ; at += 500) {
+    const { data, error } = await db.from("month_pay").select("figures").eq("state_id", stateId).order("place").range(at, at + 499);
+    if (error) throw new Error(`Could not load the approved pay: ${error.message}`);
+    found.push(...data.map((r) => r.figures as MonthRow));
+    if (data.length < 500) return found;
+  }
 }
 
 /** Only for admins who see every worker: for the others, the quantities would be too low. */
